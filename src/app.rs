@@ -48,7 +48,7 @@ use crate::render::text::TextKind;
 use crate::render::theme::{BackgroundMode, Theme};
 use crate::render::Renderer;
 use crate::taskbar::geometry::{self, TaskbarGeometry};
-use crate::taskbar::host::TaskbarHost;
+use crate::taskbar::host::{HostMode, TaskbarHost};
 use crate::ui::hit::HitTarget;
 use crate::ui::interaction::Interaction;
 use crate::ui::menu::{self, MenuCommand};
@@ -595,10 +595,18 @@ impl App {
         // 必须用 **widget 主窗口** hwnd：TaskbarCreated 是 HWND_BROADCAST，
         // HWND_MESSAGE 的消息窗收不到广播，appbar 通知同理只投递给 top-level 窗口。
         // 放在 bind_app 之后、消息泵启动之前，保证通知到达时 GWLP_USERDATA 已就绪。
+        //
+        // v1.15.0 / G3：**child 宿主不注册 appbar**——`ABM_NEW` 只接受 top-level 窗口，
+        // 而且 child 被任务栏裁剪后本来就不需要「躲全屏」，改由 1s 心跳对账即可。
         // SAFETY: ptr 由上面的 Box::into_raw 独占；消息泵尚未启动，无并发别名。
         unsafe {
+            let child_host = (*ptr).widget.as_ref().map(|h| h.mode()) == Some(HostMode::Taskbar);
             let hwnd = (*ptr).widget.as_ref().map(|h| h.hwnd());
-            if let Some(hwnd) = hwnd {
+            if child_host {
+                crate::log_info!(
+                    "appbar 注册跳过：child 宿主（全屏遮挡交给任务栏裁剪），改由 1s 心跳兜底"
+                );
+            } else if let Some(hwnd) = hwnd {
                 let ok = crate::platform::appbar::register(hwnd, WM_BARLINE_APPBAR);
                 (*ptr).appbar_registered = ok;
                 (*ptr).appbar_hwnd = if ok { Some(hwnd) } else { None };
@@ -1035,6 +1043,13 @@ impl App {
     /// 先用记录中的旧句柄 `unregister`，再用**当前** widget hwnd `register`，
     /// 更新 `appbar_registered` / `appbar_hwnd`，最后按当前状态重发一次 Z 序。
     fn appbar_reregister(&mut self) {
+        // v1.15.0 / G3：child 宿主不参与 appbar（见 bootstrap 里的说明）。
+        if self.widget.as_ref().map(|h| h.mode()) == Some(HostMode::Taskbar) {
+            self.appbar_registered = false;
+            self.appbar_hwnd = None;
+            crate::log_debug!("appbar: child 宿主跳过重注册（1s 心跳兜底）");
+            return;
+        }
         if self.appbar_registered {
             if let Some(old) = self.appbar_hwnd {
                 crate::platform::appbar::unregister(old);

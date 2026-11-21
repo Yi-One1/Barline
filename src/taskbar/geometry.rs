@@ -134,14 +134,25 @@ impl TaskbarGeometry {
     }
 }
 
+/// 取主任务栏窗口句柄（`Shell_TrayWnd`）。
+///
+/// 几何探测与 child 宿主挂载（v1.15.0 / G3）共用同一个入口：
+/// Explorer 重启期间返回 `None`，调用方各自降级。
+pub fn shell_tray_hwnd() -> Option<HWND> {
+    // SAFETY: FindWindowW 只按类名查找，不涉及我们持有的内存。
+    match unsafe { FindWindowW(w!("Shell_TrayWnd"), None) } {
+        Ok(h) if !h.is_invalid() => Some(h),
+        _ => None,
+    }
+}
+
 /// 探测当前任务栏几何。返回 `None` 表示拿不到任务栏
 /// （Explorer 正在重启，或运行在没有 shell 的会话里）。
 pub fn probe() -> Option<TaskbarGeometry> {
     // ---- 1. 找任务栏 ----
-    // SAFETY: FindWindowW 只按类名查找，不涉及我们持有的内存。
-    let tray = match unsafe { FindWindowW(w!("Shell_TrayWnd"), None) } {
-        Ok(h) if !h.is_invalid() => h,
-        _ => {
+    let tray = match shell_tray_hwnd() {
+        Some(h) => h,
+        None => {
             crate::log_debug!("未找到 Shell_TrayWnd（Explorer 可能正在重启）");
             return None;
         }
