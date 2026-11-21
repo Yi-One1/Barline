@@ -663,6 +663,8 @@ mod tests {
         }
     }
 
+    // 刻意比较常量：这组断言就是「默认值表合法性」的锁。
+    #[allow(clippy::assertions_on_constants)]
     #[test]
     fn limits_are_sane() {
         assert!(limits::WIDGET_MIN_W < limits::WIDGET_MAX_W);
@@ -740,7 +742,7 @@ mod tests {
     fn migrate_from_v0_defaults_bumps_version_only() {
         let mut cfg = HotkeyConfig::v0_defaults();
         cfg.hotkeys_version = 0;
-        let before = cfg.clone();
+        let before = cfg;
 
         assert!(cfg.migrate(), "版本号被提升也算改动");
         assert_eq!(cfg.hotkeys_version, HOTKEYS_VERSION);
@@ -760,7 +762,7 @@ mod tests {
             modifiers: mods::CONTROL | mods::ALT,
             vk: 0x51,
         };
-        let before = cfg.clone();
+        let before = cfg;
 
         assert!(cfg.migrate());
         assert_eq!(cfg.hotkeys_version, HOTKEYS_VERSION);
@@ -781,7 +783,7 @@ mod tests {
             modifiers: mods::CONTROL | mods::ALT | mods::SHIFT,
             vk: 0x51,
         };
-        let before = cfg.clone();
+        let before = cfg;
         assert!(!cfg.migrate());
         assert!(cfg.same_bindings(&before), "当前版本下不许改任何绑定");
         assert_eq!(cfg.hotkeys_version, before.hotkeys_version);

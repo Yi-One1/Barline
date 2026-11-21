@@ -1106,6 +1106,10 @@ impl App {
     pub fn on_setting_changed(&mut self) {
         crate::log_debug!("系统设置 / 主题变化 → 重新采样背景");
         self.request_backdrop();
+        // 托盘图标同步换明暗版（v1.14.0）：明暗没变时 sync_theme 内部早退。
+        if let Some(t) = self.tray.as_mut() {
+            t.sync_theme(self.lang);
+        }
     }
 
     /// `TaskbarCreated` 广播（Explorer 重启）。
@@ -1524,7 +1528,7 @@ impl App {
     }
 
     /// 组装一次歌词请求。
-    fn lyric_request(&self, retry: bool) -> LyricRequest {
+    fn lyric_request(&self) -> LyricRequest {
         LyricRequest {
             track_id: self.state.playing.track_id,
             track: self.state.playing.track.clone().unwrap_or_default(),
@@ -1533,7 +1537,6 @@ impl App {
             write_back: self.config.lyrics.write_back,
             // v1.8.0：查询顺序随请求带上（每首歌重建一次请求 → 改动即时生效、无需重启）
             local_first: self.config.lyrics.local_first,
-            retry,
         }
     }
 
@@ -1563,7 +1566,7 @@ impl App {
                 let mut effects = vec![Effect::Relayout];
                 if track_changed {
                     // 换歌 → 立刻发歌词请求（旧歌词由 `LyricLoading` 覆盖，不残留）
-                    effects.push(Effect::Lyric(self.lyric_request(false)));
+                    effects.push(Effect::Lyric(self.lyric_request()));
                 }
                 effects
             }
@@ -1724,7 +1727,7 @@ impl App {
                     i18n::t(self.lang, "toast.cache.cleared"),
                 ));
                 if self.state.playing.track.is_some() {
-                    vec![Effect::Lyric(self.lyric_request(false))]
+                    vec![Effect::Lyric(self.lyric_request())]
                 } else {
                     Vec::new()
                 }
@@ -4565,9 +4568,11 @@ mod tests {
 
         // ① 核心格：悬停目标保持不变，只有按下目标出现
         for &t in &targets {
-            let mut st = AppState::default();
-            st.hover_target = Some(t);
-            st.pressed = Some(t);
+            let st = AppState {
+                hover_target: Some(t),
+                pressed: Some(t),
+                ..Default::default()
+            };
             assert!(
                 interaction_needs_redraw(Some(t), None, &st),
                 "{t:?}：悬停不变、按下出现必须补一帧（Bug 1 核心格）"
@@ -4576,9 +4581,10 @@ mod tests {
 
         // ② 松手：`Some` → `None` 也必须有帧
         for &t in &targets {
-            let mut st = AppState::default();
-            st.hover_target = Some(t);
-            st.pressed = None;
+            let st = AppState {
+                hover_target: Some(t),
+                ..Default::default()
+            };
             assert!(
                 interaction_needs_redraw(Some(t), Some(t), &st),
                 "{t:?}：松手必须补一帧，否则按下态残留"
@@ -4586,9 +4592,11 @@ mod tests {
         }
 
         // ③ 两者都不变 → 不重绘（空闲态不得每帧重绘）
-        let mut st = AppState::default();
-        st.hover_target = Some(HitTarget::Toggle);
-        st.pressed = Some(HitTarget::Toggle);
+        let st = AppState {
+            hover_target: Some(HitTarget::Toggle),
+            pressed: Some(HitTarget::Toggle),
+            ..Default::default()
+        };
         assert!(
             !interaction_needs_redraw(Some(HitTarget::Toggle), Some(HitTarget::Toggle), &st),
             "交互态未变时不得重绘（影响空闲 CPU）"
@@ -4605,25 +4613,27 @@ mod tests {
             interaction_needs_redraw(None, None, &st),
             "悬停目标由 None → Some 必须重绘"
         );
-        let mut back = AppState::default();
-        back.hover_target = None;
-        back.pressed = None;
+        let back = AppState::default();
         assert!(
             interaction_needs_redraw(Some(HitTarget::Next), None, &back),
             "悬停目标由 Some → None 必须重绘"
         );
         // 悬停目标换格也重绘
-        let mut swapped = AppState::default();
-        swapped.hover_target = Some(HitTarget::Prev);
+        let swapped = AppState {
+            hover_target: Some(HitTarget::Prev),
+            ..Default::default()
+        };
         assert!(
             interaction_needs_redraw(Some(HitTarget::Next), None, &swapped),
             "悬停目标换格必须重绘"
         );
 
         // ⑤ 独立交叉：按下与悬停指向不同 target 时同样要重绘
-        let mut cross = AppState::default();
-        cross.hover_target = Some(HitTarget::Prev);
-        cross.pressed = Some(HitTarget::Toggle);
+        let cross = AppState {
+            hover_target: Some(HitTarget::Prev),
+            pressed: Some(HitTarget::Toggle),
+            ..Default::default()
+        };
         assert!(
             interaction_needs_redraw(Some(HitTarget::Prev), None, &cross),
             "按下目标与悬停目标不同也必须补帧"
@@ -4716,9 +4726,11 @@ mod tests {
     #[test]
     fn press_release_cycle_never_leaves_stale_pressed() {
         let target = HitTarget::Toggle;
-        let mut st = AppState::default();
         // 指针已经停在该按钮上（悬停目标稳定，不参与变化）
-        st.hover_target = Some(target);
+        let mut st = AppState {
+            hover_target: Some(target),
+            ..Default::default()
+        };
         let prev_hover = st.hover_target;
 
         // ---- 帧 1：按下 ----
@@ -4935,6 +4947,8 @@ mod marquee_tests {
     // ------------------------------------------------ v1.4.4：心跳降载（B1 / B2）
 
     /// 心跳间隔常量就是 3s（验收口径，改它等于改「降载 2/3」这个承诺）。
+    // 刻意比较常量：这两条常量不许被改回「>= 3s」的量级。
+    #[allow(clippy::assertions_on_constants)]
     #[test]
     fn idle_backdrop_interval_is_three_seconds() {
         assert_eq!(crate::config::defaults::limits::BACKDROP_IDLE_MS, 3_000);
@@ -5717,10 +5731,12 @@ mod qa_g35_regression {
             for collapsed in [false, true] {
                 for frozen in [false, true] {
                     for state in states {
-                        let mut st = AppState::default();
-                        st.user_hidden = user_hidden;
-                        st.taskbar_collapsed = collapsed;
-                        st.frozen = frozen;
+                        let mut st = AppState {
+                            user_hidden,
+                            taskbar_collapsed: collapsed,
+                            frozen,
+                            ..Default::default()
+                        };
                         st.playing.state = state;
                         // v1.14.0：`NoSession` 已从门控摘掉（改为图标态），
                         // 可见性只由 user_hidden / taskbar_collapsed 决定。

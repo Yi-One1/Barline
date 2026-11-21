@@ -222,11 +222,6 @@ impl Renderer {
         });
     }
 
-    /// 当前渲染目标尺寸（诊断用）。
-    pub fn size(&self) -> Option<(u32, u32)> {
-        self.targets.as_ref().map(|t| (t.width, t.height))
-    }
-
     /// 歌词当前行的自然宽度（跑马灯判断是否超宽用；无缓存行返回 `None`）。
     pub fn lyric_text_width(&self) -> Option<f32> {
         self.lyric

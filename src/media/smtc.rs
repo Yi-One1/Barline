@@ -2857,12 +2857,14 @@ mod tests {
     /// 快照拼装：时长只来自时间线层，`track_id` 公式与旧实现一致。
     #[test]
     fn snapshot_takes_duration_from_timeline_layer_only() {
-        let mut parts = SessionParts::default();
-        parts.track = Track {
-            title: "晴天".into(),
-            artist: "周杰伦".into(),
-            album: String::new(),
-            duration_ms: 0, // 属性层永远填 0
+        let mut parts = SessionParts {
+            track: Track {
+                title: "晴天".into(),
+                artist: "周杰伦".into(),
+                album: String::new(),
+                duration_ms: 0, // 属性层永远填 0
+            },
+            ..Default::default()
         };
         parts.duration_ms = 269_000; // 时间线层读到的
         let t = effective_track(&parts);
@@ -2879,9 +2881,11 @@ mod tests {
     /// 时长为 0 → `can_seek` 必须是 false（风险 R9 的代理判据不许变）。
     #[test]
     fn snapshot_seek_flag_follows_duration() {
-        let mut parts = SessionParts::default();
-        parts.track = Track {
-            title: "t".into(),
+        let mut parts = SessionParts {
+            track: Track {
+                title: "t".into(),
+                ..Default::default()
+            },
             ..Default::default()
         };
         parts.props_ok = true;
@@ -3239,11 +3243,6 @@ mod g7_blacklist_regression {
         base + Duration::from_millis(ms)
     }
 
-    /// 空黑名单的共享索引。
-    fn test_index() -> Arc<MediaIndex> {
-        MediaIndex::new(&crate::config::MediaConfig::default())
-    }
-
     /// **关键回归（主理人红线）**：`Cadence::consume` 只推进三层时间戳，
     /// 绝不污染退避状态机（`zero_streak` / `timeline_backoff` / prev_*）——
     /// 被拉黑应用的 ignored 专用轮次靠它免于每 50ms 发一次 GetCurrentSession，
@@ -3318,8 +3317,10 @@ mod g7_blacklist_regression {
         assert!(!st.filtered_now(), "黑名单为空 → 不命中");
 
         // 托盘拉黑 → index.set 整组替换 → 下一轮主循环立即识别
-        let mut cfg = crate::config::MediaConfig::default();
-        cfg.blacklist = vec!["cloudmusic.exe".into()];
+        let cfg = crate::config::MediaConfig {
+            blacklist: vec!["cloudmusic.exe".into()],
+            ..Default::default()
+        };
         st.index.set(&cfg);
         assert!(st.filtered_now(), "拉黑后 cached parts 必须立即命中（纯内存）");
         assert!(st.index.is_filtered("cloudmusic.exe", "NeteaseCloudMusic!App"));
@@ -3338,9 +3339,11 @@ mod g7_blacklist_regression {
         assert!(!st.filtered_now(), "白名单为空（未启用）→ 放行");
 
         // 切到白名单模式，名单里只有网易云 → 正在缓存的 Spotify 立刻变「不该接管」
-        let mut cfg = crate::config::MediaConfig::default();
-        cfg.mode = crate::config::FilterMode::Whitelist;
-        cfg.whitelist = vec!["cloudmusic.exe".into()];
+        let mut cfg = crate::config::MediaConfig {
+            mode: crate::config::FilterMode::Whitelist,
+            whitelist: vec!["cloudmusic.exe".into()],
+            ..Default::default()
+        };
         st.index.set(&cfg);
         assert!(st.filtered_now(), "白名单模式 + 名单外 → 必须过滤");
         // 它**并没有被拉黑**：切回黑名单模式就立刻放行。这个区分在 UI 上仍要用
@@ -3439,8 +3442,10 @@ mod g8_multi_session {
     /// 带真实黑名单配置的索引：候选的 `ignored` 由 `MediaIndex::is_filtered` 实算，
     /// 保证测试用的是与生产完全同源的三级回退判定，不是手写布尔。
     fn blacklist_index(entries: &[&str]) -> Arc<MediaIndex> {
-        let mut cfg = crate::config::MediaConfig::default();
-        cfg.blacklist = entries.iter().map(|s| s.to_string()).collect();
+        let cfg = crate::config::MediaConfig {
+            blacklist: entries.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        };
         MediaIndex::new(&cfg)
     }
 
@@ -4219,10 +4224,12 @@ mod g8_lyric_clock {
     #[test]
     fn lyric_clock_at_extrapolates_playing_and_freezes_paused() {
         let t0 = past_base();
-        let mut playing = NowPlaying::default();
-        playing.state = PlaybackState::Playing;
-        playing.position_ms = 5_000;
-        playing.position_at = t0;
+        let playing = NowPlaying {
+            state: PlaybackState::Playing,
+            position_ms: 5_000,
+            position_at: t0,
+            ..Default::default()
+        };
         assert_eq!(lyric_clock_at(&playing, t0), 5_000);
         assert_eq!(lyric_clock_at(&playing, at(t0, 3_000)), 8_000);
 
@@ -4241,10 +4248,12 @@ mod g8_lyric_clock {
     #[test]
     fn lyric_clock_at_is_clock_skew_safe() {
         let t0 = past_base();
-        let mut s = NowPlaying::default();
-        s.state = PlaybackState::Playing;
-        s.position_ms = Ms::MAX - 10;
-        s.position_at = t0;
+        let s = NowPlaying {
+            state: PlaybackState::Playing,
+            position_ms: Ms::MAX - 10,
+            position_at: t0,
+            ..Default::default()
+        };
         assert_eq!(lyric_clock_at(&s, t0 - Duration::from_millis(1_000)), Ms::MAX - 10);
         assert_eq!(lyric_clock_at(&s, at(t0, 1_000)), Ms::MAX);
     }
@@ -4533,7 +4542,8 @@ mod g8_lyric_clock {
     #[test]
     fn tick_inputs_truth_table() {
         // (state_jumped, timeline_read, 期望的 read_timeline_now)
-        let cases: [(bool, Option<(Ms, Ms)>, bool); 4] = [
+        type Case = (bool, Option<(Ms, Ms)>, bool);
+        let cases: [Case; 4] = [
             (false, None, false),
             (false, Some((0, 0)), true),
             (true, None, false),

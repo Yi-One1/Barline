@@ -27,13 +27,21 @@
 // `cargo check` 依然全绿，直到 `cargo test` 才报三条 `cannot find function get`。
 // 判死码必须看**测试目标**（`-Task test` 的编译结果），否则会误删测试脚手架。
 //
-// **下一轮清理的死码清单获取方式（别再用人工 rg）**：临时注释掉本行 → `build.ps1 -Task check`
-// → 编译器把「零引用」全列出来 → 逐条判「真死 / 测试在用 / RAII 占位（如
-// `SessionSubscriptions` 的三个事件句柄必须留）」→ 清完再加回本行。
+// **v1.14.4 实测结论（上面 35 项的下文）**：临时注释掉本行 → `build.ps1 -Task check`
+// 一次报 41 组零引用；再编译**测试目标**取交集后，真正的「全目标零引用」只剩 6 组
+// （`Tray` 相关的 3 组已在本轮接回调用点、转为活代码，现余 3 组），
+// 且全部属于下面的刻意留档。其余 35 组都是「只被 `#[cfg(test)]` 或 `build.rs`
+// （双编译 `icon_geom.rs`）用到」——按单目标输出删就会打断测试 / 构建。
+// 本轮已删掉其中真正无主的 7 组（`LyricRequest::retry`、`HotkeyManager::is_active`、
+// `NetError::as_str`、`Renderer::size`、`BackgroundMode::as_str`、`TextKind::Hud`
+// 及其专属 `hud` 格式、测试里没人用的 `test_index`），并把 `Tray::sync_theme`
+// 接回 `App::on_setting_changed`（原文档说有调用、实际没有）。本行因此继续保留。
 //
 // 已知的刻意留档（带局部 `#[allow(dead_code)]` 或依赖本行）：
 //   - `media::launch::tray_click_activate`（用户裁决搁置的托盘激活实测实现）；
-//   - `app::start_msg_timer` / `kill_msg_timer`（成对预留的幂等入口，刻意不成单）。
+//   - `app::start_msg_timer` / `kill_msg_timer`（成对预留的幂等入口，刻意不成单）；
+//   - `SessionSubscriptions` 的 props / playback / timeline 三个事件句柄（RAII 必须留）；
+//   - `MediaSource::Wasapi` / `MediaSessionInfo::source`（ARCHITECTURE §8 兜底链路占位）。
 #![allow(dead_code)]
 // GUI 程序：不弹控制台窗口。日志一律走文件。
 #![windows_subsystem = "windows"]

@@ -36,10 +36,9 @@ pub enum TextKind {
     Title,
     Artist,
     Lyric,
-    Hud,
 }
 
-/// 文本格式集合（4 个 `IDWriteTextFormat` + 1 个 HUD 格式）。
+/// 文本格式集合（4 个 `IDWriteTextFormat`）。
 ///
 /// 只在 DPI / 尺寸变化时重建（`Renderer::ensure` 里做），不在渲染热路径创建。
 pub struct TextFormats {
@@ -49,12 +48,8 @@ pub struct TextFormats {
     pub artist: IDWriteTextFormat,
     /// 歌词当前行 / 下一行：7px（v1.1 双行压缩，两行压进 48px 条带）
     pub lyric: IDWriteTextFormat,
-    /// HUD / 时间气泡：12px Regular
-    pub hud: IDWriteTextFormat,
     /// HUD 居中版（气泡里的时间 / 音量百分比都居中，省掉每帧测量）
     pub hud_center: IDWriteTextFormat,
-    /// 本次构建用的缩放（诊断用）
-    pub scale: f32,
 }
 
 impl TextFormats {
@@ -82,13 +77,6 @@ impl TextFormats {
             DWRITE_TEXT_ALIGNMENT_LEADING,
             DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
         )?;
-        let hud = create(
-            dwrite,
-            limits::HUD_PX * s,
-            DWRITE_FONT_WEIGHT_NORMAL,
-            DWRITE_TEXT_ALIGNMENT_LEADING,
-            DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-        )?;
         let hud_center = create(
             dwrite,
             limits::HUD_PX * s,
@@ -100,9 +88,7 @@ impl TextFormats {
             title,
             artist,
             lyric,
-            hud,
             hud_center,
-            scale: s,
         })
     }
 
@@ -112,7 +98,6 @@ impl TextFormats {
             TextKind::Title => &self.title,
             TextKind::Artist => &self.artist,
             TextKind::Lyric => &self.lyric,
-            TextKind::Hud => &self.hud,
         }
     }
 

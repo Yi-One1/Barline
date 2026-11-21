@@ -802,7 +802,6 @@ mod tests {
             write_back: false,
             // v1.8.0：默认「磁盘缓存优先」= v1.7.0 原序；需要验本地优先的测试自己改
             local_first: false,
-            retry: false,
         }
     }
 

@@ -152,10 +152,13 @@ $env:INCLUDE = @($toolset.IncDir, $sdk.IncUm, $sdk.IncUcrt, $sdk.IncShared, $sdk
 
 Write-Ok "PATH / LIB / INCLUDE 已注入"
 
-# 自检：确认解析到的 link.exe 就是 MSVC 的，而不是 GNU coreutils
+# 自检：确认解析到的 link.exe 就是本脚本探测到的 MSVC 那份，而不是 GNU coreutils。
+# 注意：不能按 "Microsoft Visual Studio" 子串判断——VS 可以装在非默认路径
+# （如 D:\APP\VS2026），那种写法会误报。
+$expectedLink = Join-Path $toolset.BinDir 'link.exe'
 $resolved = (Get-Command link.exe -ErrorAction SilentlyContinue).Source
-if ($resolved -and $resolved -notlike "*Microsoft Visual Studio*") {
-    Write-Warn2 "link.exe 解析到了 $resolved，可能仍被 GNU coreutils 抢占。"
+if ($resolved -and $resolved -ne $expectedLink) {
+    Write-Warn2 "link.exe 解析到了 $resolved，而不是 $expectedLink，可能仍被 GNU coreutils 抢占。"
 } elseif ($resolved) {
     Write-Ok "link.exe -> $resolved"
 }

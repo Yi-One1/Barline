@@ -669,11 +669,13 @@ mod tests {
 
         // ② 表级：网易云在静态表（真实调用路径里 process_name 来自 player_map::resolve）
         let resolved = player_map::resolve("NeteaseCloudMusic!App");
-        let mut cfg = MediaConfig::default();
-        cfg.blacklist = vec!["cloudmusic".into()];
+        let cfg = MediaConfig {
+            blacklist: vec!["cloudmusic".into()],
+            ..Default::default()
+        };
         let idx = MediaIndex::new(&cfg);
         assert!(
-            idx.is_filtered(&resolved.process_name.to_string(), "NeteaseCloudMusic!App"),
+            idx.is_filtered(resolved.process_name, "NeteaseCloudMusic!App"),
             "表级：player_map 给出 cloudmusic.exe → 主干命中"
         );
         // 表外应用：player_map 返回空 process_name → 只剩 AUMID 末段 "app"，
@@ -681,8 +683,10 @@ mod tests {
         assert!(!idx.is_filtered("", "UnknownPlayer!App"));
 
         // ③ 末段级：表外 win32，AUMID 就是 exe 名
-        let mut cfg = MediaConfig::default();
-        cfg.blacklist = vec!["foo.exe".into()];
+        let cfg = MediaConfig {
+            blacklist: vec!["foo.exe".into()],
+            ..Default::default()
+        };
         let idx = MediaIndex::new(&cfg);
         assert!(idx.is_filtered("", "Foo.exe"));
         // 空 parts（无 aumid 无进程名）永不命中
@@ -692,8 +696,10 @@ mod tests {
     /// set 整组替换两张表；learn 后 identity 变 Cache（R6：反查写缓存 → source 变 Cache）。
     #[test]
     fn media_index_set_replaces_and_learn_promotes_to_cache() {
-        let mut cfg = MediaConfig::default();
-        cfg.blacklist = vec!["a.exe".into()];
+        let cfg = MediaConfig {
+            blacklist: vec!["a.exe".into()],
+            ..Default::default()
+        };
         let idx = MediaIndex::new(&cfg);
         assert!(idx.is_filtered("a.exe", "a.exe"), "set 后条目生效");
 
@@ -713,8 +719,10 @@ mod tests {
     /// identity() 结果与 roundtrip 前一致（等价于"重启后仍命中"）。
     #[test]
     fn media_config_roundtrip_keeps_identity() {
-        let mut cfg = MediaConfig::default();
-        cfg.blacklist = vec!["learned.exe".into()];
+        let mut cfg = MediaConfig {
+            blacklist: vec!["learned.exe".into()],
+            ..Default::default()
+        };
         cfg.app_names.insert("Publisher.App_Hash!AppId".into(), "learned.exe".into());
 
         let json = serde_json::to_vec(&cfg).expect("序列化");
@@ -764,8 +772,10 @@ mod tests {
     /// **空白名单 = 功能不启用**：判定退化为「只看黑名单」，与 v1.11.0 完全一致。
     #[test]
     fn is_filtered_with_empty_whitelist_only_uses_blacklist() {
-        let mut cfg = MediaConfig::default();
-        cfg.blacklist = vec!["cloudmusic.exe".into()];
+        let cfg = MediaConfig {
+            blacklist: vec!["cloudmusic.exe".into()],
+            ..Default::default()
+        };
         let idx = MediaIndex::new(&cfg);
         assert!(idx.is_filtered("cloudmusic.exe", "NeteaseCloudMusic!App"));
         assert!(
@@ -781,9 +791,11 @@ mod tests {
     fn is_filtered_with_whitelist_only_accepts_listed_apps() {
         // v1.13.0：白名单**只在 mode == Whitelist 时**参与判定，所以这里必须显式设模式。
         // 反过来也说明「填了白名单就自动生效」的旧语义已不存在。
-        let mut cfg = MediaConfig::default();
-        cfg.mode = crate::config::FilterMode::Whitelist;
-        cfg.whitelist = vec!["cloudmusic.exe".into(), "spotify".into()];
+        let cfg = MediaConfig {
+            mode: crate::config::FilterMode::Whitelist,
+            whitelist: vec!["cloudmusic.exe".into(), "spotify".into()],
+            ..Default::default()
+        };
         let idx = MediaIndex::new(&cfg);
         assert!(
             !idx.is_filtered("cloudmusic.exe", "NeteaseCloudMusic!App"),
@@ -794,10 +806,12 @@ mod tests {
 
         // 黑白都非空：白名单模式下**黑名单完全不参与**——名单外的应用一律过滤，
         // 名单内的放行（即使它同时还在黑名单里，因为此刻黑名单不生效）。
-        let mut cfg = MediaConfig::default();
-        cfg.mode = crate::config::FilterMode::Whitelist;
-        cfg.whitelist = vec!["cloudmusic.exe".into()];
-        cfg.blacklist = vec!["spotify.exe".into()];
+        let mut cfg = MediaConfig {
+            mode: crate::config::FilterMode::Whitelist,
+            whitelist: vec!["cloudmusic.exe".into()],
+            blacklist: vec!["spotify.exe".into()],
+            ..Default::default()
+        };
         let idx = MediaIndex::new(&cfg);
         assert!(idx.is_filtered("QQMusic.exe", "QQMusic.exe"), "名单外 → 过滤");
         assert!(
@@ -827,9 +841,11 @@ mod tests {
     /// 但**白名单非空时必须按「名单外」过滤**——否则解析不出的应用会绕过白名单。
     #[test]
     fn is_filtered_treats_unresolvable_identity_as_outside_when_whitelist_active() {
-        let mut cfg = MediaConfig::default();
-        cfg.mode = crate::config::FilterMode::Whitelist;
-        cfg.whitelist = vec!["cloudmusic.exe".into()];
+        let cfg = MediaConfig {
+            mode: crate::config::FilterMode::Whitelist,
+            whitelist: vec!["cloudmusic.exe".into()],
+            ..Default::default()
+        };
         let idx = MediaIndex::new(&cfg);
         assert!(idx.is_filtered("", ""), "白名单非空 + 身份不可解析 → 过滤");
 
@@ -844,8 +860,10 @@ mod tests {
         assert!(!idx.is_filtered("QQMusic.exe", "QQMusic.exe"), "初始空名单 + 黑名单模式");
 
         // 只填空名单但不切模式 → 仍然不生效（旧语义是"填了就生效"，v1.13.0 改了）
-        let mut cfg = MediaConfig::default();
-        cfg.whitelist = vec!["cloudmusic.exe".into()];
+        let mut cfg = MediaConfig {
+            whitelist: vec!["cloudmusic.exe".into()],
+            ..Default::default()
+        };
         idx.set(&cfg);
         assert!(
             !idx.is_filtered("QQMusic.exe", "QQMusic.exe"),
@@ -860,10 +878,12 @@ mod tests {
         assert_eq!(idx.mode(), crate::config::FilterMode::Whitelist);
 
         // 手改 json 让同一应用两边都有 → **允许重叠**，按当前模式判定
-        let mut cfg = MediaConfig::default();
-        cfg.mode = crate::config::FilterMode::Whitelist;
-        cfg.blacklist = vec!["cloudmusic.exe".into()];
-        cfg.whitelist = vec!["cloudmusic.exe".into()];
+        let cfg = MediaConfig {
+            mode: crate::config::FilterMode::Whitelist,
+            blacklist: vec!["cloudmusic.exe".into()],
+            whitelist: vec!["cloudmusic.exe".into()],
+            ..Default::default()
+        };
         idx.set(&cfg);
         assert!(
             !idx.is_filtered("cloudmusic.exe", "NeteaseCloudMusic!App"),

@@ -376,18 +376,15 @@ mod tests {
         let hold = fs::OpenOptions::new().read(true).open(&f).unwrap();
         let moved = move_item(&f, &new.join("barline.log"));
         drop(hold);
-        match moved {
-            Ok(true) => {
-                assert_eq!(
-                    fs::read_to_string(new.join("barline.log")).unwrap(),
-                    "hello"
-                );
-                assert!(!f.exists(), "净搬后源必须不存在（含 .old 也不许有）");
-                assert!(!old.join("barline.log.old").exists());
-            }
-            // dst 已存在 / 源不存在等不迁移情形（此处不会发生，兜底放行）
-            Ok(false) | Err(_) => {}
+        if let Ok(true) = moved {
+            assert_eq!(
+                fs::read_to_string(new.join("barline.log")).unwrap(),
+                "hello"
+            );
+            assert!(!f.exists(), "净搬后源必须不存在（含 .old 也不许有）");
+            assert!(!old.join("barline.log.old").exists());
         }
+        // dst 已存在 / 源不存在等不迁移情形（此处不会发生，兜底放行）
         let _ = fs::remove_dir_all(&old);
         let _ = fs::remove_dir_all(&new);
     }

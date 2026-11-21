@@ -209,10 +209,6 @@ impl Hotkeys {
         crate::log_info!("全局快捷键已恢复");
     }
 
-    /// 该动作是否注册成功。
-    pub fn is_active(&self, action: HotkeyAction) -> bool {
-        self.active.contains(&action)
-    }
 }
 
 /// 配置里的 6 组绑定（顺序固定，便于日志对齐）。
@@ -304,8 +300,10 @@ mod tests {
 
     #[test]
     fn bindings_follow_config_order() {
-        let mut cfg = crate::config::HotkeyConfig::default();
-        cfg.play_pause = HotkeyBinding { modifiers: 3, vk: 80 };
+        let cfg = crate::config::HotkeyConfig {
+            play_pause: HotkeyBinding { modifiers: 3, vk: 80 },
+            ..Default::default()
+        };
         let list = bindings(&cfg);
         assert_eq!(list[0].0, HotkeyAction::PlayPause);
         assert_eq!(list[0].1.vk, 80);

@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-11-16 06:40 · 当前 **v1.14.3**（710 项测试：709 passed + 1 ignored，clippy 0 警告）· 本地 `main` 与 `origin/main` **一致（`b93ed8f`）已推送** · **未打 tag、未建 Release**（待用户手动发布）· 图标功能已逐组真人验收 · 版权人统一实名 `Yi One` · 清单口径见 §3.5 / §3.6。
+> **最后更新**：2026-11-16 06:40（状态回填 2026-11-22）· 当前 **v1.14.3**（710 项测试：709 passed + 1 ignored，clippy 0 警告）· 本地 `main` 与 `origin/main` **一致（`cee64d0`，tag `v1.14.3`）已推送** · **已打 tag / 已发布 Release v1.14.3**（GitHub 资产 `Barline_v1.14.3.exe`）· 图标功能已逐组真人验收 · 版权人统一实名 `Yi One` · 清单口径见 §3.5 / §3.6。
 
 
 ---
@@ -24,6 +24,8 @@
    - `25bd7e4` — **隐私清理**：`scripts/*.py` 里 11 处硬编码本机路径（含真实用户名 `C:\Users\<名>\...` 与早已失效的旧工作区路径）改成运行时推导（`os.path.dirname(HERE)` / `%LOCALAPPDATA%`）；文档里 15 处盘符路径脱敏成 `<数据目录>` / `<仓库根>` / `<用户桌面>` 等占位符；`.workbuddy/memory/` 10 个逐日工作日志 `git rm --cached` 移出仓库（磁盘保留）；`.gitignore` 增加 `/.workbuddy/` 与 `/.workbuddy-ai/`。
    - `b93ed8f` — **设置页截图更新**：旧图左上角还是单音符品牌图标、分区名还是「黑名单」，换成 v1.14 实拍（用户自截）。
    - 已推送 `origin/main`（`56a996d..b93ed8f`），GitHub API 复核远端 HEAD = `b93ed8f892cd8`；远端根目录确认**不含** `.workbuddy` / `.workbuddy-ai` / `deliverables`，`scripts/m2-accept.py` 原始内容确认无用户名。
+5. **发布闭环（2026-11-16，2026-11-22 回填确认）**：`v1.14.3` tag 已创建并指向 `cee64d0`（`b93ed8f` 之后的 docs 收尾提交），GitHub Release 已发布，资产文件 `Barline_v1.14.3.exe`；远端 `main` = `cee64d0`，与本地一致。原「C-1 打 tag + 建 Release」待办**已关闭**。
+   - 补充（2026-11-22）：`assets/barline.rc` 的 `FILEVERSION` / `PRODUCTVERSION` 已由 `1,13,1,0` 修正为 `1,14,3,0`，恢复「5 处同步」。**只改源码、未重出包**，下个版本构建自动生效。
 
 ### B. 关键决策
 
@@ -50,7 +52,7 @@
 
 | # | 待办 | 要点 |
 |---|---|---|
-| 1 | **打 tag + 建 Release（只剩这两步）** | 代码已推送（`origin/main` = `b93ed8f`）。**未打 `v1.14.3` tag、未建 Release**，由用户手动发布。Release 文案已备好：`deliverables/RELEASE-NOTES-v1.14.3.md`（不进 git）。资产文件名用 `Barline_v1.14.3.exe`，与上一个 Release 的 `Barline_v1.13.1.exe` 保持一致。 |
+| 1 | ✅ **已完成（2026-11-16）** 打 tag + 建 Release | `v1.14.3` tag 已指向 `cee64d0`；GitHub Release 已发布，资产 `Barline_v1.14.3.exe`；远端 `main` = `cee64d0`。**无需再操作**（2026-11-22 回填）。 |
 | 2 | **`clippy --all-targets` 存量 lint** | 57 条，全在旧测试代码里（`blacklist.rs` / `painter.rs` / `app.rs` 测试区 / `layout.rs` / `defaults.rs` / `hotkey.rs` / `storage.rs` / `main.rs`），与 v1.14.x 改动无关。`cargo clippy -- -D warnings`（项目实际门禁）是 0 警告。是否单开一组清理由用户定。 |
 | 3 | **`deliverables/` 里的废弃包** | `曲栏_Barline_v1.14.0.exe` / `v1.14.1.exe` / `v1.14.2.exe` 是中间构建物（不进 git）。按「只增不删」惯例暂留，删不删由用户定。现行包是 `曲栏_Barline_v1.14.3.exe`。 |
 | 4 | **本地备份分支处置** | `backup/pre-rollback-20261116`（`224ca99`）确认不再需要后由用户决定是否删除；**不要**误当现行代码。 |
@@ -62,7 +64,7 @@
 
 ### D. 其它需记录
 
-1. **当前 Git 状态**：`main` = `b93ed8f`（v1.14.3），`origin/main` = `b93ed8f`，**本地与远端一致**；`git status` 干净（`.workbuddy/` 与 `.workbuddy-ai/` 已进 `.gitignore`）。现存 tag：v1.9.0 / v1.10.0 / v1.11.0 / v1.12.0 / v1.13.0 / v1.13.1（**无 v1.14.x**，等用户发 Release 时创建）。`origin` 是 SSH（`git@github.com:Yi-One1/QuLan-Barline.git`）。
+1. **当前 Git 状态**：`main` = `cee64d0`（v1.14.3 发布收尾），`origin/main` = `cee64d0`，**本地与远端一致**；`git status` 干净（`.workbuddy/` 与 `.workbuddy-ai/` 已进 `.gitignore`）。远端 tag 已含 `v1.14.3`（→ `cee64d0`）；**本地 tag 只有 v1.9.0 / v1.11.0 / v1.12.0 / v1.13.0 / v1.13.1**，缺 v1.10.0 与 v1.14.3（需 `git fetch --tags` 同步；v1.10.0 是否存在以远端为准）。`origin` 是 SSH（`git@github.com:Yi-One1/QuLan-Barline.git`）。
 2. **用户提供的变体 3 SVG 原文**（造型的权威出处；实际实现已在此基础上按参考图 `download.webp` 把圆改成 −45° 旋转椭圆、符干顶端贴符杠上边、横线加宽，逐值定义在 `src/render/icon_geom.rs`）：
 
 ```svg

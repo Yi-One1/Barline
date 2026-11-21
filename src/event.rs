@@ -283,8 +283,6 @@ pub struct LyricRequest {
     /// 与 `write_back` 同款——歌词线程看不到 Config，开关必须随请求带过去；
     /// 每首歌重建一次请求（`app.rs` 的 `lyric_request`）→ 改动即时生效、无需重启。
     pub local_first: bool,
-    /// 是否为重试
-    pub retry: bool,
 }
 
 #[cfg(test)]

@@ -873,9 +873,9 @@ mod tests {
         let count = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
         assert_eq!(count, ICO_SIZES.len());
         let mut expect_off = 6 + 16 * count;
-        for i in 0..count {
+        for (i, &size) in ICO_SIZES.iter().enumerate() {
             let e = 6 + 16 * i;
-            assert_eq!(bytes[e] as u32, ICO_SIZES[i], "第 {i} 帧宽度");
+            assert_eq!(bytes[e] as u32, size, "第 {i} 帧宽度");
             assert_eq!(bytes[e + 6], 32, "必须 32bpp");
             let len = u32::from_le_bytes([bytes[e + 8], bytes[e + 9], bytes[e + 10], bytes[e + 11]]) as usize;
             let off = u32::from_le_bytes([bytes[e + 12], bytes[e + 13], bytes[e + 14], bytes[e + 15]]) as usize;

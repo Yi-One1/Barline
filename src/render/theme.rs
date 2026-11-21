@@ -80,16 +80,6 @@ pub enum BackgroundMode {
     Transparent,
 }
 
-impl BackgroundMode {
-    /// 日志友好名。
-    pub fn as_str(self) -> &'static str {
-        match self {
-            BackgroundMode::Translucent => "Translucent",
-            BackgroundMode::Transparent => "Transparent",
-        }
-    }
-}
-
 /// 主题。所有颜色都是「最终可画」的值，渲染层不做二次推导。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {

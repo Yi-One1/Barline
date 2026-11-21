@@ -1451,6 +1451,8 @@ mod tests {
     /// **没有** `hit_dismiss`（它是唯一不达标的命中区），如果不写这条断言，
     /// 这个例外就是「被悄悄跳过」而不是「被明确豁免」——后人把 × 加进循环、
     /// 或把 `DISMISS_HIT` 调大到 28，都会静默破坏净距与 +12px 宽度预算。
+    // 刻意比较常量：这条测试的职责就是钉死「× 命中区必须更小」。
+    #[allow(clippy::assertions_on_constants)]
     #[test]
     fn dismiss_hit_is_deliberately_smaller_than_hit_min() {
         assert!(
@@ -1511,6 +1513,8 @@ mod tests {
     ///
     /// 改名史：v1.5.1 `..._match_v151_spec`（净距 8）→ v1.5.3 `..._match_v153_spec`（净距 2）
     /// → v1.5.4 `..._match_v154_spec`（字形 6 / 命中 14 / 笔画 1.2）。
+    // A 组：字面量真值断言，刻意比较常量。
+    #[allow(clippy::assertions_on_constants)]
     #[test]
     fn dismiss_constants_match_v154_spec() {
         let close = |a: f32, b: f32| (a - b).abs() < 0.001;
@@ -1570,6 +1574,8 @@ mod tests {
     /// 为什么不能只写死 `== 1.2`：那是 A 组的事（常量表锁死）。这条锁的是
     /// **意图**——将来若字形再变（例如 8），线宽也得跟着变，而不是一起漂移后
     /// 又变回「看起来发灰」。两条一起才既锁当下、又锁语义。
+    // 刻意比较常量：锁的是「浓度下限」这条意图，不是恒真式。
+    #[allow(clippy::assertions_on_constants)]
     #[test]
     fn dismiss_ink_density_matches_buttons() {
         assert!(

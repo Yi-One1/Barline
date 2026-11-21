@@ -98,14 +98,6 @@ pub enum NetError {
     BadRequest(String),
 }
 
-impl NetError {
-    pub fn as_str(&self) -> &str {
-        match self {
-            NetError::Transport(s) | NetError::BadRequest(s) => s,
-        }
-    }
-}
-
 /// 一次 HTTP 响应。
 #[derive(Debug, Clone)]
 pub struct Response {

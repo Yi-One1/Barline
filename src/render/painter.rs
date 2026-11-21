@@ -1467,8 +1467,10 @@ mod tests {
             HitTarget::Dismiss,
         ];
         for &t in &targets {
-            let mut st = AppState::default();
-            st.hover_target = Some(t);
+            let mut st = AppState {
+                hover_target: Some(t),
+                ..Default::default()
+            };
             let v = ButtonVisual::new(&st, t);
             assert_eq!(
                 glow_params(v.hovering, v.pressed, 0),
@@ -1598,6 +1600,8 @@ mod tests {
     }
 
     /// 常量自洽：外层恒淡于内层、按下加深并收紧、Q1 保底 / 椭圆几何 / Q4 / Q5。
+    // 这些断言刻意比较编译期常量：它们的作用就是「钉死常量表」，不是恒真式。
+    #[allow(clippy::assertions_on_constants, clippy::absurd_extreme_comparisons)]
     #[test]
     fn g4_constants_are_self_consistent() {
         assert!(limits::GLOW_OUTER_HOVER < limits::GLOW_INNER_HOVER);
@@ -1758,9 +1762,11 @@ mod tests {
             for (hovering, pressed) in [(false, false), (true, false), (true, true), (false, true)] {
                 let want = glow_params(hovering, pressed, a);
                 for &t in &targets {
-                    let mut st = AppState::default();
-                    st.hover_target = if hovering { Some(t) } else { None };
-                    st.pressed = if pressed { Some(t) } else { None };
+                    let st = AppState {
+                        hover_target: if hovering { Some(t) } else { None },
+                        pressed: if pressed { Some(t) } else { None },
+                        ..Default::default()
+                    };
                     let v = ButtonVisual::new(&st, t);
                     assert_eq!(
                         glow_params(v.hovering, v.pressed, a),
