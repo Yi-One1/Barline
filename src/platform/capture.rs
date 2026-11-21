@@ -37,6 +37,16 @@
 //! IPC）与 [`crate::platform::dpi::monitor_rect`]（纯本地），把结论塞进
 //! [`ForegroundInfo::fullscreen`]。判定本身是纯函数 [`is_fullscreen_window`]，
 //! 有单测。
+//!
+//! ## v1.15.0（G2）：全屏判定必须排除 Shell / 桌面
+//!
+//! 只看矩形的 `is_fullscreen_window` 有个致命误判：**桌面的矩形也是整屏**。
+//! 用户点一下桌面，前台窗口变成 `Progman` / `WorkerW` → 被判全屏 →
+//! `frozen=true` → 1s 心跳与动画定时器全部早退，小组件「冻住」，且只要不切到
+//! 别的程序就永久不解冻（悬停动画也一起停摆）。
+//!
+//! 因此对外结论统一由 [`is_foreground_fullscreen`] 给出：先排除
+//! [`SHELL_CLASSES`]，再做几何判定。两个纯函数都有单测锁住。
 
 use windows::Win32::Foundation::RECT;
 
@@ -62,6 +72,25 @@ pub const CAPTURE_PROCESSES: &[&str] = &[
 /// 类名反而更稳定；两边任一命中就算截图态。
 pub const CAPTURE_CLASS_HINTS: &[&str] = &["snippingtool", "screenclipping", "pixpin", "snipaste"];
 
+/// Shell / 桌面自身的窗口类名（大小写不敏感精确匹配）。
+///
+/// 这些窗口的矩形**天然就是整屏**，但它们不是「全屏应用」：
+///
+/// * `Progman` / `WorkerW`：桌面（点击桌面后前台会变成它们）。若不排除，
+///   [`is_fullscreen_window`] 会判成全屏 → `frozen=true` → 心跳 / 动画全停，
+///   表现就是「点一下桌面小组件就冻住」，且只要不再切到别的程序就永久不解冻。
+/// * `Shell_TrayWnd` / `Shell_SecondaryTrayWnd`：主 / 副任务栏（自动隐藏时
+///   前台可能短暂落到它身上）。
+///
+/// 判断依据必须是**类名**而不是矩形：同一块屏上，桌面和真正的全屏视频
+/// 矩形一模一样，只有类名能区分。
+pub const SHELL_CLASSES: &[&str] = &[
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+];
+
 /// 全屏判定的容差（物理像素）。
 ///
 /// 为什么要容差：部分播放器 / 游戏的全屏窗口会比显示器边缘多出 1~2px
@@ -82,7 +111,8 @@ pub struct ForegroundInfo {
     pub rect: RECT,
     /// 该窗口所在显示器（最近的）**整块**矩形；取不到时全 0
     pub monitor: RECT,
-    /// 前景窗口是否全屏（[`is_fullscreen_window`] 的结论，v1.4.4 / G2-B2）
+    /// 前景窗口是否**全屏应用**（[`is_foreground_fullscreen`] 的结论，
+    /// v1.4.4 / G2-B2；v1.15.0 起排除桌面与任务栏）
     pub fullscreen: bool,
 }
 
@@ -130,7 +160,7 @@ pub fn foreground_info() -> ForegroundInfo {
         let monitor = crate::platform::dpi::monitor_rect(fg)
             .map(|m| m.monitor)
             .unwrap_or_default();
-        let fullscreen = is_fullscreen_window(rect, monitor);
+        let fullscreen = is_foreground_fullscreen(&class, rect, monitor);
 
         ForegroundInfo {
             pid,
@@ -142,7 +172,30 @@ pub fn foreground_info() -> ForegroundInfo {
     }
 }
 
+/// 判定「前台窗口是不是真正的全屏应用」——**纯函数**，无 Win32 依赖，可单测。
+///
+/// 两层条件缺一不可：
+///
+/// 1. 类名不是 Shell / 桌面自身（[`SHELL_CLASSES`]）——桌面的矩形同样是整屏，
+///    只看矩形会把「点击桌面」误判成全屏，进而冻结整个小组件；
+/// 2. 矩形在容差内盖住整块显示器（[`is_fullscreen_window`]）。
+///
+/// 这是 `foreground_info().fullscreen` 的**唯一**计算入口，别处不许再自己拼。
+pub fn is_foreground_fullscreen(class: &str, win: RECT, monitor: RECT) -> bool {
+    !is_shell_window(class) && is_fullscreen_window(win, monitor)
+}
+
+/// 判定「类名是否属于 Shell / 桌面自身」——**纯函数**，大小写不敏感精确匹配。
+pub fn is_shell_window(class: &str) -> bool {
+    let c = class.trim();
+    !c.is_empty() && SHELL_CLASSES.iter().any(|shell| c.eq_ignore_ascii_case(shell))
+}
+
 /// 判定「窗口是不是整块盖住了所在显示器」——**纯函数**，无 Win32 依赖，可单测。
+///
+/// **只做几何判定**，不认类名：同一块屏上桌面的矩形和全屏视频完全一样。
+/// 调用方要判断「是不是全屏应用」请用 [`is_foreground_fullscreen`]，
+/// 它额外排除了 [`SHELL_CLASSES`]。
 ///
 /// 四条边都要落在 [`FULLSCREEN_TOLERANCE_PX`] 之内才算全屏：
 ///
@@ -365,6 +418,78 @@ mod tests {
             bottom: 879,
         };
         assert!(is_fullscreen_window(win, m));
+    }
+
+    // ------------------------------------- v1.15.0：桌面 / Shell 不是全屏应用
+
+    /// 桌面（Progman / WorkerW）矩形等于整屏，但**绝不能**判成全屏应用。
+    ///
+    /// 这是「点击桌面后小组件冻结」的根因回归测试：一旦这里回退成
+    /// `is_fullscreen_window`，用户点桌面就会把 `frozen` 打开。
+    #[test]
+    fn desktop_shell_windows_are_not_fullscreen_apps() {
+        let m = monitor_1080p();
+        for class in ["Progman", "WorkerW"] {
+            assert!(
+                !is_foreground_fullscreen(class, m, m),
+                "{class} 是桌面，不是全屏应用"
+            );
+        }
+    }
+
+    /// 任务栏（主 / 副）即使前台短暂落到它身上，也不算全屏应用。
+    #[test]
+    fn tray_windows_are_not_fullscreen_apps() {
+        let m = monitor_1080p();
+        for class in ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"] {
+            assert!(
+                !is_foreground_fullscreen(class, m, m),
+                "{class} 是任务栏，不是全屏应用"
+            );
+        }
+    }
+
+    /// 类名比较大小写不敏感；非 Shell 的整屏窗口仍然是全屏应用。
+    #[test]
+    fn non_shell_fullscreen_window_still_counts() {
+        let m = monitor_1080p();
+        assert!(
+            !is_foreground_fullscreen("progman", m, m),
+            "类名比较必须大小写不敏感"
+        );
+        assert!(
+            is_foreground_fullscreen("Chrome_WidgetWin_1", m, m),
+            "浏览器全屏必须照常判定，否则全屏遮挡逻辑失效"
+        );
+        assert!(
+            is_foreground_fullscreen("", m, m),
+            "空类名（取不到）不许当成 Shell，几何命中即全屏"
+        );
+    }
+
+    /// Shell 判定本身：只做精确匹配，不许子串误伤。
+    #[test]
+    fn shell_class_match_is_exact() {
+        assert!(is_shell_window("Progman"));
+        assert!(is_shell_window("  WorkerW  "), "前后空白要容忍");
+        assert!(!is_shell_window("ProgmanHelper"), "子串不许命中");
+        assert!(!is_shell_window("Shell_TrayWndX"));
+        assert!(!is_shell_window(""));
+        assert!(!is_shell_window("   "));
+    }
+
+    /// 白名单写法自检：非空、无重复。
+    #[test]
+    fn shell_class_list_is_clean() {
+        for class in SHELL_CLASSES {
+            assert!(!class.trim().is_empty(), "Shell 类名不许为空");
+        }
+        let mut seen: Vec<String> = Vec::new();
+        for class in SHELL_CLASSES {
+            let lower = class.to_ascii_lowercase();
+            assert!(!seen.contains(&lower), "Shell 类名重复：{class}");
+            seen.push(lower);
+        }
     }
 
     /// `ForegroundInfo` 的默认值必须是「安全态」：不是截图工具、不是全屏。
