@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-11-22 · 当前 **v1.15.0**（基于 v1.14.4 基线；测试 **720 passed + 1 ignored**，clippy `--all-targets -D warnings` 为 0）· 已推送 `main`（`2886e1c`）与 tag `v1.15.0` · 交付包 `deliverables/曲栏_Barline_v1.15.0.exe`（1,133,056 B）· **GitHub Release 待手动创建**（本机无 gh）· 版权人统一实名 `Yi One` · 清单口径见 §3.5 / §3.6。
+> **最后更新**：2026-11-22 · 当前 **v1.15.0**（基于 v1.14.4 基线；测试 **720 passed + 1 ignored**，clippy `--all-targets -D warnings` 为 0）· 已推送 `main` 与 tag `v1.15.0` · **Release v1.15.0 已发布**（资产 `Barline_v1.15.0.exe`，1,133,056 B）· 版权人统一实名 `Yi One` · 清单口径见 §3.5 / §3.6。
 
 
 ---
@@ -30,7 +30,8 @@
 - **门禁全绿**：`-Task check` / `-Task clippy` / `cargo clippy --all-targets -- -D warnings` 均 0 警告；`-Task test` = **720 passed / 0 failed / 1 ignored**。
 - **release 实测（1.15.0 exe）**：日志 `宿主=taskbar parent=0x2D11F0 位置=(2011,0) 尺寸=200×48`；`appbar 注册跳过：child 宿主`；媒体会话更新后小组件从图标态展开到 334px；截图确认封面 / 歌名 / 「♪ 暂无歌词」/ 三按钮完整，无黑块错位。
 - **交付包**：`deliverables/曲栏_Barline_v1.15.0.exe`，**1,133,056 B**，SHA256 `93C312B6C34D789AAEB9FAA81AAA04210EB1CC479F0BD91B9C8F8C865899E86F`。
-- 已推送 `main`（`2886e1c`）与 tag `v1.15.0`（指向 `2886e1c`）；**Release 待手动创建**，安装包与发布说明 `deliverables/RELEASE-NOTES-v1.15.0.md` 已备好。
+- 已推送 `main` 与 tag `v1.15.0`（指向 `2886e1c`）；**Release 已发布**：https://github.com/Yi-One1/QuLan-Barline/releases/tag/v1.15.0 ，资产 `Barline_v1.15.0.exe`（1,133,056 B，SHA256 `93C312B6C34D789AAEB9FAA81AAA04210EB1CC479F0BD91B9C8F8C865899E86F`）。
+- **标签补齐**：`git fetch --tags` 后本地已有 v1.9.0 / v1.10.0 / v1.11.0 / v1.12.0 / v1.13.0 / v1.13.1 / v1.14.3 / v1.15.0，历史「本地缺 v1.10.0 / v1.14.3」的记录作废。
 - **清理（用户授权）**：删除 `.workbuddy/`、`.workbuddy-ai/`、`deliverables/gstack/`；历史安装包按用户要求**始终保留**，`target/` 保留。
 
 ### B. 已落地实现（要点）
