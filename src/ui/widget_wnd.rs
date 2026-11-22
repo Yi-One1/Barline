@@ -47,6 +47,14 @@ pub const MSG_CLASS_NAME: PCWSTR = w!("BarlineMsgWnd");
 /// `RegisterWindowMessageW("TaskbarCreated")` 的返回值。0 表示注册失败。
 static TASKBAR_CREATED_MSG: AtomicU32 = AtomicU32::new(0);
 
+/// 供托盘窗口做广播转发时比对（v1.15.0 / G4）。
+///
+/// child 窗口收不到 `HWND_BROADCAST`，由顶层托盘窗口代收后再交给 `App`；
+/// 它需要知道注册后的消息 id 才能识别 `TaskbarCreated`。
+pub fn taskbar_created_message() -> u32 {
+    TASKBAR_CREATED_MSG.load(Ordering::Relaxed)
+}
+
 /// 几何探测定时器 ID（T03 验收用；T18 会被正式 watcher 取代）。
 pub const TIMER_GEOM: usize = 1;
 /// 几何探测周期（毫秒）。
@@ -324,10 +332,10 @@ unsafe extern "system" fn widget_proc(
         return LRESULT(0);
     }
 
-    // 窗口建立后把句柄与 App 指针记下来，供滚轮钩子使用
-    if WIDGET_HWND.load(Ordering::Relaxed) == 0 {
-        WIDGET_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
-    }
+    // 窗口建立后把句柄与 App 指针记下来，供滚轮钩子使用。
+    // v1.15.0 / G4：**每次**都写（不再只在 0 时写）——Explorer 重启会重建
+    // child 窗口，钩子里的旧句柄必须被新句柄覆盖。
+    WIDGET_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
 
     let app = app_ptr(hwnd);
     if !app.is_null() {

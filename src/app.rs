@@ -712,6 +712,14 @@ impl App {
             return;
         }
 
+        // v1.15.0 / G4：child 窗口会随 Explorer 一起销毁，最长 1s 内自愈。
+        // 放在冻结早返回之前——冻结态也必须能重建窗口（广播可能丢失）。
+        if self.ensure_widget_alive() {
+            self.relayout_with(RectChangeReason::TaskbarGeometry);
+            self.ensure_on_top();
+            self.sync_lyric_timer();
+        }
+
         self.tick_optimistic();
         // G2 诊断：截图态探测要碰**前台进程**（OpenProcess + 查询镜像名），
         // 它有被安全软件挂钩拖慢的可能，单独计时。
@@ -1127,25 +1135,74 @@ impl App {
         }
     }
 
+    /// 小组件当前是否是 child 宿主（供托盘窗口判断是否需要代收广播，v1.15.0 / G4）。
+    ///
+    /// 窗口尚未创建 / 已销毁时返回 `true`：此时托盘转发是幂等且安全的，
+    /// 而漏转发会让 `TaskbarCreated` 永远到不了——child 模式下这是致命项。
+    pub fn widget_is_child_host(&self) -> bool {
+        self.widget
+            .as_ref()
+            .map(|h| h.mode() != HostMode::Popup)
+            .unwrap_or(true)
+    }
+
+    /// 确保小组件窗口存在；返回是否发生了重建（v1.15.0 / G4）。
+    ///
+    /// child 窗口会随 `Shell_TrayWnd` 一起被 Explorer 销毁，而 `HWND` 句柄值
+    /// 不会自动变成 `None`，因此必须主动 `IsWindow` 探测。两条入口都用它：
+    ///
+    /// * `TaskbarCreated` 广播（由托盘窗口代收后转发）；
+    /// * 1s 心跳兜底（广播丢失 / 到达时任务栏尚未就绪）。
+    ///
+    /// 只负责创建窗口，不负责 relayout——调用方按各自流程对账。
+    fn ensure_widget_alive(&mut self) -> bool {
+        if self.widget.as_ref().map(|h| h.is_alive()).unwrap_or(false) {
+            return false;
+        }
+        let had = self.widget.take().is_some();
+        // 动画 / 歌词定时器挂在旧窗口上，窗口销毁时已被系统清理，
+        // 这里必须把记账位复位，否则永远不会再启动。
+        self.anim_timer_on = false;
+        self.lyric_timer_on = false;
+
+        let Some(g) = probe_geometry(&self.config) else {
+            if had {
+                crate::log_warn!(
+                    "小组件窗口已失效，但任务栏暂不可用（Explorer 重启中？），下个心跳重试"
+                );
+            }
+            return false;
+        };
+        let hinstance = current_hinstance();
+        match TaskbarHost::attach(hinstance, g.target, self as *mut App as isize) {
+            Ok(h) => {
+                crate::log_info!("小组件窗口已重建（宿主={}）", h.mode().as_str());
+                self.widget = Some(h);
+                self.geometry = Some(g);
+                true
+            }
+            Err(e) => {
+                crate::log_err!("重新创建小组件窗口失败：{e}");
+                false
+            }
+        }
+    }
+
     /// `TaskbarCreated` 广播（Explorer 重启）。
     pub fn on_taskbar_created(&mut self) {
         crate::log_info!("收到 TaskbarCreated（Explorer 已重启），重新挂载");
-        if self.widget.is_none() {
-            if let Some(g) = probe_geometry(&self.config) {
-                let hinstance = current_hinstance();
-                match TaskbarHost::attach(hinstance, g.target, self as *mut App as isize) {
-                    Ok(h) => self.widget = Some(h),
-                    Err(e) => crate::log_err!("重新创建小组件窗口失败：{e}"),
-                }
-                self.geometry = Some(g);
-            }
-        }
+        // v1.15.0 / G4：child 窗口随任务栏一起被销毁；popup 模式窗口还活着则保持原样。
+        let rebuilt = self.ensure_widget_alive();
         // 托盘图标在 Explorer 重启后会消失，必须重新 NIM_ADD（T14 第 4 条）
         if let Some(t) = self.tray.as_mut() {
             t.add(self.lang);
         }
         self.relayout_with(RectChangeReason::TaskbarGeometry);
         self.ensure_on_top();
+        if rebuilt {
+            // 新窗口上没有旧定时器，按当前状态恢复歌词推进。
+            self.sync_lyric_timer();
+        }
         // v1.5.6 / G3.5-A：Explorer 重启期间 `SHAppBarMessage` 会失败，必须重注册；
         // 随后用新几何对账一次全屏遮挡态，并按当前状态重发 Z 序。
         self.appbar_reregister();
@@ -3482,6 +3539,14 @@ impl App {
             return;
         };
         let hwnd = host.hwnd();
+        // v1.15.0 / G4：child 窗口**不能**成为前台窗口，而 `TrackPopupMenuEx`
+        // 要求 owner 在前台才能「点别处自动消失」。child 模式把 owner 换成
+        // 托盘窗口（隐藏的 top-level，与托盘菜单同一套做法）。
+        let menu_owner = if host.mode() == HostMode::Taskbar {
+            self.tray.as_ref().map(|t| t.hwnd()).unwrap_or(hwnd)
+        } else {
+            hwnd
+        };
         let (cx, cy) = client_xy(lparam);
         let origin = (self.target_rect.left, self.target_rect.top);
         let screen = menu::client_to_screen(origin, (cx as i32, cy as i32));
@@ -3489,7 +3554,7 @@ impl App {
         // v1.1.14 问题 12：菜单打开期间暂停 1s 心跳的 ensure_on_top（见 on_tick），
         // 关闭后无论是否选中都要复位
         self.menu_open = true;
-        let cmd = menu::show(hwnd, screen, &self.config, self.lang);
+        let cmd = menu::show(menu_owner, screen, &self.config, self.lang);
         self.menu_open = false;
         let Some(cmd) = cmd else {
             return;

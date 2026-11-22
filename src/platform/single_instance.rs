@@ -9,10 +9,10 @@
 
 use std::sync::OnceLock;
 
-use windows::core::w;
+use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{GetLastError, HWND, ERROR_ALREADY_EXISTS};
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, FindWindowW, PostMessageW};
 
 use crate::platform::wake::WM_BARLINE_SHOW_SETTINGS;
 
@@ -59,16 +59,22 @@ pub fn acquire() -> bool {
 /// 返回是否成功投递。找不到窗口（例如已有实例还在启动中）返回 `false`，
 /// 但调用方仍然应该退出——单实例语义优先。
 pub fn wake_existing() -> bool {
-    // SAFETY: FindWindowW / PostMessageW 都是只读句柄 + 跨线程安全的投递，
+    // SAFETY: FindWindowW / FindWindowExW / PostMessageW 都是只读句柄 + 跨线程安全的投递，
     // 不会解引用任何我们持有的指针。
     unsafe {
-        let widget: windows::core::Result<HWND> = FindWindowW(w!("BarlineWidgetWnd"), None);
-        let target = match widget {
-            Ok(h) if !h.is_invalid() => Some(h),
-            _ => FindWindowW(w!("BarlineMsgWnd"), None).ok(),
-        };
+        let target = find_widget_window()
+            .or_else(|| {
+                FindWindowW(w!("BarlineWidgetWnd"), None)
+                    .ok()
+                    .filter(|h| !h.is_invalid())
+            })
+            .or_else(|| {
+                FindWindowW(w!("BarlineMsgWnd"), None)
+                    .ok()
+                    .filter(|h| !h.is_invalid())
+            });
         match target {
-            Some(h) if !h.is_invalid() => {
+            Some(h) => {
                 let ok = PostMessageW(Some(h), WM_BARLINE_SHOW_SETTINGS, Default::default(), Default::default()).is_ok();
                 if ok {
                     crate::log_info!("已有实例，已唤起（已投递 WM_BARLINE_SHOW_SETTINGS）");
@@ -77,10 +83,20 @@ pub fn wake_existing() -> bool {
                 }
                 ok
             }
-            _ => {
+            None => {
                 crate::log_warn!("已有实例，但找不到它的窗口（可能仍在启动中）");
                 false
             }
         }
     }
+}
+
+/// 找 child 宿主的小组件窗口（v1.15.0 / G4）。
+///
+/// child 模式的小组件是 `Shell_TrayWnd` 的子窗口，而 `FindWindowW` 只搜
+/// top-level 窗口——必须先从任务栏往下找一层，否则第二实例唤不起来。
+fn find_widget_window() -> Option<HWND> {
+    let tray = crate::taskbar::geometry::shell_tray_hwnd()?;
+    // SAFETY: 只读句柄查询，不涉及我们持有的内存。
+    unsafe { FindWindowExW(Some(tray), None, w!("BarlineWidgetWnd"), PCWSTR::null()).ok() }
 }

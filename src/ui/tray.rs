@@ -24,8 +24,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, GetWindowLongPtrW, LoadImageW, PostMessageW, RegisterClassW,
     SetForegroundWindow, TrackPopupMenuEx, GWLP_USERDATA, IMAGE_ICON, LR_DEFAULTCOLOR, MF_CHECKED,
     MF_ENABLED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, SM_CXSMICON, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, WM_LBUTTONDBLCLK, WM_NULL, WM_RBUTTONUP, WNDCLASSW, WS_EX_TOOLWINDOW,
-    WS_POPUP,
+    TPM_RIGHTBUTTON, WM_DISPLAYCHANGE, WM_LBUTTONDBLCLK, WM_NULL, WM_RBUTTONUP, WM_SETTINGCHANGE,
+    WM_THEMECHANGED, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 use crate::event::TrayCommand;
@@ -405,6 +405,26 @@ fn append(
     }
 }
 
+/// child 宿主需要由顶层窗口代收的广播（v1.15.0 / G4）。
+///
+/// `HWND_BROADCAST` 只投递给 **top-level** 窗口；小组件挂进任务栏后变成 child，
+/// 自己收不到这些消息，所以由托盘窗口（隐藏的 top-level）代收再转给 `App`。
+///
+/// * popup 模式下小组件自己就能收到，`child_host == false` 时**不转发**，
+///   否则同一条广播会被处理两次；
+/// * 消息 id 必须用注册后的 `TaskbarCreated`（不是固定常量），所以由调用方传入。
+///
+/// 纯函数，可单测。
+pub fn should_forward_broadcast(msg: u32, taskbar_created: u32, child_host: bool) -> bool {
+    if !child_host {
+        return false;
+    }
+    msg == taskbar_created
+        || msg == WM_SETTINGCHANGE
+        || msg == WM_THEMECHANGED
+        || msg == WM_DISPLAYCHANGE
+}
+
 /// 托盘窗口过程：只处理回调消息，其余交回系统。
 unsafe extern "system" fn tray_proc(
     hwnd: HWND,
@@ -424,6 +444,29 @@ unsafe extern "system" fn tray_proc(
         }
         return LRESULT(0);
     }
+
+    // v1.15.0 / G4：child 宿主的广播转发（TaskbarCreated / 设置 / 主题 / 显示配置）。
+    // SAFETY: 同 WM_BARLINE_TRAY 分支，只读 GWLP_USERDATA，不解引用空指针。
+    let app = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut crate::app::App };
+    if !app.is_null() {
+        let created = crate::ui::widget_wnd::taskbar_created_message();
+        // SAFETY: 同上，UI 线程内独占访问。
+        let child_host = unsafe { (*app).widget_is_child_host() };
+        if should_forward_broadcast(msg, created, child_host) {
+            // SAFETY: 同上；三个入口都只做内存态更新 / SetTimer，不弹模态框。
+            unsafe {
+                if msg == created {
+                    (*app).on_taskbar_created();
+                } else if msg == WM_DISPLAYCHANGE {
+                    (*app).on_display_changed();
+                } else {
+                    (*app).on_setting_changed();
+                }
+            }
+            return LRESULT(0);
+        }
+    }
+
     // SAFETY: 未处理的消息交回系统默认处理。
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
@@ -468,6 +511,35 @@ mod tests {
         let lp2 = LPARAM(((TRAY_UID as isize) << 16) | WM_LBUTTONDBLCLK as isize);
         assert!(is_double_click(lp2));
         assert!(!is_right_up(lp2));
+    }
+
+    // --------------------------------- v1.15.0（G4）：广播转发闸门
+
+    /// child 模式：四类广播必须转发（小组件自己收不到）。
+    #[test]
+    fn child_host_forwards_all_forwardable_broadcasts() {
+        let created = 0xC0DE;
+        for msg in [created, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_DISPLAYCHANGE] {
+            assert!(
+                should_forward_broadcast(msg, created, true),
+                "child 必须转发 msg=0x{msg:X}"
+            );
+        }
+        // 无关消息一律不转发
+        assert!(!should_forward_broadcast(WM_LBUTTONDBLCLK, created, true));
+        assert!(!should_forward_broadcast(0, created, true));
+    }
+
+    /// popup 模式：小组件自己是 top-level，广播直接到达，托盘不许重复处理。
+    #[test]
+    fn popup_host_never_forwards() {
+        let created = 0xC0DE;
+        for msg in [created, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_DISPLAYCHANGE] {
+            assert!(
+                !should_forward_broadcast(msg, created, false),
+                "popup 模式不许重复处理 msg=0x{msg:X}"
+            );
+        }
     }
 
     // ------------------------------------------ v1.9.0（G7）：clamp_label

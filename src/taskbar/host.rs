@@ -33,10 +33,10 @@ use windows::Win32::Graphics::Gdi::{
     ClientToScreen, BLENDFUNCTION, HDC, AC_SRC_ALPHA, AC_SRC_OVER,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, GetWindowRect, SetParent, SetWindowPos, ShowWindow, UpdateLayeredWindow,
-    HWND_BOTTOM, HWND_TOP, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE,
-    SW_SHOWNOACTIVATE, ULW_ALPHA, WM_APP, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, GetWindowRect, IsWindow, SetParent, SetWindowPos, ShowWindow,
+    UpdateLayeredWindow, HWND_BOTTOM, HWND_TOP, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_APP, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 /// 小组件窗口类名。单实例唤起时会 `FindWindowW` 它（`platform::single_instance`）。
@@ -265,6 +265,16 @@ impl TaskbarHost {
     /// 实际生效的宿主模式（可能因找不到任务栏而退回 popup）。
     pub fn mode(&self) -> HostMode {
         self.mode
+    }
+
+    /// 窗口是否仍然存在。
+    ///
+    /// child 窗口会随 `Shell_TrayWnd` 一起被 Explorer 销毁，而 App 里保存的
+    /// `HWND` 只是个句柄值、不会自动变成 `None`——必须主动 `IsWindow` 探测，
+    /// 否则重建逻辑永远不会触发（v1.15.0 / G4）。
+    pub fn is_alive(&self) -> bool {
+        // SAFETY: IsWindow 只查内核句柄表；对已销毁句柄返回 FALSE，不解引用。
+        unsafe { IsWindow(Some(self.hwnd)).as_bool() }
     }
 
     /// 当前是否处于「Z 序已降级」的全屏遮挡态。
