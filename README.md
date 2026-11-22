@@ -12,7 +12,7 @@
 
 ## 功能
 
-- **任务栏条带**：内嵌任务栏（贴托盘区左侧 8px），四方位任务栏 / 多显示器 / DPI 缩放 / 自动隐藏 / Explorer 重启重挂全部自适应
+- **任务栏条带**：内嵌任务栏（贴托盘区左侧 8px），四方位任务栏 / 多显示器 / DPI 缩放 / 自动隐藏 / Explorer 重启重挂全部自适应。**v1.15.0 起小组件是任务栏的子窗口**（`WS_CHILD` + `SetParent(Shell_TrayWnd)`），其他窗口全屏、任务栏收起、点击桌面都不会再出现「小组件露出 / 冻结 / 悬停失效」；如需回退旧行为，启动前设置环境变量 `BARLINE_WIDGET_HOST=popup`
 - **无播放时收成图标**：完全没有媒体会话时，整条小组件收成一个 34px 小方块，只显示「双音符 + 横线」图标；右键菜单、悬停底板、双击开设置、随背景自适应配色全部与正常小组件同一套逻辑，不是另写的一套（v1.14.0）。图标造型只有一份几何来源（`src/render/icon_geom.rs`），小组件、托盘、窗口标题栏、设置页品牌、exe 资源全部由它派生，所以各出口风格天然一致
 - **媒体信息**：通过 SMTC 读取系统媒体会话——封面、歌名、歌手、播放状态
 - **播控三键**：上一首 / 播放暂停 / 下一首，直接控制 SMTC 会话
@@ -48,6 +48,10 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Task clippy # lint
 
 依赖：Rust 1.82+（MSVC 工具链）+ Visual Studio BuildTools（「使用 C++ 的桌面开发」工作负载）+ Windows SDK。产出单文件 `target\release\barline.exe`（约 1 MB，零运行时依赖，绿色便携）。
 
+**产物目录约定**：编译产物在 `target\release\`；**面向用户的交付物（安装包 / 校验文件 / 发布说明）统一放 `deliverables\`**。
+`deliverables\` 与前端生态常见的 `dist\` 没有技术差异，只是语义更明确——「这里的东西是给用户拿走的」；
+`dist\` 更偏向「构建输出（可能还要再加工）」。本项目保留 `deliverables\`，发布时从该目录取包并记录 SHA256。
+
 ## 默认快捷键
 
 | 功能 | 默认键 |
@@ -67,6 +71,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Task clippy # lint
   - `config.json`（损坏时自动回退默认值）
   - `barline.log`
   - `WebView2\`（设置页用户数据，便携不污染系统）
+- **环境变量** `BARLINE_WIDGET_HOST`：`taskbar`（默认，挂成任务栏子窗口）/ `popup`（回退为旧的独立顶层窗口）。仅在排查兼容性问题时需要手动设置
 
 ## 歌词缓存与来源
 

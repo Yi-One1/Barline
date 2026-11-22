@@ -1,12 +1,53 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-11-16 06:40（状态回填 2026-11-22）· 当前 **v1.14.3**（710 项测试：709 passed + 1 ignored，clippy 0 警告）· 本地 `main` 与 `origin/main` **一致（`cee64d0`，tag `v1.14.3`）已推送** · **已打 tag / 已发布 Release v1.14.3**（GitHub 资产 `Barline_v1.14.3.exe`）· 图标功能已逐组真人验收 · 版权人统一实名 `Yi One` · 清单口径见 §3.5 / §3.6。
+> **最后更新**：2026-11-22 · 当前 **v1.15.0 开发中**（基于已提交的 v1.14.4 基线 `659e13e`；测试 **720 passed + 1 ignored**，clippy `--all-targets -D warnings` 为 0）· 本地 `main` 未推送（v1.15.0 完成后统一升版本 + 出包）· 已发布版本仍为 v1.14.3 · 版权人统一实名 `Yi One` · 清单口径见 §3.5 / §3.6。
 
 
 ---
 
-## 交接区（2026-11-16 06:20 · v1.14.3 · 新对话第一站）
+## 交接区（2026-11-22 · v1.15.0 任务栏子窗口 · 最新）
+
+> 本节是**最新状态**，覆盖下面 v1.14.3 交接区的「未完成待办」与「构建口径」。v1.14.3 的图标/发布记录仍然有效。
+
+### A. 本轮目标与分组
+
+把小组件从「任务栏上方的独立顶层窗口（`WS_POPUP`）」改为「任务栏的子窗口（`WS_CHILD` + `SetParent(Shell_TrayWnd)`）」，消掉三类问题：点击桌面导致冻结、其他窗口全屏时偶尔露出、悬停效果偶尔失效。参考 `unchihugo/FluentFlyout`。分 7 组推进，每组「补测试 → 跑门禁 → 单提交 → 停下报进度等验收」。
+
+| 组 | 内容 | 状态 | 提交 |
+|---|---|---|---|
+| G1 | 基线：把 v1.14.4 未提交改动落地 | ✅ | `659e13e` |
+| G0 | 可行性 spike + 冻结根因分析（`docs/spike-taskbar-child-2026-11-22.md`） | ✅ | `4aa2fb2` |
+| G2 | 修全屏判定误把 `Progman`/`WorkerW`/任务栏当全屏 → 点击桌面不再冻结 | ✅ | `f8181bf` |
+| G3 | `TaskbarHost` 双宿主：默认 child，`BARLINE_WIDGET_HOST=popup` 回退 | ✅ | `1288415` |
+| G4 | child 代价适配：广播转发、Explorer 重启自愈、单实例 `FindWindowExW`、菜单 owner | ✅ | `47f1b4a` |
+| G5 | 文档同步（ARCHITECTURE / PRD / README / progress）+ 门禁 | 🔄 进行中 | 待提交 |
+| G6 | 全量测试 → 用户验收 → 升 1.15.0（5 处）→ 出包记 SHA256 | ⏳ | — |
+
+### B. 已落地实现（要点）
+
+1. **双宿主模式**（`src/taskbar/host.rs`）：`HostMode::{Taskbar, Popup}`；`host_mode()` 读 `BARLINE_WIDGET_HOST`，未知值 warn 后按 taskbar。`widget_style`/`widget_ex_style` 按模式给样式——Taskbar 为 `WS_CHILD`（无 `WS_EX_TOPMOST`），Popup 保持 `WS_POPUP|WS_EX_TOPMOST|WS_EX_LAYERED|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE`。
+2. **child 定位**：`SetWindowPos` 对 child 用**父客户区坐标**（`to_parent_client(target, ClientToScreen(parent,{0,0}))`）；`UpdateLayeredWindow` 的 `pptDst` 传 `NULL`（位置只由 `SetWindowPos` 维护）；`apply_geometry` 记录 `last_client`，`raise`/`reassert_z_order` 用 `HWND_TOP` 重摆。
+3. **child 代价对策**：广播只发给 top-level → 托盘窗口代收并转发（`should_forward_broadcast`：`TaskbarCreated`/`WM_DISPLAYCHANGE`/`WM_SETTINGCHANGE`/`WM_THEMECHANGED`）；Explorer 重启销毁 child → `IsWindow` 探测 + `ensure_widget_alive()` 重建；`ABM_NEW` 只收 top-level → child 跳过 appbar 改 1s 心跳；`FindWindowW` 不搜子窗口 → 单实例先 `FindWindowExW(Shell_TrayWnd, ...)`；child 无法前台化 → 右键菜单 owner 改用托盘窗口。
+4. **冻结根因（G2）**：`Progman`/`WorkerW` 矩形=整屏，被几何全屏判定误判成「前台全屏」→ `frozen=true` → 心跳/动画早退。修法：`is_shell_window()` 白名单（`Progman`/`WorkerW`/`Shell_TrayWnd`/`Shell_SecondaryTrayWnd`）排除后再判全屏。
+5. **运行时实证（release 实跑）**：taskbar 模式日志 `宿主=taskbar parent=0x2D11F0`、`style=0x50000000`（child，无 POPUP）、rect 落在任务栏条带内且封面/歌名/按钮正常；popup 回退 `style=0x94000000` 且 `ABM_NEW` 成功；投递 `TaskbarCreated` 触发重挂且未误重建存活窗口；第二实例唤起命中 child 窗口。
+
+### C. 未做 / 风险
+
+- **真实 Explorer 重启**与**注入式桌面点击**未实测（避免打断用户正在全屏播放的视频），改用「投递 `TaskbarCreated` + 查看日志」等价验证。
+- 右键菜单 owner 方案（child → 托盘窗口）未做注入式点击实测，只做了代码审查与编译门禁。
+- 首期只接管主任务栏；副任务栏仍由 popup 模式兜底（PRD P1-09）。
+
+### D. 构建与测试口径
+
+- 门禁：`powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Task check|clippy|test|build`；另跑 `cargo clippy --all-targets -- -D warnings`（须为 0，`#![deny(warnings)]` 已启用）。
+- 单测运行方式：纯 bin 包，无 lib target → `cargo test --bin barline`（不要用 `cargo test --lib`）。
+- 测试数演进：709（v1.14.3）→ 714（G2）→ 718（G3）→ **720 passed + 1 ignored（G4）**。
+- 版本号 5 处：`Cargo.toml`、`Cargo.lock`、`assets/barline.rc` 的 `FILEVERSION`/`PRODUCTVERSION`/`FileVersion`/`ProductVersion`。
+
+---
+
+## 交接区（2026-11-16 06:20 · v1.14.3 · 历史）
 
 > 这一节是**最新状态**。下面 §0~§5 是回滚到 v1.13.1 后的历史基线，未被本节覆盖的内容仍然有效；§5 第 6 条已被本节取代。
 
@@ -96,8 +137,8 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 |---|---|
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>`（2026-11-03 迁入，旧路径 `<旧工作区>` 已废弃）· 远端 `https://github.com/Yi-One1/QuLan-Barline.git` · 分支 **main** |
-| 当前版本 | **v1.13.1**（`Cargo.toml` 1 处 + `assets/barline.rc` 4 处：`FILEVERSION`/`PRODUCTVERSION` 数字版 + `FileVersion`/`ProductVersion` 字符串，**共 5 处必须同步**） |
-| 质量 | 测试 **673**（672 passed + 1 ignored 联网用例）· clippy **0 警告** · release 包 1,191,936 B（v1.13.1） |
+| 当前版本 | **v1.15.0 开发中**（已完成代码改动，版本号待 G6 统一升；`Cargo.toml` 1 处 + `assets/barline.rc` 4 处：`FILEVERSION`/`PRODUCTVERSION` 数字版 + `FileVersion`/`ProductVersion` 字符串，**共 5 处必须同步**） |
+| 质量 | 测试 **721**（720 passed + 1 ignored 联网用例）· clippy `--all-targets` **0 警告** · release 包约 1.1 MB（v1.14.4 基线 1,191,936 B 量级） |
 | 构建 | `powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Task check\|clippy\|test\|build`（**禁止裸 cargo**） |
 | 自测 | 根目录 **`启动曲栏.bat`**（增量构建 + 跑未打包 exe）；新包在 `deliverables/` |
 | 交付包 | `deliverables/曲栏_Barline_vX.Y.Z.exe`，**只增不删** |

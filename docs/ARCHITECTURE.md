@@ -123,7 +123,7 @@
 
 | # | 难点 | 本质 |
 | --- | --- | --- |
-| H1 | **在任务栏条带内做逐像素透明自绘，且不能遮挡托盘图标** | 任务栏是 Explorer 的私有窗口，没有任何官方"插件位"；只能做 top-level 分层窗口覆盖上去，并实时跟随托盘区几何 |
+| H1 | **在任务栏条带内做逐像素透明自绘，且不能遮挡托盘图标** | 任务栏是 Explorer 的私有窗口，没有任何官方"插件位"；v1.15.0 起把小组件挂成 `Shell_TrayWnd` 的 child 分层窗口（`WS_CHILD` + `SetParent`），并实时跟随托盘区几何；找不到任务栏时回退 top-level 覆盖 |
 | H2 | **分层窗口无法用 DWM acrylic 做模糊背景** | `SetWindowCompositionAttribute` 的 ACCENT_ENABLE_ACRYLICBLURBEHIND 对 `UpdateLayeredWindow` 窗口无效（该路径要求窗口有 DWM 背景，分层窗口没有）。必须自己在 CPU 上抓屏 + box blur 出背景图 |
 | H3 | **亮度自适应时抓屏会抓到自己** | `GetDC(NULL)` + `BitBlt` 拿到的是**已合成**的桌面，包含我们自己的文字与封面。直接取平均亮度会被自己的内容污染 |
 | H4 | **`WS_EX_NOACTIVATE` 窗口收不到滚轮消息** | `WM_MOUSEWHEEL` 按焦点路由，不激活的窗口拿不到 |
@@ -1814,8 +1814,12 @@ sequenceDiagram
 | 创建窗口 | `CreateWindowExW(exstyle, class, name, style, x, y, w, h, parent: Option<HWND>, hmenu: Option<HMENU>, hinst: Option<HINSTANCE>, lpparam: Option<*const c_void>) -> Result<HWND>` | 返回 `Result`，非空指针 |
 | 呈现 | `UpdateLayeredWindow(hwnd, hdcdst: Option<HDC>, pptdst: Option<*const POINT>, psize: Option<*const SIZE>, hdcsrc: Option<HDC>, pptsrc: Option<*const POINT>, crkey: COLORREF, pblend: Option<*const BLENDFUNCTION>, dwflags: UPDATE_LAYERED_WINDOW_FLAGS) -> Result<()>` | **`crkey` 不是 Option**；`dwflags = ULW_ALPHA`(2) |
 | 混合函数 | `BLENDFUNCTION { BlendOp: AC_SRC_OVER(0), BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA(1) }` | `AC_SRC_ALPHA = 1u32`，字段是 `u8` |
-| 窗口样式常量 | `WS_POPUP`、`WS_EX_LAYERED`、`WS_EX_TOOLWINDOW`、`WS_EX_NOACTIVATE`、`WS_EX_TOPMOST`、`WS_EX_TRANSPARENT`(不用) | `WINDOW_EX_STYLE` / `WINDOW_STYLE` newtype |
-| z-order 维持 | `SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, cx, cy, flags) -> Result<()>` | `SET_WINDOW_POS_FLAGS`，用 `SWP_NOACTIVATE \| SWP_SHOWWINDOW \| SWP_NOMOVE \| SWP_NOSIZE` 组合 |
+| 窗口样式常量 | `WS_CHILD`（v1.15.0 默认）、`WS_POPUP`（回退）、`WS_EX_LAYERED`、`WS_EX_TOOLWINDOW`、`WS_EX_NOACTIVATE`、`WS_EX_TOPMOST`（仅 popup）、`WS_EX_TRANSPARENT`(不用) | `WINDOW_EX_STYLE` / `WINDOW_STYLE` newtype |
+| 挂成任务栏子窗口 | `FindWindowW(w!("Shell_TrayWnd"), None)` → `SetParent(hwnd, Some(tray))` | 创建时同时传父窗口 + `WS_CHILD`，`SetParent` 再写一次意图（v1.15.0） |
+| 查找子窗口 | `FindWindowExW(Some(parent), None, class, PCWSTR::null()) -> Result<HWND>` | 单实例唤起 child 小组件用；`FindWindowW` 不搜子窗口 |
+| 窗口存活探测 | `IsWindow(Some(hwnd)) -> BOOL` | Explorer 重启后 child 句柄失效，重建前必须先探测（v1.15.0） |
+| 客户区坐标换算 | `ClientToScreen(hwnd, &mut POINT) -> BOOL` | 取父客户区原点，供 `to_parent_client` 把屏幕坐标转成 child 坐标 |
+| z-order 维持 | `SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, cx, cy, flags) -> Result<()>` | `SET_WINDOW_POS_FLAGS`，用 `SWP_NOACTIVATE \| SWP_SHOWWINDOW \| SWP_NOMOVE \| SWP_NOSIZE` 组合；child 模式改用 `HWND_TOP`（v1.15.0） |
 | 鼠标追踪 | `TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize, dwFlags: TME_LEAVE, hwndTrack, dwHoverTime })` | 收到 `WM_MOUSELEAVE` 后需重新调用 |
 | 消息投递 | `PostMessageW(Option<HWND>, msg, WPARAM, LPARAM) -> Result<()>` | 跨线程安全 |
 | 广播注册 | `RegisterWindowMessageW(w!("TaskbarCreated")) -> u32` | 返回 0 表示失败 |
@@ -1940,39 +1944,59 @@ unsafe fn read_thumbnail_bytes(
 
 ## 10. 任务栏内嵌技术方案
 
-### 10.1 窗口样式与创建
+### 10.1 窗口样式与创建（v1.15.0 起：任务栏子窗口）
+
+小组件有**两种宿主模式**，由环境变量 `BARLINE_WIDGET_HOST` 选择（默认 `taskbar`）：
+
+| 模式 | 窗口样式 | 父窗口 | 说明 |
+| --- | --- | --- | --- |
+| `taskbar`（默认） | `WS_CHILD` | `Shell_TrayWnd` | 真正「属于任务栏」：被父窗口裁剪，全屏 / 自动隐藏 / 点桌面都不会跳出来 |
+| `popup`（回退） | `WS_POPUP` | 无 | v1.15.0 之前的 top-level 覆盖方案，一键回退 |
 
 ```rust
-// src/taskbar/host.rs
-const CLASS_NAME: windows::core::PCWSTR = windows::core::w!("BarlineWidgetWnd");
-
-let ex_style = WS_EX_LAYERED      // 逐像素 alpha + UpdateLayeredWindow
+// src/taskbar/host.rs（taskbar 模式）
+let ex_style = WS_EX_LAYERED      // 逐像素 alpha + UpdateLayeredWindow（Win8+ 支持 child）
              | WS_EX_TOOLWINDOW   // 不出现在 Alt+Tab / 任务视图
-             | WS_EX_NOACTIVATE   // 点击不抢焦点（关键：不打断用户当前输入）
-             | WS_EX_TOPMOST;     // 与任务栏同层，保证在上
+             | WS_EX_NOACTIVATE;  // 点击不抢焦点；child 没有 TOPMOST 概念，故不带
+let style = WS_CHILD;
 
-let style = WS_POPUP;             // 无边框、无标题
-
+let parent = FindWindowW(w!("Shell_TrayWnd"), None)?;
+let client = to_parent_client(target_screen_rect, client_origin(parent));
 let hwnd = CreateWindowExW(
     ex_style,
     CLASS_NAME,
-    windows::core::w!("曲栏"),
+    w!("曲栏"),
     style,
-    x, y, w, h,
-    None,                          // 无父窗口（必须是 top-level 才能收到 TaskbarCreated 广播）
-    None, None,
-    Some(&context as *const _ as *const c_void),
+    client.left, client.top, w, h,
+    Some(parent),                 // 创建即建立父子关系
+    None, Some(hinstance), None,
 )?;
+SetParent(hwnd, Some(parent));    // 显式再写一次意图（创建时已是 child）
 ```
 
-**为什么必须是 top-level 而不是 `SetParent(taskbar)` 的子窗口**：
-1. 子窗口会被 Explorer 的布局逻辑干扰（任务栏会重排子窗口位置）。
-2. 子窗口收不到 `TaskbarCreated` 广播（该广播只发给 top-level 窗口）。
-3. 子窗口无法使用 `WS_EX_LAYERED` 做逐像素透明（分层窗口必须是 top-level 或 popup）。
-4. 子窗口会被任务栏裁剪，无法在任务栏动画时保持稳定。
+**为什么 child 能消掉那三个 bug**：
+
+1. **被父窗口裁剪** → 其他窗口全屏 / 任务栏收起时自动不可见，不需要靠 Z 序「躲」，也不会「有时仍露出来」；
+2. **不参与顶层 Z 序竞争** → 点桌面、切窗口都不会把它抬到不该在的位置；
+3. **点桌面冻结的真正根因**是桌面窗口（`Progman` / `WorkerW`）矩形等于整屏，被 `is_fullscreen_window` 误判为全屏 → `frozen=true` → 心跳与动画定时器停摆。v1.15.0 已由 `is_foreground_fullscreen` 排除 Shell 类窗口修复；child 化是第二道保险。
+
+**child 的代价与对策**（全部有代码兜底）：
+
+| 代价 | 对策 |
+| --- | --- |
+| 收不到 `TaskbarCreated` / `WM_SETTINGCHANGE` 等广播（只发给 top-level） | 托盘窗口（隐藏 top-level）代收后转发给 `App`：`tray::should_forward_broadcast` 只在 child 宿主时转发，popup 模式不重复处理 |
+| Explorer 重启会销毁子窗口 | `TaskbarHost::is_alive()` + `App::ensure_widget_alive()`：`TaskbarCreated` 与 1s 心跳两条入口重建，并复位动画 / 歌词定时器记账 |
+| `ABM_NEW` 只接受 top-level 窗口 | child 模式不注册 appbar，全屏判定由 1s 心跳的 `foreground_info()` 完成 |
+| `SetWindowPos` 使用**父客户区**坐标 | `to_parent_client()` 做屏幕→客户区平移；`raise()` 每秒顺带纠回位置（Explorer 若重排过子窗口也能自愈） |
+| `UpdateLayeredWindow` 的 `pptDst` 在 child 上坐标语义易混 | child 模式 `pptDst = NULL`（微软文档允许「位置不变」），位置只由 `SetWindowPos` 维护 |
+| child 不能成为前台窗口，右键菜单点别处不消失 | 菜单 owner 改用托盘窗口（top-level），与托盘菜单同一套做法 |
+| 单实例唤起 `FindWindowW` 搜不到子窗口 | 先从 `Shell_TrayWnd` 下 `FindWindowExW` 查找，再回退顶层查找 |
+
+**`WS_EX_LAYERED` + child**：微软文档明确「Windows 8 起 `WS_EX_LAYERED` 支持 top-level 和 child 窗口」，
+逐像素 alpha 与 `UpdateLayeredWindow` 在 child 上照常可用。
 
 **"不是 deskband"**：Deskband 是 IE 时代的 `IBandSite` COM 组件，Win11 已完全移除支持，
-且需要注册 COM、需要 Explorer 加载 DLL。本方案是纯 Win32 覆盖窗口，零注册、零安装。
+且需要注册 COM、需要 Explorer 加载 DLL。本方案是纯 Win32 子窗口，零注册、零安装。
 
 ### 10.2 不抢焦点
 
@@ -2051,7 +2075,7 @@ pub fn probe() -> Option<TaskbarGeometry> { /* 见下方算法 */ }
 | 通道 | 实现 | 覆盖场景 |
 | --- | --- | --- |
 | 主：WinEvent 钩子 | `SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, None, cb, explorer_pid, 0, WINEVENT_OUTOFCONTEXT)`；回调里判 `hwnd == notify_hwnd` 才触发重算 | 微信图标出现/消失导致 `TrayNotifyWnd` 变宽（左边缘左移）→ 立刻贴合 |
-| 兜底：500ms 轮询 | `SetTimer(widget_hwnd, TIMER_GEOM, 500, None)` → 重新 `probe()`，与上次比较（含 `RECT` 与 `edge`），不同才应用 | 钩子失效、第三方任务栏工具（TranslucentTB/ExplorerPatcher）改动布局、WinEvent 漏报 |
+| 兜底：1s 心跳 | `SetTimer(widget_hwnd, TIMER_GEOM, 1000, None)` → 重新 `probe()`，与上次比较（含 `RECT` 与 `edge`），不同才应用；同时探测窗口是否还活着（v1.15.0：Explorer 重启会销毁 child，心跳负责重建） | 钩子失效、第三方任务栏工具（TranslucentTB/ExplorerPatcher）改动布局、WinEvent 漏报、`TaskbarCreated` 广播丢失 |
 
 **去抖**：轮询发现变化后不立即 `SetWindowPos`，而是 `SetTimer(TIMER_APPLY, 16ms)` 合并连续变化
 （托盘图标连续增删时避免窗口抖动）。
@@ -2106,16 +2130,25 @@ rt.SetTransform(&Matrix3x2::rotation(angle, cw * 0.5, ch * 0.5));
    > 三条都不存在：托盘是重新 `NIM_ADD`（不是丢弃重建）、定时器挂在消息窗上不受
    > Explorer 重启影响、本项目从未使用 WinEvent 钩子（见 §4.2 / §9.6）。
 
+   > **v1.15.0 补充（child 宿主）**：`TaskbarCreated` 只广播给 top-level 窗口，child 收不到——
+   > 由托盘窗口代收并转发（`tray::should_forward_broadcast`，仅 `TaskbarHost` 非 popup 时生效）。
+   > `on_taskbar_created()` 与 1s 心跳都先 `TaskbarHost::is_alive()`（`IsWindow`）探测，
+   > 句柄失效才 `TaskbarHost::attach` 重建，避免把存活窗口误重建。
+
 3. 若 probe() 返回 None（Explorer 还没起来）：
    启动 500ms 重试定时器，最多 60 次（30s），期间窗口隐藏。
 ```
 
-**z-order 维持**：任务栏与小组件同为 `WS_EX_TOPMOST`。同层窗口按"最近被激活/置顶"排序。
+**z-order 维持（仅 popup 回退模式）**：任务栏与小组件同为 `WS_EX_TOPMOST`。同层窗口按"最近被激活/置顶"排序。
 由于小组件从不激活，它会被后来置顶的窗口压住。对策：
 - 在 `WM_WINDOWPOSCHANGING` 里不干预；
 - 每次几何变化、每次 Explorer 广播、以及**每次点击任务栏空白区后**（轮询发现 `GetForegroundWindow` 变化）
   重新 `SetWindowPos(HWND_TOPMOST, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE)`；
 - 频率限制：最多每 500ms 一次，避免与系统争夺 z-order 造成闪烁。
+
+**child 模式（默认）**：子窗口没有 TOPMOST 概念，也不参与顶层 Z 序竞争；
+`raise()` / `reassert_z_order()` 改为 `SetWindowPos(HWND_TOP, ...)` 在父窗口内重摆，
+`apply_geometry` 会记录 `last_client`，Z 序变化只重摆不重算几何。
 
 ### 10.6 自动隐藏跟随
 
