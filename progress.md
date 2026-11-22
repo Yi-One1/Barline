@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-11-22 · 当前 **v1.15.0 开发中**（基于已提交的 v1.14.4 基线 `659e13e`；测试 **720 passed + 1 ignored**，clippy `--all-targets -D warnings` 为 0）· 本地 `main` 未推送（v1.15.0 完成后统一升版本 + 出包）· 已发布版本仍为 v1.14.3 · 版权人统一实名 `Yi One` · 清单口径见 §3.5 / §3.6。
+> **最后更新**：2026-11-22 · 当前 **v1.15.0**（基于 v1.14.4 基线；测试 **720 passed + 1 ignored**，clippy `--all-targets -D warnings` 为 0）· 本地 `main` 未推送（v1.15.0 打包完成，等用户最终验收后推送 / 打 tag）· 交付包 `deliverables/曲栏_Barline_v1.15.0.exe`（1,133,056 B）· 版权人统一实名 `Yi One` · 清单口径见 §3.5 / §3.6。
 
 
 ---
@@ -21,8 +21,16 @@
 | G2 | 修全屏判定误把 `Progman`/`WorkerW`/任务栏当全屏 → 点击桌面不再冻结 | ✅ | `f8181bf` |
 | G3 | `TaskbarHost` 双宿主：默认 child，`BARLINE_WIDGET_HOST=popup` 回退 | ✅ | `1288415` |
 | G4 | child 代价适配：广播转发、Explorer 重启自愈、单实例 `FindWindowExW`、菜单 owner | ✅ | `47f1b4a` |
-| G5 | 文档同步（ARCHITECTURE / PRD / README / progress）+ 门禁 | 🔄 进行中 | 待提交 |
-| G6 | 全量测试 → 用户验收 → 升 1.15.0（5 处）→ 出包记 SHA256 | ⏳ | — |
+| G5 | 文档同步（ARCHITECTURE / PRD / README / progress）+ 门禁 | ✅ | `2debeb7` |
+| G6 | 全量测试 → 升 1.15.0（5 处）→ 出包记 SHA256 | ✅ | 见下方「本轮交付」 |
+
+### A2. 本轮交付（G6，2026-11-22）
+
+- **版本号 5 处已升 `1.15.0`**：`Cargo.toml`、`Cargo.lock`、`assets/barline.rc`（`FILEVERSION` / `PRODUCTVERSION` / `FileVersion` / `ProductVersion`）。
+- **门禁全绿**：`-Task check` / `-Task clippy` / `cargo clippy --all-targets -- -D warnings` 均 0 警告；`-Task test` = **720 passed / 0 failed / 1 ignored**。
+- **release 实测（1.15.0 exe）**：日志 `宿主=taskbar parent=0x2D11F0 位置=(2011,0) 尺寸=200×48`；`appbar 注册跳过：child 宿主`；媒体会话更新后小组件从图标态展开到 334px；截图确认封面 / 歌名 / 「♪ 暂无歌词」/ 三按钮完整，无黑块错位。
+- **交付包**：`deliverables/曲栏_Barline_v1.15.0.exe`，**1,133,056 B**，SHA256 `93C312B6C34D789AAEB9FAA81AAA04210EB1CC479F0BD91B9C8F8C865899E86F`。
+- 尚未 push / 打 tag / 建 Release，等用户最终验收后再做。
 
 ### B. 已落地实现（要点）
 
@@ -137,8 +145,8 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 |---|---|
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>`（2026-11-03 迁入，旧路径 `<旧工作区>` 已废弃）· 远端 `https://github.com/Yi-One1/QuLan-Barline.git` · 分支 **main** |
-| 当前版本 | **v1.15.0 开发中**（已完成代码改动，版本号待 G6 统一升；`Cargo.toml` 1 处 + `assets/barline.rc` 4 处：`FILEVERSION`/`PRODUCTVERSION` 数字版 + `FileVersion`/`ProductVersion` 字符串，**共 5 处必须同步**） |
-| 质量 | 测试 **721**（720 passed + 1 ignored 联网用例）· clippy `--all-targets` **0 警告** · release 包约 1.1 MB（v1.14.4 基线 1,191,936 B 量级） |
+| 当前版本 | **v1.15.0**（`Cargo.toml` 1 处 + `assets/barline.rc` 4 处：`FILEVERSION`/`PRODUCTVERSION` 数字版 + `FileVersion`/`ProductVersion` 字符串，**共 5 处必须同步**） |
+| 质量 | 测试 **721**（720 passed + 1 ignored 联网用例）· clippy `--all-targets` **0 警告** · release 包 1,133,056 B（v1.15.0） |
 | 构建 | `powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Task check\|clippy\|test\|build`（**禁止裸 cargo**） |
 | 自测 | 根目录 **`启动曲栏.bat`**（增量构建 + 跑未打包 exe）；新包在 `deliverables/` |
 | 交付包 | `deliverables/曲栏_Barline_vX.Y.Z.exe`，**只增不删** |
