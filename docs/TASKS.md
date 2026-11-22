@@ -1198,7 +1198,7 @@ README.md                     （新建：使用说明 + 已知限制）
 
 1. 版本资源：`VERSIONINFO` 写 `FileDescription "曲栏 Barline"`、`ProductName "曲栏 Barline"`、
    `FileVersion 0.0.1.0`、`LegalCopyright`。
-2. 产物重命名：`target/release/barline.exe` → `曲栏_Barline_v0.0.1.exe`
+2. 产物重命名：`target/release/barline.exe` → `曲栏Barline_v0.0.1.exe`
    （Cargo 的 `[[bin]] name` 只能 ASCII，改名在构建后做）。
 3. `size-report.ps1` 输出：exe 体积、`cargo tree` 依赖数、各依赖 `opt-level` 生效情况、
    内嵌 HTML 大小、图标大小。
@@ -1214,7 +1214,7 @@ README.md                     （新建：使用说明 + 已知限制）
 - `[运行]` 产物为**单个 exe**，复制到任意空目录（如 U 盘）双击即可运行，**无需安装、无需管理员**
   （PRD P0-14）。
 - `[运行]` 右键 exe → 属性 → 详细信息：产品名"曲栏 Barline"、文件版本 `0.0.1`、图标正确。
-- `[运行]` 文件名 `曲栏_Barline_v0.0.1.exe` 与"关于"页版本号一致（PRD P1-10）。
+- `[运行]` 文件名 `曲栏Barline_v0.0.1.exe` 与"关于"页版本号一致（PRD P1-10）。
 - `[运行]` 在**未装 Rust / 未装 SDK** 的干净 Win11 上双击可运行（验证无运行时依赖）。
 - `[文档]` `ACCEPTANCE.md` 覆盖 PRD 全部 16 条 P0 + 10 条 P1，每条有可执行步骤。
 - `[文档]` `THIRD_PARTY_NOTICES.md` 覆盖全部直接与间接依赖。

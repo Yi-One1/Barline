@@ -29,7 +29,7 @@
 - **版本号 5 处已升 `1.15.0`**：`Cargo.toml`、`Cargo.lock`、`assets/barline.rc`（`FILEVERSION` / `PRODUCTVERSION` / `FileVersion` / `ProductVersion`）。
 - **门禁全绿**：`-Task check` / `-Task clippy` / `cargo clippy --all-targets -- -D warnings` 均 0 警告；`-Task test` = **720 passed / 0 failed / 1 ignored**。
 - **release 实测（1.15.0 exe）**：日志 `宿主=taskbar parent=0x2D11F0 位置=(2011,0) 尺寸=200×48`；`appbar 注册跳过：child 宿主`；媒体会话更新后小组件从图标态展开到 334px；截图确认封面 / 歌名 / 「♪ 暂无歌词」/ 三按钮完整，无黑块错位。
-- **交付包**：`deliverables/曲栏_Barline_v1.15.0.exe`，**1,133,056 B**，SHA256 `93C312B6C34D789AAEB9FAA81AAA04210EB1CC479F0BD91B9C8F8C865899E86F`。
+- **交付包**：`deliverables/曲栏Barline_v1.15.0.exe`，**1,133,056 B**，SHA256 `93C312B6C34D789AAEB9FAA81AAA04210EB1CC479F0BD91B9C8F8C865899E86F`。
 - 已推送 `main` 与 tag `v1.15.0`（指向 `2886e1c`）；**Release 已发布**：https://github.com/Yi-One1/QuLan-Barline/releases/tag/v1.15.0 ，资产 `Barline_v1.15.0.exe`（1,133,056 B，SHA256 `93C312B6C34D789AAEB9FAA81AAA04210EB1CC479F0BD91B9C8F8C865899E86F`）。
 - **标签补齐**：`git fetch --tags` 后本地已有 v1.9.0 / v1.10.0 / v1.11.0 / v1.12.0 / v1.13.0 / v1.13.1 / v1.14.3 / v1.15.0，历史「本地缺 v1.10.0 / v1.14.3」的记录作废。
 - **清理（用户授权）**：删除 `.workbuddy/`、`.workbuddy-ai/`、`deliverables/gstack/`；历史安装包按用户要求**始终保留**，`target/` 保留。
@@ -151,7 +151,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 质量 | 测试 **721**（720 passed + 1 ignored 联网用例）· clippy `--all-targets` **0 警告** · release 包 1,133,056 B（v1.15.0） |
 | 构建 | `powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Task check\|clippy\|test\|build`（**禁止裸 cargo**） |
 | 自测 | 根目录 **`启动曲栏.bat`**（增量构建 + 跑未打包 exe）；新包在 `deliverables/` |
-| 交付包 | `deliverables/曲栏_Barline_vX.Y.Z.exe`，**只增不删** |
+| 交付包 | `deliverables/曲栏Barline_vX.Y.Z.exe`，**只增不删** |
 | 版本策略 | **严格 SemVer 2.0.0**：不兼容 → MAJOR；向下兼容的**新能力** → MINOR；向下兼容的**问题修正（含用户可感知的 bug 修复）** → PATCH。不掺自定义条款，详见 §2.6 |
 | 节奏 | 一次一组 → 全绿测试 → 单提交 → 出包 → **用户真人验收** → 才更新文档 → 下一组 |
 
@@ -598,7 +598,7 @@ git push --force origin refs/tags/v1.12.0   # 若写了 | tail，退出码是 ta
 
 1. `git status` / `git log --oneline -8` 确认干净与进度（以本文档头部「最后更新」为准）。
 2. 团队按组重建：`TeamCreate` 建新团队（如 `software-barline-g8`），成员 = PM（`software-product-manager`）+ 架构师（`software-architect`）+ 工程师（`software-engineer`）+ QA（`software-qa-engineer`）四角色；派发 prompt **必须自包含**（工作目录、任务、§2.1 铁律、版本 bump 5 处、`build.ps1` 全链、单提交、汇报格式、`rg` 先验证可用）。开工前若设计文档隔了多轮代码变动，先做**对齐审计**再放工程师（G7 的做法）。
-3. 每项完成：主理人抽验 diff → 出包 `deliverables/曲栏_Barline_vX.Y.Z.exe`（不删旧包）→ 播报「任务清单 + 进度」→ **停下等验收**。
+3. 每项完成：主理人抽验 diff → 出包 `deliverables/曲栏Barline_vX.Y.Z.exe`（不删旧包）→ 播报「任务清单 + 进度」→ **停下等验收**。
 4. 工程师不启动 exe、不动 `deliverables/`、不 commit（提交与出包归主理人）；用户自测用 `启动曲栏.bat` 或包。
 5. 用户报「没反应/卡顿」类问题时：**先读日志**（§4.2）+ 设计对照实验，别先改代码；卡顿问题直接进 **§3.1 专档**。
 6. **当前状态以文档开头的「交接区（2026-11-16）」为准** —— 旧快照（2026-11-10 当时的 G8 状态）已作废；回滚后工作区 = v1.13.1，远端 main = `56a996d`。

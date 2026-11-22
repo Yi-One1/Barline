@@ -3064,9 +3064,9 @@ powershell -ExecutionPolicy Bypass -File scripts/build.ps1 -Task check
 
 1. **A1 的本地歌词查找策略**是否可接受？（这是 P0-08 的实现基础）
 2. **A2 的 6 组热键**是否确认？
-3. **exe 文件名**：PRD P1-10 要求 `曲栏_Barline_v0.0.1`，但 Cargo 的 `[[bin]] name` 只能是
+3. **exe 文件名**：PRD P1-10 要求 `曲栏Barline_v0.0.1`，但 Cargo 的 `[[bin]] name` 只能是
    ASCII（`barline`）。**本设计采取**：`Cargo.toml` 里 `name = "barline"`，构建后由
-   `scripts/build.ps1` 重命名为 `曲栏_Barline_v0.0.1.exe`，同时 VERSIONINFO 的
+   `scripts/build.ps1` 重命名为 `曲栏Barline_v0.0.1.exe`，同时 VERSIONINFO 的
    `FileDescription` 写 `曲栏 Barline`。是否接受这种"构建期改名"？
 4. **"关于"页的开源许可**：本项目依赖 MIT/Apache-2.0（`windows`、`webview2-com`、`serde`），
    是否需要生成 `THIRD_PARTY_NOTICES`？
