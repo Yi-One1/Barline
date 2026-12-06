@@ -1,4 +1,5 @@
 @echo off
+title 曲栏 Barline - 预览启动
 rem Barline dev launcher: close the running instance, build latest code, then run it.
 rem Usage: double-click me anytime to check the newest changes (incremental build, fast if unchanged).
 rem
@@ -8,6 +9,9 @@ rem  - Version stays at the previous release number during acceptance; the bump 
 rem    the packaged exe happen once, after you accept the result.
 rem  - Always release profile, never debug: D2D + per-pixel transparency + 1s sampling
 rem    are an order of magnitude slower in debug and would fake (or hide) stutter.
+rem 最早一行留痕：只要 cmd 真的执行了这个文件，%TEMP% 里就一定有记录。
+set "BOOTTRACE=%TEMP%\barline-launch.log"
+echo [%date% %time%] bat entered> "%BOOTTRACE%"
 setlocal
 cd /d "%~dp0"
 set "TRACE=%~dp0target\preview-launch.log"

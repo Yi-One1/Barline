@@ -392,6 +392,7 @@ mod tests {
         // v1.18.0 / G2 验收修复：任何一步失败都必须留痕并停住窗口，
         // 不能再出现「闪一下就没了、不知道死在哪」。
         for needle in [
+            "barline-launch.log",
             "preview-launch.log",
             "where pwsh",
             "请勿关闭本窗口",
