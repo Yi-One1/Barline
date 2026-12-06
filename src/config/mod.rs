@@ -110,6 +110,51 @@ pub struct AppearanceConfig {
     pub monitor_index: u32,
 }
 
+/// 设置窗口主题（v1.16.0 / G2）。
+///
+/// **只作用于设置窗口本身**：任务栏小组件的外观 / 行为保持原样。
+/// `Custom` 固定浅色底 + 用户挑选的强调色（与参考项目 BarWright 语义一致）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UiTheme {
+    #[default]
+    Follow,
+    Light,
+    Dark,
+    Custom,
+}
+
+impl UiTheme {
+    /// 实际是否使用深色：`Follow` 读系统应用明暗；`Custom` 固定浅色底。
+    pub fn is_dark(self) -> bool {
+        match self {
+            Self::Follow => crate::platform::system_app_theme_dark(),
+            Self::Dark => true,
+            Self::Light | Self::Custom => false,
+        }
+    }
+}
+
+/// 自定义主题的强调色（仅 `UiTheme::Custom` 生效）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UiAccent {
+    #[default]
+    Orange,
+    Pink,
+    Green,
+    Blue,
+    Purple,
+}
+
+/// 设置窗口外观（v1.16.0 / G2）。
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiConfig {
+    pub theme: UiTheme,
+    pub accent: UiAccent,
+}
+
 /// 歌词。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -262,6 +307,8 @@ pub struct Config {
     /// 配置结构版本，用于未来迁移
     pub version: u32,
     pub appearance: AppearanceConfig,
+    /// v1.16.0（G2）：设置窗口主题 / 强调色（不影响小组件）
+    pub ui: UiConfig,
     pub lyrics: LyricsConfig,
     pub volume: VolumeConfig,
     pub hotkeys: HotkeyConfig,
@@ -625,6 +672,22 @@ mod tests {
         let cfg: Config = serde_json::from_slice(b"{}").expect("空对象应可用");
         assert_eq!(cfg.version, defaults::CURRENT_VERSION);
         assert_eq!(cfg.hotkeys.next.vk, defaults::vk::RIGHT);
+    }
+
+    /// v1.16.0 / G2：`ui` 是新增字段。旧配置缺它必须落到「跟随系统 + 橙色」，
+    /// 且新值能随 `Config` 完整 roundtrip（不丢用户选择）。
+    #[test]
+    fn ui_defaults_follow_and_orange() {
+        let old: Config = serde_json::from_slice(br#"{"version":1}"#).expect("旧配置必须仍能加载");
+        assert_eq!(old.ui.theme, UiTheme::Follow);
+        assert_eq!(old.ui.accent, UiAccent::Orange);
+
+        let mut changed = Config::default();
+        changed.ui.theme = UiTheme::Custom;
+        changed.ui.accent = UiAccent::Purple;
+        let json = serde_json::to_string(&changed).expect("序列化不应失败");
+        let back: Config = serde_json::from_str(&json).expect("反序列化不应失败");
+        assert_eq!(back.ui, changed.ui);
     }
 
     // ------------------------------------------------ v1.9.0（G7）media 分组

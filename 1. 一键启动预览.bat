@@ -1,5 +1,5 @@
 @echo off
-rem Barline dev launcher: build latest code, then run the unpackaged exe.
+rem Barline dev launcher: close the running instance, build latest code, then run it.
 rem Usage: double-click me anytime to check the newest changes (incremental build, fast if unchanged).
 rem
 rem v1.11.0 preview flow notes:
@@ -12,18 +12,17 @@ setlocal
 cd /d "%~dp0"
 
 rem A running instance owns the single-instance mutex, so a freshly built exe would
-rem exit silently and you would keep looking at the OLD process.
+rem exit silently and you would keep looking at the OLD process. Close it first.
+echo [1/4] Closing running barline.exe (if any) ...
 tasklist /fi "imagename eq barline.exe" 2>nul | find /i "barline.exe" >nul
 if not errorlevel 1 (
-  echo [WARN] barline.exe is already running - that is the OLD build.
-  echo        Exit it from the tray first ^(Quit^), then double-click me again.
-  echo.
-  pause
-  exit /b 1
+  taskkill /F /IM barline.exe >nul 2>&1
+  rem Give the process / single-instance mutex a moment to disappear.
+  timeout /t 2 /nobreak >nul
 )
 
-echo [1/3] Building latest code ...
-powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Task build
+echo [2/4] Building latest code ...
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\build.ps1 -Task build
 if errorlevel 1 (
   echo.
   echo [FAIL] Build failed. Check errors above.
@@ -32,13 +31,16 @@ if errorlevel 1 (
 )
 
 echo.
-echo [2/3] Artifact that will be started:
+echo [3/4] Artifact that will be started:
 for %%F in ("target\release\barline.exe") do echo        %%~fF
 for %%F in ("target\release\barline.exe") do echo        modified: %%~tF   size: %%~zF bytes
 git rev-parse --short HEAD
 echo.
 
-echo [3/3] Starting barline.exe ...
+echo [4/4] Starting barline.exe ...
 start "" "%~dp0target\release\barline.exe"
 echo Started. If the widget does not show up, check the tray icon.
+echo.
+echo This window stays open so you can read the build output.
+pause
 exit /b 0

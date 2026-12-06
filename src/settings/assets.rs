@@ -38,6 +38,35 @@ mod tests {
         assert!(INDEX_HTML.len() < 200_000, "HTML 过大：{}", INDEX_HTML.len());
     }
 
+    /// v1.16.0 / G2：外观页的「窗口主题」四档 + 五色强调色。
+    #[test]
+    fn window_theme_cards_and_accent_swatches_exist() {
+        for theme in ["follow", "light", "dark", "custom"] {
+            assert!(
+                INDEX_HTML.contains(&format!("data-theme-choice=\"{theme}\"")),
+                "缺少主题档 {theme}"
+            );
+        }
+        for accent in ["orange", "pink", "green", "blue", "purple"] {
+            assert!(
+                INDEX_HTML.contains(&format!(
+                    "class=\"accent-swatch\" data-accent=\"{accent}\""
+                )),
+                "缺少强调色 {accent}"
+            );
+        }
+        // 控件必须真的发 set，而不是只画样子
+        assert!(INDEX_HTML.contains("set(\"ui.theme\""));
+        assert!(INDEX_HTML.contains("set(\"ui.accent\""));
+        // 显式深色 / 跟随系统两套变量都要有；custom 只走浅色 tint
+        assert!(INDEX_HTML.contains(":root[data-theme=\"dark\"]"));
+        assert!(INDEX_HTML.contains(":root[data-theme=\"follow\"]"));
+        assert!(INDEX_HTML.contains(":root[data-theme=\"custom\"][data-accent=\"orange\"]"));
+        // 双语标签都在
+        assert!(INDEX_HTML.contains("\"appearance.theme.follow\": \"跟随系统\""));
+        assert!(INDEX_HTML.contains("\"appearance.theme.follow\": \"System\""));
+    }
+
     /// v1.9.0（G7）：七个分组（原六组 + `group-blacklist`）都必须存在。
     /// 原名 `html_has_all_six_groups` 随 G7 分区并入扩成七组（断言只增不减）。
     #[test]

@@ -14,7 +14,9 @@
 
 use serde_json::{json, Value};
 
-use crate::config::{Config, HotkeyBinding, HotkeyConfig, LangSerde, VolumeScope};
+use crate::config::{
+    Config, HotkeyBinding, HotkeyConfig, LangSerde, UiAccent, UiTheme, VolumeScope,
+};
 use crate::render::theme::BackgroundMode;
 
 /// JS → Rust 的一条消息。
@@ -312,6 +314,29 @@ pub fn apply_set(cfg: &mut Config, path: &str, value: &Value) -> bool {
             cfg.appearance.monitor_index = v as u32;
             true
         }
+        // ---------------- 设置窗口外观（v1.16.0 / G2） ----------------
+        // 只写 `cfg.ui`：任务栏小组件读的是 `cfg.appearance`，这里不碰。
+        "ui.theme" => {
+            let Some(s) = value.as_str() else { return false };
+            cfg.ui.theme = match s {
+                "light" => UiTheme::Light,
+                "dark" => UiTheme::Dark,
+                "custom" => UiTheme::Custom,
+                _ => UiTheme::Follow,
+            };
+            true
+        }
+        "ui.accent" => {
+            let Some(s) = value.as_str() else { return false };
+            cfg.ui.accent = match s {
+                "pink" => UiAccent::Pink,
+                "green" => UiAccent::Green,
+                "blue" => UiAccent::Blue,
+                "purple" => UiAccent::Purple,
+                _ => UiAccent::Orange,
+            };
+            true
+        }
         // ---------------- 歌词 ----------------
         // v1.1.1：行数固定单行，`lyrics.mode` 已从白名单删除——设置页不再发送，
         // 旧页面残留的 set 请求走兜底分支返回 false（等于忽略，不报错）。
@@ -566,6 +591,30 @@ mod tests {
         assert_eq!(parse("not json"), None);
         assert_eq!(parse(r#"{"type":"unknown"}"#), None);
         assert_eq!(parse(r#"{"type":"set"}"#), None);
+    }
+
+    /// v1.16.0 / G2：设置窗口主题与强调色。只写 `cfg.ui`，不碰小组件的
+    /// `cfg.appearance`；未知值回落默认档，类型错误拒绝。
+    #[test]
+    fn apply_set_ui_theme_and_accent() {
+        use crate::config::{UiAccent, UiTheme};
+        let mut c = Config::default();
+        assert!(apply_set(&mut c, "ui.theme", &json!("dark")));
+        assert_eq!(c.ui.theme, UiTheme::Dark);
+        assert!(apply_set(&mut c, "ui.theme", &json!("custom")));
+        assert_eq!(c.ui.theme, UiTheme::Custom);
+        assert!(apply_set(&mut c, "ui.accent", &json!("purple")));
+        assert_eq!(c.ui.accent, UiAccent::Purple);
+        // 未知字符串回落默认档（旧页面 / 手改配置都安全）
+        assert!(apply_set(&mut c, "ui.theme", &json!("bogus")));
+        assert_eq!(c.ui.theme, UiTheme::Follow);
+        assert!(apply_set(&mut c, "ui.accent", &json!("bogus")));
+        assert_eq!(c.ui.accent, UiAccent::Orange);
+        // 类型错误必须拒绝
+        assert!(!apply_set(&mut c, "ui.theme", &json!(1)));
+        assert!(!apply_set(&mut c, "ui.accent", &json!(null)));
+        // 小组件外观完全不受影响
+        assert_eq!(c.appearance.background_mode, BackgroundMode::Translucent);
     }
 
     #[test]

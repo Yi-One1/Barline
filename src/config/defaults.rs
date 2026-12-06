@@ -425,7 +425,7 @@ pub mod vk {
 
 use super::{
     AppearanceConfig, Config, GeneralConfig, HotkeyBinding, HotkeyConfig, LangSerde, LyricsConfig,
-    MediaConfig, VolumeConfig, VolumeScope,
+    MediaConfig, UiConfig, VolumeConfig, VolumeScope,
 };
 use crate::render::theme::BackgroundMode;
 
@@ -434,6 +434,8 @@ impl Default for Config {
         Self {
             version: CURRENT_VERSION,
             appearance: AppearanceConfig::default(),
+            // v1.16.0（G2）：设置窗口主题 / 强调色，默认跟随系统
+            ui: UiConfig::default(),
             lyrics: LyricsConfig::default(),
             volume: VolumeConfig::default(),
             hotkeys: HotkeyConfig::default(),

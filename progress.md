@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-06 · 当前 **v1.15.0**（图标换新已完成并验收；设置窗口重做进行到 **G1**，已按三轮验收意见修复，版本号待全部组结束后统一升 1.16.0）· 测试 **733 passed + 1 ignored（共 734）**、`check` / `clippy` / `clippy --all-targets` 均 0 警告 · 最新交接见下方「交接区（2026-12-06 · 设置窗口重做）」。
+> **最后更新**：2026-12-06 · 当前 **v1.15.0**（图标换新已完成并验收；设置窗口重做进行到 **G2**，主题四档 + 强调色待验收，版本号待全部组结束后统一升 1.16.0）· 测试 **737 passed + 1 ignored（共 738）**、`check` / `clippy` / `clippy --all-targets` 均 0 警告 · 最新交接见下方「交接区（2026-12-06 · 设置窗口重做）」。
 
 
 ---
@@ -21,8 +21,8 @@
 
 | 组 | 内容 | 状态 |
 |---|---|---|
-| G1 | 窗口壳 + 两页骨架 + BarWright 卡片版式 | ✅ 2026-12-06 已完成，待用户验收 |
-| G2 | 主题四档 + 强调色 | ⏳ 未开始 |
+| G1 | 窗口壳 + 两页骨架 + BarWright 卡片版式 | ✅ 2026-12-06 用户验收通过（三轮修复） |
+| G2 | 主题四档 + 强调色 | 🔧 2026-12-06 已实现，待验收 |
 | G3 | 设置页搜索（Ctrl+F） | ⏳ 未开始 |
 | G4 | 每节「恢复默认设置」 | ⏳ 未开始 |
 | G5 | 关于页重排 + 检查更新 | ⏳ 未开始 |
@@ -61,6 +61,17 @@
    - 占位图标只画音符（`draw_glyph`），白底由封面自己按同一圆角铺；
    - 三者边界完全一致，都是圆角正方形。
 2. 测试：**733 passed + 1 ignored**；`clippy -D warnings` 0 警告。
+
+### G2 主题四档 + 强调色（2026-12-06）
+
+- 语义（对齐 BarWright）：`ui.theme` = `follow` / `light` / `dark` / `custom`；`ui.accent` = `orange` / `pink` / `green` / `blue` / `purple`，仅 `custom` 生效。`custom` 固定浅色底 + 五套 tint；其余三档一律系统中性色（强调色 = 系统蓝）。
+- `src/config/mod.rs` + `defaults.rs`：新增 `UiTheme` / `UiAccent` / `UiConfig`；`Config.ui` 走容器级 `#[serde(default)]`，旧 `config.json` 缺字段自动落到 `follow + orange`。
+- `src/settings/bridge.rs`：`ui.theme` / `ui.accent` 进白名单；未知字符串回落默认档，类型错误拒绝；只写 `cfg.ui`，不碰小组件 `cfg.appearance`。
+- `src/app.rs` + `src/settings/mod.rs`：打开设置窗口时 `dark` 改为 `config.ui.theme.is_dark()`；写入 `ui.theme` 后调用 `SettingsService::set_dark_mode()`，DWM 边框 / Mica 与页面同源。`follow` 读系统、`custom` 固定浅色。
+- `assets/ui/index.html`：外观页顶部新增「窗口主题」卡（4 档预览卡 + 5 色圆点）；CSS 变量改为 `[data-theme]` 驱动（显式深色 / follow 媒体查询 / custom 五套 tint），新增 `--accent-text` 保证自定义色在浅底上的文字对比度；`color-scheme` 同步，原生下拉 / 滚动条跟着换。
+- 测试：**+4**（bridge 白名单、旧配置默认值 + roundtrip、HTML 契约、app 接线锁）；**737 passed + 1 ignored**；`clippy -D warnings` 0 警告。
+- 工具：`1. 一键启动预览.bat` 改为「先强制关闭旧实例 → `pwsh` 7 构建 → 启动 → 窗口保持打开」，G2 起验收统一用它。
+- 已知限制：`follow` 档在设置窗口**已打开**时切系统明暗，页面 CSS 会跟着变，但 DWM 边框要等下次开窗（与 v1.4.x 记录一致，用户未要求）。
 
 
 ---

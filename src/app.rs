@@ -1844,6 +1844,11 @@ impl App {
                 if !bridge::apply_set(&mut self.config, &path, &value) {
                     return Vec::new();
                 }
+                // v1.16.0（G2）：设置窗口主题变了 → 原生边框 / Mica 同步换明暗。
+                // 页面内部由 `data-theme` 即时切换，这里只补窗口外壳。
+                if path == "ui.theme" {
+                    self.settings.set_dark_mode(self.config.ui.theme.is_dark());
+                }
                 // 歌词开关要走宽度过渡；快捷键变化要重绑
                 let hotkey_changed = path.starts_with("hotkeys.");
                 if path == "lyrics.enabled" {
@@ -2856,10 +2861,9 @@ impl App {
                     // `activateNav()`（G1 的空白页事故）。
                     let open_section = Some(self.last_section.unwrap_or(FIRST_SECTION));
                     let json = self.settings_state_json_with(open_section);
-                    // 标题栏明暗必须与页面内容同源（QA-M4 缺陷 #3）：页面 CSS 跟随
-                    // 系统 prefers-color-scheme，所以这里读系统设置而不是小组件的
-                    // 壁纸采样结果（浅色系统 + 深壁纸时两者会不一致）。
-                    let dark = crate::platform::system_app_theme_dark();
+                    // v1.16.0（G2）：标题栏明暗来自设置窗口主题（follow 读系统，
+                    // custom 固定浅色），与页面 `data-theme` 同源。
+                    let dark = self.config.ui.theme.is_dark();
                     self.settings.open(
                         self.hinstance,
                         self.sink.clone(),
@@ -4035,6 +4039,41 @@ mod tests {
         assert!(
             arm.contains("self.reduce_filter_set(&path, &value)"),
             "两条名单都必须走 reduce_filter_set（唯一的名单写入入口）"
+        );
+    }
+
+    /// **v1.16.0 / G2 接线锁**：设置窗口主题必须同时驱动页面与原生边框。
+    ///
+    /// - 写入 `ui.theme` 后调用 `set_dark_mode`；
+    /// - 打开设置窗口时 `dark` 来自 `config.ui.theme`，而不是系统。
+    ///
+    /// 少任一条：页面换了深浅、DWM 边框还是旧色（或反过来）。
+    #[test]
+    fn settings_window_theme_drives_both_page_and_dwm() {
+        let src = include_str!("app.rs");
+        // 1) Set 分支：apply_set 之后必须同步 DWM（取后续 800 字符，避免跨进下一个臂）
+        let set_start = src
+            .find("Incoming::Set { path, value } =>")
+            .expect("找不到 Set 分支");
+        let after = &src[set_start..];
+        let apply = after.find("bridge::apply_set(").expect("找不到 apply_set 调用");
+        let tail: String = after[apply..].chars().take(800).collect();
+        assert!(
+            tail.contains("set_dark_mode(self.config.ui.theme.is_dark())"),
+            "ui.theme 写入后必须调用 settings.set_dark_mode(...)"
+        );
+        // 2) OpenSettings 臂：dark 必须来自配置
+        let open_start = src
+            .find(concat!("Effect::", "OpenSettings =>"))
+            .expect("找不到 OpenSettings 臂");
+        let rest = &src[open_start..];
+        let open_end = rest
+            .find("\n                }")
+            .map(|i| i + 1)
+            .unwrap_or(rest.len());
+        assert!(
+            rest[..open_end].contains("self.config.ui.theme.is_dark()"),
+            "OpenSettings 必须用 config.ui.theme 解析原生明暗"
         );
     }
 

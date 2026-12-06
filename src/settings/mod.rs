@@ -258,6 +258,19 @@ impl SettingsService {
         crate::log_info!("设置窗口已创建（{}×{}），正在初始化 WebView2", w, h);
     }
 
+    /// 同步原生窗口明暗（DWM 边框 / 深色 Mica）。
+    ///
+    /// 页面里的 CSS 由 `data-theme` 自己切换；这里只负责窗口外壳，
+    /// 两者必须同源，否则浅色页面会拖一条深色边框。`Follow` 由调用方
+    /// 先解析成实际明暗（见 `UiTheme::is_dark`）。
+    pub fn set_dark_mode(&self, dark: bool) {
+        if let Some(h) = self.hwnd {
+            if unsafe_is_window(h) {
+                apply_fluent(h, dark);
+            }
+        }
+    }
+
     /// 关窗（销毁窗口 + 释放 WebView2）。
     ///
     /// 幂等：`WM_CLOSE` 与 `WM_DESTROY` 都会调进来，只有第一次真正做事。

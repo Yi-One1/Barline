@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="follow" data-accent="orange">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,11 +7,15 @@
 <style>
 /* ============================================================
    Fluent（Windows 11 设置）观感：纯手写，零框架、零构建步骤。
-   明暗跟随 prefers-color-scheme；强调色默认 #0078D4。
+   主题由 <html data-theme> 决定：follow / light / dark / custom。
+   custom 固定浅色底，再由 data-accent 切五套 tint；
+   其余三档一律系统中性色（强调色 = 系统蓝）。
    ============================================================ */
 :root {
+  color-scheme: light;
   --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
   --accent: #0067C0;
+  --accent-text: var(--accent);
   --bg: #F3F3F3;
   --rail: #F3F3F3;
   --card: #FFFFFF;
@@ -30,8 +34,28 @@
   --radius-ctl: 8px;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
 }
+/* 明确选深色：不依赖系统。 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #202020;
+  --rail: #202020;
+  --card: #2B2B2B;
+  --border: #3A3A3A;
+  --border-strong: #4A4A4A;
+  --text: #F0F0F0;
+  --text-2: #A8A8A8;
+  --text-3: #8F8F8F;
+  --nav-sel: #333333;
+  --nav-hover: rgba(255,255,255,.055);
+  --track: #4A4A4A;
+  --ctl: #323232;
+  --ctl-border: #4A4A4A;
+  --shadow: none;
+}
+/* 跟随系统：只有系统是深色时才套深色。 */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root[data-theme="follow"] {
+    color-scheme: dark;
     --bg: #202020;
     --rail: #202020;
     --card: #2B2B2B;
@@ -47,6 +71,32 @@
     --ctl-border: #4A4A4A;
     --shadow: none;
   }
+}
+/* 自定义：固定浅色底 + 五套 tint（底色 / 侧栏 / 描边 / 强调色一起换）。 */
+:root[data-theme="custom"][data-accent="orange"] {
+  --bg: #FDF6EF; --rail: #F8EFE4; --border: #EFE2D2; --border-strong: #DDCBB6;
+  --accent: #E8730C; --accent-text: #B45309; --nav-sel: #FDF0E3;
+  --nav-hover: rgba(232,115,12,.08); --track: #DDCBB6; --ctl-border: #DDCBB6;
+}
+:root[data-theme="custom"][data-accent="pink"] {
+  --bg: #FDF4F8; --rail: #F9EDF3; --border: #F0DCE7; --border-strong: #E2C3D4;
+  --accent: #D6336C; --accent-text: #B02A5B; --nav-sel: #FDEEF4;
+  --nav-hover: rgba(214,51,108,.08); --track: #E2C3D4; --ctl-border: #E2C3D4;
+}
+:root[data-theme="custom"][data-accent="green"] {
+  --bg: #F3F8F4; --rail: #EAF3ED; --border: #DBE9DF; --border-strong: #C2D8C9;
+  --accent: #15803D; --accent-text: #166534; --nav-sel: #EEF7F0;
+  --nav-hover: rgba(21,128,61,.08); --track: #C2D8C9; --ctl-border: #C2D8C9;
+}
+:root[data-theme="custom"][data-accent="blue"] {
+  --bg: #F2F6FC; --rail: #E9F0F9; --border: #DBE6F3; --border-strong: #C3D5EA;
+  --accent: #2563EB; --accent-text: #1D4ED8; --nav-sel: #EEF4FF;
+  --nav-hover: rgba(37,99,235,.08); --track: #C3D5EA; --ctl-border: #C3D5EA;
+}
+:root[data-theme="custom"][data-accent="purple"] {
+  --bg: #F7F4FD; --rail: #EFEAF9; --border: #E4DCF3; --border-strong: #D0C3EA;
+  --accent: #7C5CD6; --accent-text: #6D28D9; --nav-sel: #F3EFFC;
+  --nav-hover: rgba(124,92,214,.08); --track: #D0C3EA; --ctl-border: #D0C3EA;
 }
 * { box-sizing: border-box; }
 html, body {
@@ -136,7 +186,7 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
 .nav button .ico {
   width: 16px; text-align: center; opacity: .85; font-size: 14px; flex: none;
 }
-.nav button.active .ico { opacity: 1; color: var(--accent); }
+.nav button.active .ico { opacity: 1; color: var(--accent-text); }
 .rail-top { display: flex; flex-direction: column; gap: var(--s2); margin-bottom: var(--s2); }
 .rail-foot { margin-top: auto; padding: var(--s2) 0 0; }
 .settings-entry {
@@ -187,6 +237,55 @@ section > .group + .card { margin-top: 20px; }
 .row .label { font-size: 13.5px; font-weight: 500; }
 .row .desc { font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
 .row .right { display: flex; align-items: center; gap: var(--s2); flex: 0 0 auto; }
+
+/* ---------------- 窗口主题卡（v1.16.0 / G2） ----------------
+   4 档主题 + 5 个强调色。主题只改本窗口，不碰小组件。 */
+.theme-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s3); padding: 0 var(--s4) var(--s3);
+}
+.theme-tile {
+  --pv-bg: #F3F3F3; --pv-card: #FFFFFF; --pv-dot: #0067C0;
+  display: flex; flex-direction: column; gap: var(--s2);
+  padding: var(--s2); border: 1px solid var(--border); border-radius: 10px;
+  background: var(--ctl); color: var(--text); cursor: pointer; text-align: left;
+  font-family: var(--font); font-size: 12.5px;
+  transition: background-color .12s ease, border-color .12s ease;
+}
+.theme-tile:hover { background: var(--nav-hover); border-color: var(--border-strong); }
+.theme-tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.theme-tile[data-theme-choice="follow"] {
+  --pv-bg: linear-gradient(90deg, #F3F3F3 0 50%, #202020 50%);
+  --pv-card: linear-gradient(90deg, #FFFFFF 0 50%, #2B2B2B 50%);
+}
+.theme-tile[data-theme-choice="dark"] { --pv-bg: #202020; --pv-card: #2B2B2B; --pv-dot: #4CC2FF; }
+.theme-tile[data-theme-choice="custom"] { --pv-bg: #FDF6EF; --pv-card: #FFFFFF; --pv-dot: #E8730C; }
+.theme-preview {
+  position: relative; height: 46px; border-radius: 7px; overflow: hidden;
+  border: 1px solid var(--border); background: var(--pv-bg);
+}
+.theme-preview::before {
+  content: ""; position: absolute; left: 8%; top: 50%; width: 9px; height: 9px;
+  border-radius: 3px; background: var(--pv-dot); transform: translateY(-50%);
+}
+.theme-preview::after {
+  content: ""; position: absolute; left: 28%; top: 7px; right: 7px; bottom: 7px;
+  border-radius: 4px; background: var(--pv-card);
+}
+.accent-picker { display: flex; align-items: center; gap: 10px; }
+.accent-swatch {
+  width: 26px; height: 26px; padding: 0; border: 2px solid transparent;
+  border-radius: 50%; cursor: pointer;
+  transition: transform .12s ease;
+}
+.accent-swatch:hover { transform: scale(1.08); }
+.accent-swatch[data-accent="orange"] { background: #E8730C; }
+.accent-swatch[data-accent="pink"] { background: #D6336C; }
+.accent-swatch[data-accent="green"] { background: #15803D; }
+.accent-swatch[data-accent="blue"] { background: #2563EB; }
+.accent-swatch[data-accent="purple"] { background: #7C5CD6; }
+.accent-swatch[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
+.accent-picker[aria-disabled="true"] .accent-swatch { opacity: .35; cursor: default; transform: none; }
 
 /* v1.1.22：「显示歌词」关闭时，依赖歌词的整块降透明度（含标题与描述文字）。
    交互由 JS 写 disabled 属性拦住，这里只负责视觉；主开关本身不加 dimmed。 */
@@ -249,7 +348,7 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
   border: 1px solid var(--ctl-border); background: var(--ctl);
   font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; text-align: center;
 }
-.kbd.recording { border-color: var(--accent); color: var(--accent); }
+.kbd.recording { border-color: var(--accent); color: var(--accent-text); }
 .kbd.conflict { border-color: #C42B1C; color: #C42B1C; }
 .conflict-tip { color: #C42B1C; font-size: 12px; margin-top: 4px; }
 
@@ -265,10 +364,10 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
 .list .item .btn { flex: none; margin-left: 6px; }
 .list .empty { color: var(--text-2); font-size: 12px; }
 
-.link { color: var(--accent); cursor: pointer; text-decoration: none; }
+.link { color: var(--accent-text); cursor: pointer; text-decoration: none; }
 .link:hover { text-decoration: underline; }
 /* 数据目录的 desc 双类名组合特异性更高，链接色需要显式加回来 */
-.row .desc.link { color: var(--accent); cursor: pointer; }
+.row .desc.link { color: var(--accent-text); cursor: pointer; }
 .row .desc.link:hover { text-decoration: underline; }
 .about-line { display: flex; gap: 8px; font-size: 13px; padding: 6px 0; }
 .card > .about-line { padding: 6px var(--s4); }
@@ -390,7 +489,44 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
     <!-- ==================== 外观 ==================== -->
     <section id="group-appearance" class="active">
       <h1 data-i18n="nav.appearance">外观</h1>
-      <p class="sub" data-i18n="appearance.sub">小组件的背景、缩放与显示位置。</p>
+      <p class="sub" data-i18n="appearance.sub">窗口主题，以及小组件的背景、缩放与显示位置。</p>
+      <div class="card">
+        <div class="row">
+          <div><div class="label" id="theme-label" data-i18n="appearance.theme">窗口主题</div>
+            <div class="desc" data-i18n="appearance.theme.desc">只影响设置窗口；任务栏小组件仍跟随壁纸。</div></div>
+        </div>
+        <div class="theme-grid" role="group" aria-labelledby="theme-label">
+          <button type="button" class="theme-tile" data-theme-choice="follow" aria-pressed="true">
+            <span class="theme-preview" aria-hidden="true"></span>
+            <span class="theme-name" data-i18n="appearance.theme.follow">跟随系统</span>
+          </button>
+          <button type="button" class="theme-tile" data-theme-choice="light" aria-pressed="false">
+            <span class="theme-preview" aria-hidden="true"></span>
+            <span class="theme-name" data-i18n="appearance.theme.light">浅色</span>
+          </button>
+          <button type="button" class="theme-tile" data-theme-choice="dark" aria-pressed="false">
+            <span class="theme-preview" aria-hidden="true"></span>
+            <span class="theme-name" data-i18n="appearance.theme.dark">深色</span>
+          </button>
+          <button type="button" class="theme-tile" data-theme-choice="custom" aria-pressed="false">
+            <span class="theme-preview" aria-hidden="true"></span>
+            <span class="theme-name" data-i18n="appearance.theme.custom">自定义</span>
+          </button>
+        </div>
+        <div class="row">
+          <div><div class="label" id="accent-label" data-i18n="appearance.accent">强调色</div>
+            <div class="desc" data-i18n="appearance.accent.desc">仅「自定义」主题可改。</div></div>
+          <div class="right">
+            <div class="accent-picker" id="accent-picker" role="group" aria-labelledby="accent-label" aria-disabled="true">
+              <button type="button" class="accent-swatch" data-accent="orange" data-i18n-aria="appearance.accent.orange" data-i18n-title="appearance.accent.orange" aria-pressed="true" disabled></button>
+              <button type="button" class="accent-swatch" data-accent="pink" data-i18n-aria="appearance.accent.pink" data-i18n-title="appearance.accent.pink" aria-pressed="false" disabled></button>
+              <button type="button" class="accent-swatch" data-accent="green" data-i18n-aria="appearance.accent.green" data-i18n-title="appearance.accent.green" aria-pressed="false" disabled></button>
+              <button type="button" class="accent-swatch" data-accent="blue" data-i18n-aria="appearance.accent.blue" data-i18n-title="appearance.accent.blue" aria-pressed="false" disabled></button>
+              <button type="button" class="accent-swatch" data-accent="purple" data-i18n-aria="appearance.accent.purple" data-i18n-title="appearance.accent.purple" aria-pressed="false" disabled></button>
+            </div>
+          </div>
+        </div>
+      </div>
       <div class="card">
         <div class="row">
           <div><div class="label" data-i18n="appearance.bg.idle">常规背景</div>
@@ -672,7 +808,20 @@ const I18N = {
     "nav.appearance": "外观", "nav.lyrics": "歌词", "nav.volume": "音量",
     "nav.hotkeys": "快捷键", "nav.general": "通用", "nav.about": "关于",
     "nav.settings": "设置", "nav.back": "返回",
-    "appearance.sub": "小组件的背景、缩放与显示位置。",
+    "appearance.sub": "窗口主题，以及小组件的背景、缩放与显示位置。",
+    "appearance.theme": "窗口主题",
+    "appearance.theme.desc": "只影响设置窗口；任务栏小组件仍跟随壁纸。",
+    "appearance.theme.follow": "跟随系统",
+    "appearance.theme.light": "浅色",
+    "appearance.theme.dark": "深色",
+    "appearance.theme.custom": "自定义",
+    "appearance.accent": "强调色",
+    "appearance.accent.desc": "仅「自定义」主题可改。",
+    "appearance.accent.orange": "橙色",
+    "appearance.accent.pink": "粉色",
+    "appearance.accent.green": "绿色",
+    "appearance.accent.blue": "蓝色",
+    "appearance.accent.purple": "紫色",
     "appearance.bg.hover": "悬停背景", "appearance.bg.hover.desc": "鼠标悬停时的底色；选「半透明」时用下方滑条调节深浅。",
     "appearance.bg.hover.alpha": "悬停不透明度",
     "appearance.bg.idle": "常规背景", "appearance.bg.idle.desc": "不悬停时的底色；选「半透明」时用下方滑条调节深浅。",
@@ -752,7 +901,20 @@ const I18N = {
     "nav.appearance": "Appearance", "nav.lyrics": "Lyrics", "nav.volume": "Volume",
     "nav.hotkeys": "Hotkeys", "nav.general": "General", "nav.about": "About",
     "nav.settings": "Settings", "nav.back": "Back",
-    "appearance.sub": "Background, scaling and where the widget shows up.",
+    "appearance.sub": "Window theme, plus the widget's background, scaling and position.",
+    "appearance.theme": "Window theme",
+    "appearance.theme.desc": "Affects the settings window only; the taskbar widget still follows the wallpaper.",
+    "appearance.theme.follow": "System",
+    "appearance.theme.light": "Light",
+    "appearance.theme.dark": "Dark",
+    "appearance.theme.custom": "Custom",
+    "appearance.accent": "Accent color",
+    "appearance.accent.desc": "Available when the Custom theme is selected.",
+    "appearance.accent.orange": "Orange",
+    "appearance.accent.pink": "Pink",
+    "appearance.accent.green": "Green",
+    "appearance.accent.blue": "Blue",
+    "appearance.accent.purple": "Purple",
     "appearance.bg.hover": "Hover background", "appearance.bg.hover.desc": "Background while hovering; pick Translucent and adjust with the slider below.",
     "appearance.bg.hover.alpha": "Hover opacity",
     "appearance.bg.idle": "Idle background", "appearance.bg.idle.desc": "Background when not hovering; pick Translucent and adjust with the slider below.",
@@ -1197,6 +1359,25 @@ function bindingText(b) {
   return parts.join("+");
 }
 
+/* ---------------- 设置窗口主题（v1.16.0 / G2） ----------------
+   `data-theme` 控制明暗（follow / light / dark / custom），
+   `data-accent` 只在 custom 下生效；任务栏小组件不读这两个属性。 */
+function applyUiTheme(theme, accent) {
+  const root = document.documentElement;
+  root.dataset.theme = theme;
+  root.dataset.accent = accent;
+  document.querySelectorAll(".theme-tile").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.themeChoice === theme));
+  });
+  const picker = document.getElementById("accent-picker");
+  const enabled = theme === "custom";
+  picker.setAttribute("aria-disabled", String(!enabled));
+  picker.querySelectorAll(".accent-swatch").forEach((btn) => {
+    btn.disabled = !enabled;
+    btn.setAttribute("aria-pressed", String(btn.dataset.accent === accent));
+  });
+}
+
 /* ---------------- 渲染 ---------------- */
 function render() {
   if (!state) return;
@@ -1215,7 +1396,18 @@ function render() {
   document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
     el.setAttribute("placeholder", t(el.dataset.i18nPlaceholder));
   });
+  // v1.16.0（G2）：强调色圆点的读屏 / 悬停文字也要跟着语言走
+  document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+    el.setAttribute("aria-label", t(el.dataset.i18nAria));
+  });
+  document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+    el.title = t(el.dataset.i18nTitle);
+  });
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+
+  // 窗口主题（G2）：只切本窗口，不动小组件
+  const ui = c.ui || { theme: "follow", accent: "orange" };
+  applyUiTheme(ui.theme, ui.accent);
 
   // 外观
   document.getElementById("bg-mode").value = c.appearance.background_mode;
@@ -1428,6 +1620,24 @@ document.addEventListener("keydown", (e) => {
 });
 
 /* ---------------- 控件事件 ---------------- */
+/* v1.16.0（G2）：主题卡 / 强调色。先本地即时切换，Rust 回推 state 后再对齐；
+   写入失败（白名单拒绝）时下一次 state 会把它打回旧值。 */
+document.querySelectorAll(".theme-tile").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const ui = (state && state.config && state.config.ui) || { theme: "follow", accent: "orange" };
+    applyUiTheme(btn.dataset.themeChoice, ui.accent);
+    set("ui.theme", btn.dataset.themeChoice);
+  });
+});
+document.querySelectorAll(".accent-swatch").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const ui = (state && state.config && state.config.ui) || { theme: "follow", accent: "orange" };
+    if (ui.theme !== "custom") return;
+    applyUiTheme(ui.theme, btn.dataset.accent);
+    set("ui.accent", btn.dataset.accent);
+  });
+});
+
 function bind(id, path, kind) {
   const el = document.getElementById(id);
   if (!el) return;
