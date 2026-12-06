@@ -34,7 +34,7 @@ Var DesktopShortcutState
 
 Name "${PRODUCT}"
 BrandingText "${PRODUCT}"
-OutFile "..\target\nsis\Barline_v${VERSION}_setup.exe"
+OutFile "..\target\nsis\曲栏Barline_v${VERSION}_setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Barline"
 InstallDirRegKey HKCU "${INSTALL_KEY}" "InstallDir"
 

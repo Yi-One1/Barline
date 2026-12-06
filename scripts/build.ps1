@@ -202,7 +202,7 @@ if ($Task -eq 'package') {
         Pop-Location
     }
 
-    $setup = Join-Path $outDir "Barline_v${version}_setup.exe"
+    $setup = Join-Path $outDir "曲栏Barline_v${version}_setup.exe"
     if (-not (Test-Path $setup)) { throw "安装包未生成：$setup" }
     $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
     $shaFile = "$setup.sha256"

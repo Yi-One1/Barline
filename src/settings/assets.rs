@@ -201,6 +201,8 @@ mod tests {
         assert!(nsi.contains("InstallDir"));
         assert!(nsi.contains("RequestExecutionLevel user"));
         assert!(nsi.contains("Barline_v${VERSION}_setup.exe"));
+        // 发布包文件名必须带中英文名
+        assert!(nsi.contains("曲栏Barline_v${VERSION}_setup.exe"));
         assert!(nsi.contains("/IM barline.exe"));
         assert!(nsi.contains("IfSilent 0 +2"));
         assert!(nsi.contains("Exec '\"$INSTDIR\\barline.exe\"'"));
