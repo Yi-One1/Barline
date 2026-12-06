@@ -340,7 +340,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 ### 2.1 铁律（不可违反）
 
 1. **构建**：只走 `scripts/build.ps1`（PowerShell 工具里跑），禁裸 cargo；测试汇总需直跑 `target\<profile>\deps\barline-*.exe`（`windows_subsystem` 吞 stdout）。
-2. **交付**：每次改动 bump 版本（**5 处**）+ 出包；`deliverables/` 只增不删；历史包永久保留。
+2. **交付**：发版改动 bump 版本（**5 处**）+ 出包；`deliverables/` 只增不删、历史包永久保留。**用户明确说「不打包/不发 Release」时按当轮指令执行**（如 2026-12-06 图标换新收尾：只提交源码与文档，版本保持 1.15.0）。
 3. **本机安全约束**：禁 `reg.exe` / `Add-Type` / `cmd.exe`；注册表读取用 Rust API；结束进程用 `Stop-Process -Name barline -Force`；工程师不启动 exe、不截屏。
 4. **文档纪律**：每次验收通过后同步 `progress.md` + 受影响的 PRD / README / ARCHITECTURE。
 5. **验收纪律**：用户真人验收为准，工程师自测只是第一层；不要用「测试通过」代替「行为正确」。
