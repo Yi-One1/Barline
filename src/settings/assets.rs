@@ -389,8 +389,23 @@ mod tests {
             !bat.contains("This window stays open so you can read the build output"),
             "旧的 pause 文案还在，说明没有换成实时日志"
         );
+        // v1.18.0 / G2 验收修复：任何一步失败都必须留痕并停住窗口，
+        // 不能再出现「闪一下就没了、不知道死在哪」。
+        for needle in [
+            "preview-launch.log",
+            "where pwsh",
+            "请勿关闭本窗口",
+            "barline.exe 没有启动成功",
+            "pause",
+        ] {
+            assert!(bat.contains(needle), "预览 bat 缺少失败留痕：{needle}");
+        }
         let ps = include_str!("../../scripts/preview-log.ps1");
         assert!(ps.contains("Get-Content -LiteralPath $log -Tail 20 -Wait"));
+        assert!(
+            ps.contains("-ErrorAction Stop") && ps.contains("catch"),
+            "日志跟随必须捕获异常，不能在窗口里静默退出"
+        );
         assert!(ps.contains("storage.data_dir"));
 
         // G6：预览模式要附着到父控制台；cmd 关闭时收到 CTRL_CLOSE_EVENT，进程随之退出。
