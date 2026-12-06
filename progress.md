@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-06 · 当前 **v1.15.0**（图标换新 G1/G2 已完成，版本号待收尾时统一升）· 测试 **725 passed + 1 ignored**、clippy 0 警告 · 图标换新清单见下方「交接区（2026-12-06）」。
+> **最后更新**：2026-12-06 · 当前 **v1.15.0**（图标换新 G1/G2 已完成并验收；本轮只提交源码与文档，**未打包、未发 Release、版本号不变**）· 测试 **725 passed + 1 ignored（共 726）**、`check` / `clippy` / `clippy --all-targets` 均 0 警告 · 最新交接见下方「交接区（2026-12-06）」。
 
 
 ---
@@ -23,7 +23,7 @@
 | 组 | 内容 | 状态 |
 |---|---|---|
 | G1 | 图标源与静态资产：`icon_geom`（白底/渐变/72% 内缩/栅格化）、`build.rs` 重生成双 ICO、设置页品牌 SVG、单测、README | ✅ 2026-12-06 用户验收「没问题」 |
-| G2 | 运行时：Direct2D 白底 + 渐变绘制、小组件图标态 / 封面占位调用点、全量门禁 | ✅ 已完成，待真人验收 |
+| G2 | 运行时：Direct2D 白底 + 渐变绘制、小组件图标态 / 封面占位调用点、全量门禁 | ✅ 2026-12-06 用户验收「没问题」 |
 
 ### G1 实现要点
 
@@ -38,15 +38,21 @@
 - `src/render/icon.rs`：`draw()` 去掉 `color` 参数；先铺白色圆角底（圆角 = 22% 短边），再用七档彩虹渐变笔刷画 6 个图元，端点取 `gradient_span`（贴着字形墨迹左右缘），与 ICO / SVG 完全同源。
 - `src/render/painter.rs`：小组件无播放图标态、封面缺图占位两个调用点都改为 `icon::draw(rt, frame, rect)`，不再传主题色 / 白色。
 - 测试：新增 1 条「运行时绘制必须铺白底 + 读彩虹色标 + 用渐变笔刷」的源码接线锁；**725 passed / 0 failed / 1 ignored**。
-- 门禁：`check` / `clippy`（release，`-D warnings`）/ `cargo clippy --all-targets -- -D warnings` 全部 0 警告。
-- **release 链接未完成**：本机已有 `barline.exe`（PID 32164）在运行，`target\release\barline.exe` 被占用，`-Task build` 报「拒绝访问」；按纪律未擅自结束用户进程。验收前请先从托盘退出旧实例，再跑 `1. 一键启动预览.bat`。
+- 门禁：`check` / `clippy`（release，`-D warnings`）/ `cargo clippy --all-targets -- -D warnings` 全部 0 警告；测试 **725 passed / 0 failed / 1 ignored**。
+
+### 收尾状态（2026-12-06）
+
+- 提交：`4018b08`（G1）、`67f32f9`（G2），图标换新源码已入库；另 `d65fa40` 把预览脚本更名为 `1. 一键启动预览.bat`。
+- 按用户要求：**本轮不打包、不发 Release、不升版本号**；`deliverables/` 与 `target/` 未改动。
+- 文档已同步：本文件、`docs/ARCHITECTURE.md` 的图标/环境/测试口径；`README.md` 已核对与现状一致，未改动。
+- 已知无害提示：本机 `barline.exe` 可能在运行，`-Task build` 会因 `target\release\barline.exe` 被占用而失败；只影响打包，不影响 `check/clippy/test`。
 
 
 ---
 
 ## 交接区（2026-11-22 · v1.15.0 任务栏子窗口 · 历史）
 
-> 本节是**最新状态**，覆盖下面 v1.14.3 交接区的「未完成待办」与「构建口径」。v1.14.3 的图标/发布记录仍然有效。
+> 本节是 v1.15.0 的交付记录（历史），其中的测试数 720 是当时快照；现行测试数见文首。
 
 ### A. 本轮目标与分组
 
@@ -97,7 +103,7 @@
 
 ## 交接区（2026-11-16 06:20 · v1.14.3 · 历史）
 
-> 这一节是**最新状态**。下面 §0~§5 是回滚到 v1.13.1 后的历史基线，未被本节覆盖的内容仍然有效；§5 第 6 条已被本节取代。
+> 本节是 v1.14.3 的历史交接快照。其中「未完成待办」已在后续版本全部关闭或转入 §3；§0~§5 是回滚到 v1.13.1 后的历史基线。
 
 ### A. 已完成事项
 
@@ -137,23 +143,23 @@
    - **真因 2（ui 层）**：`SessionCleared` 无条件 `interact.reset()` → `hover = Idle`、`hover_alpha = 0`。v1.14.0 起「无播放」不隐藏小组件而是切图标态，窗口一直在、光标可能正压着图标，整份复位等于掐掉悬停；`WM_MOUSEMOVE` 只在鼠标真动时才来，所以再也不回来。修法：新增 `Interaction::reset_session()`，只清 pressed/down/pending/seeking/hud/hover_target，**保留 hover**。
    - **排查教训**：日志有**两份**，活动的是 `<数据目录>\barline.log`（本机 `<数据目录>\barline.log`），`%LOCALAPPDATA%\Barline\barline.log` 只有启动几行、是残留 —— **看错文件会得出完全相反的结论**（04:00 那次就误判成「悬停没被清掉」）。另外诊断日志只在 `hover_alpha >= 0.9` 时打，`reset()` 路径把 alpha 归零 → **静默**，所以"没有日志"不等于"没发生"。
 
-### C. 未完成的待办（新对话从这里开工）
+### C. 当时的待办（均已于后续关闭 / 移交）
 
-| # | 待办 | 要点 |
+| # | 待办 | 现状 |
 |---|---|---|
-| 1 | ✅ **已完成（2026-11-16）** 打 tag + 建 Release | `v1.14.3` tag 已指向 `cee64d0`；GitHub Release 已发布，资产 `Barline_v1.14.3.exe`；远端 `main` = `cee64d0`。**无需再操作**（2026-11-22 回填）。 |
-| 2 | **`clippy --all-targets` 存量 lint** | 57 条，全在旧测试代码里（`blacklist.rs` / `painter.rs` / `app.rs` 测试区 / `layout.rs` / `defaults.rs` / `hotkey.rs` / `storage.rs` / `main.rs`），与 v1.14.x 改动无关。`cargo clippy -- -D warnings`（项目实际门禁）是 0 警告。是否单开一组清理由用户定。 |
-| 3 | **`deliverables/` 里的废弃包** | `曲栏_Barline_v1.14.0.exe` / `v1.14.1.exe` / `v1.14.2.exe` 是中间构建物（不进 git）。按「只增不删」惯例暂留，删不删由用户定。现行包是 `曲栏_Barline_v1.14.3.exe`。 |
-| 4 | **本地备份分支处置** | `backup/pre-rollback-20261116`（`224ca99`）确认不再需要后由用户决定是否删除；**不要**误当现行代码。 |
-| 5 | **磁盘上的工作过程产物（暂不删）** | `target/` 5.1 GB（debug 2.0G / release 2.8G / deadcode-probe 270M 是构建缓存，删了要重编 3~6 分钟）+ 散落的 `qa_*.txt` / `g8*.txt` / `*.diff` / `*_smtc*.rs` 备份约 5 MB（纯文本，删了零影响）+ `.workbuddy-ai/` 1.2 MB（图标预览图与临时校验脚本）。用户 2026-11-16 决定「有影响就不删」，故**全部保留**；已用 `.gitignore` 挡在仓库外。 |
-| 6 | **设置页改语言需重启才生效** | 历史遗留：`general.language` 改后 `App::lang` 不更新、托盘菜单不刷新；修复挂点 = `Effect::RefreshTrayMenu`（保留未删）。 |
-| 7 | 「清空歌词缓存」一键按钮（v1.8.0 只给了「点击打开文件夹」） | 低优先级。 |
+| 1 | 打 tag + 建 Release | ✅ 已关闭：`v1.14.3` tag 指向 `cee64d0`，Release 已发布。 |
+| 2 | `clippy --all-targets` 存量 lint | ✅ 已关闭：2026-12-06 复跑 `cargo clippy --all-targets -- -D warnings` = 0 警告。 |
+| 3 | `deliverables/` 里的废弃包 | 仍按「只增不删」保留（不进 git），删不删由用户定。 |
+| 4 | 本地备份分支处置 | `backup/pre-rollback-20261116`（`224ca99`）仍留本地，确认不再需要后由用户决定是否删除；**不要**误当现行代码。 |
+| 5 | 磁盘上的工作过程产物 | 按用户 2026-11-16 决定「有影响就不删」全部保留；已在 `.gitignore` 内。 |
+| 6 | 设置页改语言需重启 | ✅ 已修（v1.11.0：改语言当窗生效，托盘菜单同步刷新）。 |
+| 7 | 「清空歌词缓存」一键按钮 | ✅ 已实现（v1.11.0，清内存 LRU + 磁盘缓存 + 负缓存，不碰用户 `.lrc`）。 |
 
 **上一轮被否的具体问题（供考古，已在新一轮全部解决）**：① 设置页品牌图标不是黑白；② 设置页左上角图标不清晰不好看；③ 下方横线偏短；④ 托盘图标不是双音符；⑤ 各出口风格不一致。更早的 8 条：封面占位仍是旧单音符、纵向被拉长、应用图标显胖、看着偏右、颜色不跟背景、悬停背景约 2 秒后消失、右键无反应、图标偏大。
 
 ### D. 其它需记录
 
-1. **当前 Git 状态**：`main` = `cee64d0`（v1.14.3 发布收尾），`origin/main` = `cee64d0`，**本地与远端一致**；`git status` 干净（`.workbuddy/` 与 `.workbuddy-ai/` 已进 `.gitignore`）。远端 tag 已含 `v1.14.3`（→ `cee64d0`）；**本地 tag 只有 v1.9.0 / v1.11.0 / v1.12.0 / v1.13.0 / v1.13.1**，缺 v1.10.0 与 v1.14.3（需 `git fetch --tags` 同步；v1.10.0 是否存在以远端为准）。`origin` 是 SSH（`git@github.com:Yi-One1/QuLan-Barline.git`）。
+1. **当时的 Git 状态（历史快照，现行状态以文首为准）**：`main` = `cee64d0`（v1.14.3 发布收尾）；`origin` 是 SSH（`git@github.com:Yi-One1/QuLan-Barline.git`）。后续 v1.15.0 与图标换新提交已推送到远端，不再以本节为准。
 2. **用户提供的变体 3 SVG 原文**（造型的权威出处；实际实现已在此基础上按参考图 `download.webp` 把圆改成 −45° 旋转椭圆、符干顶端贴符杠上边、横线加宽，逐值定义在 `src/render/icon_geom.rs`）：
 
 ```svg
@@ -186,12 +192,12 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>`（2026-11-03 迁入，旧路径 `<旧工作区>` 已废弃）· 远端 `https://github.com/Yi-One1/QuLan-Barline.git` · 分支 **main** |
 | 当前版本 | **v1.15.0**（`Cargo.toml` 1 处 + `assets/barline.rc` 4 处：`FILEVERSION`/`PRODUCTVERSION` 数字版 + `FileVersion`/`ProductVersion` 字符串，**共 5 处必须同步**） |
-| 质量 | 测试 **721**（720 passed + 1 ignored 联网用例）· clippy `--all-targets` **0 警告** · release 包 1,133,056 B（v1.15.0） |
+| 质量 | 测试 **726**（725 passed + 1 ignored 联网用例）· `check` / `clippy` / `clippy --all-targets` **0 警告** · 现行包 1,133,056 B（v1.15.0） |
 | 构建 | `powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Task check\|clippy\|test\|build`（**禁止裸 cargo**） |
 | 自测 | 根目录 **`1. 一键启动预览.bat`**（增量构建 + 跑未打包 exe）；新包在 `deliverables/` |
 | 交付包 | `deliverables/曲栏Barline_vX.Y.Z.exe`，**只增不删** |
 | 版本策略 | **严格 SemVer 2.0.0**：不兼容 → MAJOR；向下兼容的**新能力** → MINOR；向下兼容的**问题修正（含用户可感知的 bug 修复）** → PATCH。不掺自定义条款，详见 §2.6 |
-| 节奏 | 一次一组 → 全绿测试 → 单提交 → 出包 → **用户真人验收** → 才更新文档 → 下一组 |
+| 节奏 | 一次一组 → 全绿测试 → 单提交 → **用户真人验收** → 才更新文档 → 下一组（用户要求出包时才出包） |
 
 ---
 
@@ -567,16 +573,15 @@ git push --force origin refs/tags/v1.12.0   # 若写了 | tail，退出码是 ta
 
 > L1 本轮四项（修文档/记忆的待推与 Release 失实、清过时状态、统一 exe 名、收口未提交 memory 文件）已随 `docs: 收尾状态对齐` 提交完成。
 
-### 3.6 下一轮候选（2026-11-05 G7 收官盘点，均不阻塞、按需立项）
-1. **pre-existing 死码 30 项**（HEAD 就有，QA 用 `dead_code` 探针列出；非 G6 清单范围）：`app::sink/msg_hwnd/is_enabled`、`LOG_MAX_BYTES`、`TIMEOUT_GET`、`net::as_str/get/get_with`、`provider::{new,query,query_with_source}`、`media::LyricSource::Wasapi` + `Track.source`、`launch::ActivationTarget::Tray`、`smtc` 的 `props/playback/timeline`、`text::Hud` 变体 + `scale`、`stable::reset`、`theme::as_str`、`wide::from_wide`、`layout::{inset,lyric_w,edge}`、`d2d::len`、`cover_cache::{len,is_empty}`、`render::size` 等。
-2. **设置页改语言需重启才生效**：`general.language` 改后 `App::lang` 不更新、托盘菜单不刷新（`Lang::from_serde` 全仓只有 bootstrap 一处调用）；修复挂点 = `Effect::RefreshTrayMenu`（保留未删）。
-3. **D-6 两份进度实现**：`State::progress_fraction()`（`app.rs`，仅 2 条测试在调）与 `painter.rs:911-923` 的内联 `frac` 是同一公式两份副本，**屏幕上画的不是被测试的那个**——属行为重构（会改像素），不能混进清理轮。
-4. 「清空歌词缓存」一键按钮（v1.8.0 只给了「点击打开文件夹」）。
-5. G7 遗留 P3：D2 空身份会话不显示灰态行（PRD P0-04 要求灰态，实现选择不出现）；D6 `BlacklistOutcome::BadPath` 无专测；D5 媒体线程死亡时刷新按钮不复位。
-6. G2 卡顿续查路线与二分杠杆全在 §3.1（埋点仍在，别重搭）。
-7. **`note_state_jump()` seam 抽取**（v1.9.3 遗留的测试工程债）：Bug 1 的生产接线目前**只靠一条源码字符串断言**守着 —— 实测把 `tick()` 里 `.at(jumped_at)` 改成 `None` 时，只有 `tick_wires_state_jump_into_snapshot_inputs` 变红，两条 N 轮仿真**全绿**（它们的暂停/继续检测延迟对称，`None` 与事件戳数学等价）。一旦有人改名/重构 `tick`，唯一防线静默失效。做法：抽 `fn note_state_jump(&mut self, prev_obs, now) -> Option<Instant>`，让「先取 prev_obs → note_playback → take_after」的顺序能被真单测覆盖，验收标准 = **改坏 `.at(None)` 时新函数自身的单测必须红**。**（v1.10.0 收尾更新：接线已通过 `tick_wires_state_jump_into_snapshot_inputs` 源码静态断言 + RV-C3 反向验证钉死，静默失效风险已缓解；纯函数抽取仍为可选优化，不阻塞。）**
-8. **持续「报时长不报位置」播放器的守卫**（v1.9.3 登记的第三条路径）：连续 N 次 `(0,D)` 视为「该播放器不报位置」，避免钟被每秒钉回 0 的锯齿。当前日志 0 命中，**等真机撞上再加**（加了会在 seek 上引入假阴性风险）。
-9. **仓库卫生：`.ps1` 属性与现存文件不一致**（低危、非阻塞）：`.gitattributes` 声明 `*.ps1 text eol=crlf working-tree-encoding=UTF-8-BOM`，但 `scripts/build.ps1` 现存 **LF / 189 行 / CR=0，BOM 存在**（属性加入前就提交、从未 `--renormalize`）。实测后果：`git hash-object scripts/build.ps1` 报 `failed to encode … from UTF-8-BOM to UTF-8`（stderr 噪声，会掩盖真错误）；fresh clone 落地 **8568 B / CR=189**（与 blob 8379 B 不同）但 `git status` **干净**（clean 方向 eol 归一化把 CR 折回），所以**不会弄脏仓库、`git add -A` 也不会改写 blob**（曾误判为「发布流程风险」，已实测下调）。修法：改成 `*.ps1 -text`（git 绝不转换，检出字节 ≡ blob 字节，PS 5.1 要的 BOM 原样保留）；验收两条：① `git cat-file --filters` 与 `blob` 字节相同且 fresh clone 后 status 干净 ② `build.ps1 -Task check` 仍跑通。**别用 `git add --renormalize .` 修**。
+### 3.6 下一轮候选（按需立项，均不阻塞）
+
+1. **D-6 两份进度实现合并**：`State::progress_fraction()`（`app.rs`）与 `painter.rs` 内联 `frac` 是同一公式两份副本，**屏幕上画的不是被测试的那个**；属行为重构（会改像素），不能混进清理轮。
+2. **G7 遗留 P3**：D2 空身份会话不显示灰态行；D6 `BlacklistOutcome::BadPath` 无专测；D5 媒体线程死亡时刷新按钮不复位。
+3. **G2 卡顿续查**：路线与二分杠杆全在 §3.1（埋点仍在，别重搭）。
+4. **`note_state_jump()` seam 抽取**（测试工程债，可选）：当前生产接线由 `tick_wires_state_jump_into_snapshot_inputs` 源码静态断言 + RV-C3 反向验证守着；抽纯函数可让单测直接覆盖，不阻塞。
+5. **持续「报时长不报位置」播放器的守卫**：连续 N 次 `(0,D)` 视为该播放器不报位置；当前日志 0 命中，**等真机撞上再加**。
+6. **仓库卫生：`.ps1` 属性与现存文件不一致**（低危、非阻塞）：`.gitattributes` 声明 `*.ps1 text eol=crlf working-tree-encoding=UTF-8-BOM`，但 `scripts/build.ps1` 现存 LF+BOM，`git hash-object` 会报编码噪声。修法改成 `*.ps1 -text`，**别用 `git add --renormalize`**；验收 = fresh clone 后 status 干净且 `build.ps1 -Task check` 仍跑通。
+7. **存量死码清单**不再静态维护；需要时用 `dead_code` 探针重新盘点。
 
 ---
 
@@ -585,9 +590,9 @@ git push --force origin refs/tags/v1.12.0   # 若写了 | tail，退出码是 ta
 ### 4.1 本机环境（踩过的坑）
 - **数据目录已被用户改到** `<数据目录>`；日志跟在那里（不是 `%LOCALAPPDATA%\Barline`）。**排查前先确认日志在哪** —— `%LOCALAPPDATA%\Barline\barline.log` 里只有启动几行，是历史残留，照它排查会得出完全相反的结论（v1.14.3 踩过）。
 - 构建首选 PowerShell 工具跑 `build.ps1`；Bash 里调 powershell 会被拦。
-- **`build.ps1` 报 `NativeCommandError` 时的手工注入法**（cargo 的 `Compiling …` 走 stderr 被 PS 5.1 当错误）：
+- **`build.ps1` 报 `NativeCommandError` 时的手工注入法**（cargo 的 `Compiling …` 走 stderr 被 PS 5.1 当错误；路径按本机当前 VS2026 实测）：
   ```powershell
-  $msvc = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC\14.44.35207"
+  $msvc = "D:\10_Apps\Installed\VS2026\VC\Tools\MSVC\14.52.37025"
   $sdk  = "C:\Program Files (x86)\Windows Kits\10"
   $sdkver = (Get-ChildItem "$sdk\Include" | Sort-Object Name | Select-Object -Last 1).Name
   $env:PATH = "D:\APP\Rust\cargo\bin;$msvc\bin\Hostx64\x64;$sdk\bin\$sdkver\x64;$env:PATH"
@@ -616,9 +621,9 @@ git push --force origin refs/tags/v1.12.0   # 若写了 | tail，退出码是 ta
 | `截图态` | 截图遮罩冻结生效范围 |
 
 ### 4.3 交付包现状（`deliverables/`，只增不删）
-现存 **49 个 exe**：`v1.1.10` ~ `v1.1.22`、`v1.2.0` ~ `v1.2.3`、`v1.3.0`、`v1.3.1`、`v1.4.0` ~ `v1.4.4`、`v1.5.0` ~ `v1.5.6`（含被否定的 v1.5.5）、`v1.6.0`/`v1.6.1`、`v1.7.0`、`v1.8.0`/`v1.8.1`、`v1.9.0` ~ `v1.9.3`、`v1.10.0`、`v1.11.0`、`v1.12.0`、`v1.13.0`、`v1.13.1`、**`v1.14.0` / `v1.14.1` / `v1.14.2` / `v1.14.3`**（`deliverables/` 在 `.gitignore` 内不进 git）。
-最新 `曲栏_Barline_v1.14.3.exe` = 1,129,472 B / FileVersion 1.14.3 / SHA256 `18a348d6f9a500838d8de9dff0ab389d6cb1bbbe88f91b8617b19be2bb352196`（**exe 哈希不可复现，不作凭证**；身份见「源码全文件 + 字节数 + 资源版本」）。
-`v1.14.0` / `v1.14.1` / `v1.14.2` 是图标功能的中间构建物，**不是有效发布包**（对应缺陷已在后续版本修掉），是否删除由用户决定。
+现存 **51 个 exe**（命名已统一为 `曲栏Barline_vX.Y.Z.exe`）：`v1.1.10` ~ `v1.1.22`、`v1.2.0` ~ `v1.2.3`、`v1.3.0`、`v1.3.1`、`v1.4.0` ~ `v1.4.4`、`v1.5.0` ~ `v1.5.6`（含被否定的 v1.5.5）、`v1.6.0`/`v1.6.1`、`v1.7.0`、`v1.8.0`/`v1.8.1`、`v1.9.0` ~ `v1.9.3`、`v1.10.0`、`v1.11.0`、`v1.12.0`、`v1.13.0`、`v1.13.1`、`v1.14.0` ~ `v1.14.4`、**`v1.15.0`（现行）**（`deliverables/` 在 `.gitignore` 内不进 git）。
+现行 `曲栏Barline_v1.15.0.exe` = 1,133,056 B / SHA256 `93C312B6C34D789AAEB9FAA81AAA04210EB1CC479F0BD91B9C8F8C865899E86F`（**exe 哈希不可复现，不作凭证**；身份见「源码全文件 + 字节数 + 资源版本」）。
+`v1.14.0` ~ `v1.14.2` 是图标功能的中间构建物，**不是有效发布包**；是否删除由用户决定。
 ⚠️ `v1.0.0`、`v1.1.0` ~ `v1.1.9` 已不在磁盘（早前清理误删，目录在 `.gitignore` 内无法恢复）；如需补齐用 4.1 的 detached checkout 方式，不补也不影响使用。
 
 ### 4.4 测试与验收口径
@@ -627,8 +632,7 @@ git push --force origin refs/tags/v1.12.0   # 若写了 | tail，退出码是 ta
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
 
 ### 4.5 记忆与项目数据
-- `.workbuddy/memory/MEMORY.md`：项目长期记忆总纲（本会话精简至 5.7KB，去重）；逐日细节在 `.workbuddy/memory/2026-11-0X.md`（2026-11-02 ~ 11-05）。
-- `.workbuddy/` 为项目数据目录（非临时缓存，勿删）；是否入库由用户定。本会话 LICENSE/README/截图已入库；`.workbuddy/memory/` 于 2026-11-10 随状态对齐一并提交。
+- 旧的 `.workbuddy/` / `.workbuddy-ai/` 已于 2026-11-22 按用户授权删除；当前会话记忆在 `.trae-cn` 的记忆目录，**不在仓库内**，不会上传 GitHub。
 
 ---
 
@@ -639,5 +643,5 @@ git push --force origin refs/tags/v1.12.0   # 若写了 | tail，退出码是 ta
 3. 每项完成：主理人抽验 diff → 出包 `deliverables/曲栏Barline_vX.Y.Z.exe`（不删旧包）→ 播报「任务清单 + 进度」→ **停下等验收**。
 4. 工程师不启动 exe、不动 `deliverables/`、不 commit（提交与出包归主理人）；用户自测用 `1. 一键启动预览.bat` 或包。
 5. 用户报「没反应/卡顿」类问题时：**先读日志**（§4.2）+ 设计对照实验，别先改代码；卡顿问题直接进 **§3.1 专档**。
-6. **当前状态以文档开头的「交接区（2026-11-16）」为准** —— 旧快照（2026-11-10 当时的 G8 状态）已作废；回滚后工作区 = v1.13.1，远端 main = `56a996d`。
-7. 收尾：全部完成后跑全量 `check/clippy/test`，同步文档，写一条记忆到 `.workbuddy/memory/`。
+6. **当前状态以文档开头的「交接区（2026-12-06）」为准**；版本 **v1.15.0**，图标换新 G1/G2 已验收，本轮未打包未发版。
+7. 收尾：全部完成后跑全量 `check/clippy/test`（外加 `cargo clippy --all-targets -- -D warnings`），同步文档，按需提交与推送；用户未要求时**不打包、不发 Release**。

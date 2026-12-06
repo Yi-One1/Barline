@@ -73,7 +73,7 @@
 | --- | --- |
 | Rust | 1.99.1，`stable-x86_64-pc-windows-msvc` |
 | Cargo registry | `rsproxy-sparse` 镜像（`D:\APP\Rust\cargo`） |
-| MSVC | BuildTools `14.44.35207`，`C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools` |
+| MSVC | `14.52.37025`（VS2026，`D:\10_Apps\Installed\VS2026\VC\Tools\MSVC\14.52.37025`）；`build.ps1` 按目录探测最新版本，不依赖 `vswhere` |
 | Windows SDK | `10.0.26100.0` |
 | WebView2 Runtime | `156.0.4314.58`（`GetAvailableCoreWebView2BrowserVersionString` 实测返回） |
 | 主屏 | 2560×1440 |
@@ -1032,6 +1032,13 @@ include!("src/render/icon_geom.rs");   // 构建期生成 assets/icon.ico / icon
 同一份几何既画小组件、又生成 exe 资源与托盘用的多尺寸 ICO，所以「所有出口造型
 一致」是编译期保证的，不靠人工对齐。几何参数（符头旋转椭圆、符干、平行四边形
 符杠、下方横线、视觉居中平移 `NOTE_SHIFT_X`）与全部约束单测都在该文件里。
+
+**v1.14.0 图标态 + 2026-12-06 换新**：图标为**白色满幅圆角方块**（圆角 = 22% 边长）
++ **紫 → 蓝 → 青 → 绿 → 黄 → 橙 → 红七档平滑渐变**；字形占白底边长的 **72%**，四周各留
+14% 白边。静态出口由 `icon_geom::rasterize` 分层合成（白底不透明 + 字形混色），运行时由
+`Frame::linear_gradient` 以同一组 `GRADIENT_STOPS` / `gradient_span()` 绘制；设置页品牌
+SVG 同源，并加 1px `#E5E7EB` 非缩放描边。改图标只动 `src/render/icon_geom.rs`
+（换色改 `GRADIENT_STOPS`，改比例改 `GLYPH_RATIO` / `BG_RADIUS`）。
 
 ### 7.4 主题与背景（`src/render/theme.rs`、`src/render/sampler.rs`）
 
