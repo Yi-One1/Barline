@@ -65,9 +65,9 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 - **门禁**：`-Task test` = 755 passed / 0 failed / 1 ignored；`-Task clippy`（`-D warnings`）0 警告。
 - **发布包（`dist\`）**：
   - 安装版 `曲栏Barline_v1.16.0.exe` = 580,473 B，SHA256 `4D84DE424AA7B9DA8F2EE49F55A18F3E39C4A079F667E1E0748D9341EC3148DE`
-  - 便携版 `Barline_v1.16.0.exe` = 1,282,560 B，SHA256 `383B911498C7023B666B578AD651BB9FE4A1132A304A250D63C02100B94C901B`
+  - 便携版 `Barline_v1.16.0_portable.exe` = 1,282,560 B，SHA256 `383B911498C7023B666B578AD651BB9FE4A1132A304A250D63C02100B94C901B`
   - 自动更新用 `Barline_v1.16.0_setup.exe` + `.sha256`（与安装版同一文件）
-- **发布**：tag `v1.16.0` → 本次发布 commit；Release 资产同上；Release 页 https://github.com/Yi-One1/QuLan-Barline/releases/tag/v1.16.0 。
+- **Release 资产**：`Barline_v1.16.0.exe`（即 `曲栏Barline_v1.16.0.exe`，GitHub 会过滤中文前缀）、`Barline_v1.16.0_portable.exe`、`Barline_v1.16.0_setup.exe` 及各自 `.sha256`；Release 页 https://github.com/Yi-One1/QuLan-Barline/releases/tag/v1.16.0 。
 - **已知范围**：自动更新只对安装版生效；Release 必须同时带 `Barline_v1.16.0_setup.exe` 与 `.sha256`，否则「立即更新」找不到资产。
 
 ---
@@ -204,7 +204,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 4.3 发布包现状
 
-- **`dist\`（v1.16.0 起）**：`曲栏Barline_v1.16.0.exe`（安装版）、`Barline_v1.16.0.exe`（便携版）、`Barline_v1.16.0_setup.exe` + `.sha256`（自动更新资产），以及各自的 `.sha256`。
+- **`dist\`（v1.16.0 起）**：`曲栏Barline_v1.16.0.exe`（安装版）、`Barline_v1.16.0_portable.exe`（便携版）、`Barline_v1.16.0_setup.exe` + `.sha256`（自动更新资产），以及各自的 `.sha256`。
 - **`deliverables\`（历史归档）**：v1.1.10 起的 51 个 `曲栏Barline_vX.Y.Z.exe`，**只增不删**；当前最新为 `v1.15.0`。
 - `v1.14.0`–`v1.14.2` 是图标功能的中间构建物，**不是有效发布包**。
 - ⚠️ `v1.0.0`、`v1.1.0`–`v1.1.9` 已不在磁盘（早前清理误删，目录在 `.gitignore` 内无法恢复）。

@@ -4,8 +4,8 @@
 
 **最新版本 [v1.16.0](https://github.com/Yi-One1/QuLan-Barline/releases/latest)** — 从 [Releases](https://github.com/Yi-One1/QuLan-Barline/releases) 下载：
 
-- **安装版（推荐）** `曲栏Barline_v1.16.0.exe`：per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，带开始菜单快捷方式与卸载项，支持在「设置 → 关于」里**检查更新并一键升级**。
-- **便携版** `Barline_v1.16.0.exe`（约 1.25 MB，零运行时依赖）：双击即用，不写注册表；发现新版本时只打开发布页，不自动替换。
+- **安装版（推荐）** `Barline_v1.16.0.exe`（本地打包名 `曲栏Barline_v1.16.0.exe`，GitHub 发布时会过滤中文前缀）：per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，带开始菜单快捷方式与卸载项，支持在「设置 → 关于」里**检查更新并一键升级**。
+- **便携版** `Barline_v1.16.0_portable.exe`（约 1.25 MB，零运行时依赖）：双击即用，不写注册表；发现新版本时只打开发布页，不自动替换。
 
 > 自动更新只对安装版生效：安装版会把安装目录写到 `HKCU\Software\Barline\InstallDir`，程序据此判断是否需要下载安装包并用同一套 SHA-256 校验。
 
@@ -54,8 +54,9 @@ pwsh -NoProfile -File scripts\build.ps1 -Task package    # release 构建 + NSIS
 依赖：Rust 1.82+（MSVC 工具链）+ Visual Studio BuildTools（「使用 C++ 的桌面开发」工作负载）+ Windows SDK。产出单文件 `target\release\barline.exe`（约 1.25 MB，零运行时依赖，绿色便携）；`-Task package` 另需 NSIS 3（`makensis`）。
 
 **产物目录约定**：编译产物在 `target\release\`；`-Task package` 的安装包与 SHA-256 在 `target\nsis\`。
-**面向用户的发布包放 `dist\`**（v1.16.0 起）：命名 `曲栏Barline_v<版本>.exe`，同时保留安装器原始名 `Barline_v<版本>_setup.exe` 供自动更新精确匹配。
-`deliverables\` 是 v1.15.0 及更早版本的历史包归档（只增不删）。这两个目录都在 `.gitignore` 内，不进仓库。
+**面向用户的发布包放 `dist\`**（v1.16.0 起）：本地命名为 `曲栏Barline_v<版本>.exe`，同时保留安装器原始名 `Barline_v<版本>_setup.exe` 供自动更新精确匹配，便携版为 `Barline_v<版本>_portable.exe`。
+Release 页上，带中文的安装包会被 GitHub 过滤成 `Barline_v<版本>.exe`。
+`deliverables\` 是 v1.15.0 及更早版本的历史包归档（只增不删）。`dist\` 与 `deliverables\` 都在 `.gitignore` 内，不进仓库。
 
 ## 默认快捷键
 
