@@ -1144,4 +1144,33 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn nav_icons_are_geometric_svgs() {
+        // G3：左栏图标全部改为同风格的几何 SVG，不再依赖字符字形。
+        for id in [
+            "music", "volume", "filter", "gear", "palette", "keyboard", "sliders", "info",
+            "back", "search",
+        ] {
+            assert!(
+                INDEX_HTML.contains(&format!("<symbol id=\"ico-{id}\"")),
+                "缺少图标 symbol: ico-{id}"
+            );
+        }
+        for glyph in ["♪", "🔊", "⊘", "◐", "⌨", "⚙", "ⓘ", "‹"] {
+            assert!(
+                !INDEX_HTML.contains(&format!("<span class=\"ico\">{glyph}</span>")),
+                "左栏仍有字符图标 {glyph}，应改为 SVG"
+            );
+        }
+        assert_eq!(
+            INDEX_HTML.matches("<use href=\"#ico-").count(),
+            10,
+            "应有 10 处图标引用：3 功能 + 设置入口 + 返回 + 搜索 + 4 设置项"
+        );
+        assert!(
+            INDEX_HTML.contains(".ico svg"),
+            "图标必须通过 .ico svg 统一尺寸与颜色"
+        );
+    }
 }

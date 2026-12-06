@@ -190,9 +190,14 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
   content: ""; position: absolute; left: 0; top: 8px; bottom: 8px;
   width: 2px; border-radius: 2px; background: var(--accent);
 }
-.nav button .ico {
-  width: 16px; text-align: center; opacity: .85; font-size: 14px; flex: none;
+.nav button .ico,
+.settings-entry .ico {
+  width: 16px; height: 16px; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  opacity: .85;
 }
+.nav button .ico svg,
+.settings-entry .ico svg { width: 16px; height: 16px; display: block; }
 .nav button.active .ico { opacity: 1; color: var(--accent-text); }
 .rail-top { display: flex; flex-direction: column; gap: var(--s2); margin-bottom: var(--s2); }
 .rail-foot { margin-top: auto; padding: var(--s2) 0 0; }
@@ -205,7 +210,6 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
   transition: background-color .12s ease, color .12s ease;
 }
 .settings-entry:hover { background: var(--nav-hover); color: var(--text); }
-.settings-entry .ico { width: 16px; text-align: center; font-size: 14px; flex: none; }
 
 /* ---------------- 设置搜索（G3） ----------------
    只在设置页出现；Ctrl+F 把焦点送进来。过滤对象是左栏 4 个设置分区，
@@ -512,6 +516,61 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
     </symbol>
   </defs>
 </svg>
+<svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">
+    <!-- 左栏导航图标（v1.18.0 / G3）：统一 16 设计盒、currentColor、1.5 描边。
+         外观 / 关于 / 通用 / 齿轮 / 返回 / 搜索取自 BarWright 同款几何；
+         歌词 / 音量 / 筛选 / 键盘按同一风格新画。 -->
+    <symbol id="ico-music" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6.4 12.2V4.3l5.2-1.1v7.2"/>
+      <circle cx="4.7" cy="12.2" r="1.7"/>
+      <circle cx="9.9" cy="11.1" r="1.7"/>
+    </symbol>
+    <symbol id="ico-volume" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.6 6.3h2.1L7.6 3.6v8.8L4.7 9.7H2.6z"/>
+      <path d="M9.9 6.1a2.6 2.6 0 0 1 0 3.8"/>
+      <path d="M11.7 4.4a5 5 0 0 1 0 7.2"/>
+    </symbol>
+    <symbol id="ico-filter" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.4 3.4h11.2L9.4 8.1v4.1L6.6 13.6V8.1z"/>
+    </symbol>
+    <symbol id="ico-palette" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 2.6a5.4 5.4 0 0 0 0 10.8c.9 0 1.3-.6 1.3-1.2 0-.7-.6-.9-.6-1.5 0-.5.4-.9 1-.9h.9c1.6 0 2.8-1.2 2.8-2.8C13.4 4.4 11 2.6 8 2.6z"/>
+      <circle cx="6.1" cy="6.3" r="0.8" fill="currentColor" stroke="none"/>
+      <circle cx="9.2" cy="5.6" r="0.8" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="ico-keyboard" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="1.8" y="4" width="12.4" height="8" rx="2"/>
+      <path d="M4.2 10.7h7.6"/>
+      <circle cx="4.4" cy="6.5" r="0.55" fill="currentColor" stroke="none"/>
+      <circle cx="6.7" cy="6.5" r="0.55" fill="currentColor" stroke="none"/>
+      <circle cx="9" cy="6.5" r="0.55" fill="currentColor" stroke="none"/>
+      <circle cx="11.3" cy="6.5" r="0.55" fill="currentColor" stroke="none"/>
+      <circle cx="5.5" cy="8.5" r="0.55" fill="currentColor" stroke="none"/>
+      <circle cx="7.8" cy="8.5" r="0.55" fill="currentColor" stroke="none"/>
+      <circle cx="10.1" cy="8.5" r="0.55" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="ico-sliders" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.4 5.2h11.2M2.4 10.8h11.2"/>
+      <circle cx="6" cy="5.2" r="1.5" fill="currentColor" stroke="none"/>
+      <circle cx="10.4" cy="10.8" r="1.5" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="ico-info" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="8" cy="8" r="5.8"/>
+      <path d="M8 7.4v3.4"/>
+      <circle cx="8" cy="5.3" r="0.85" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="ico-back" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9.8 3.6 5.4 8l4.4 4.4"/>
+    </symbol>
+    <symbol id="ico-search" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="7.1" cy="7.1" r="3.9"/>
+      <path d="m10.1 10.1 3.1 3.1"/>
+    </symbol>
+    <symbol id="ico-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="3"/>
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+    </symbol>
+</svg>
 <div class="app">
   <header class="titlebar">
     <div class="titlebar-brand">
@@ -554,13 +613,13 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
           </div>
         </div>
         <div class="nav">
-          <button type="button" data-group="group-lyrics"><span class="ico">♪</span><span data-i18n="nav.lyrics">歌词</span></button>
-          <button type="button" data-group="group-volume"><span class="ico">🔊</span><span data-i18n="nav.volume">音量</span></button>
-          <button type="button" data-group="group-blacklist"><span class="ico">⊘</span><span data-i18n="nav.blacklist">媒体筛选</span></button>
+          <button type="button" data-group="group-lyrics"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-music"/></svg></span><span data-i18n="nav.lyrics">歌词</span></button>
+          <button type="button" data-group="group-volume"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-volume"/></svg></span><span data-i18n="nav.volume">音量</span></button>
+          <button type="button" data-group="group-blacklist"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-filter"/></svg></span><span data-i18n="nav.blacklist">媒体筛选</span></button>
         </div>
         <div class="rail-foot">
           <button type="button" class="settings-entry" id="open-settings-page">
-            <span class="ico">⚙</span><span data-i18n="nav.settings">设置</span>
+            <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ico-gear"/></svg></span><span data-i18n="nav.settings">设置</span>
           </button>
         </div>
       </div>
@@ -568,23 +627,20 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
       <div class="rail-page" id="nav-settings" hidden>
         <div class="rail-top">
           <button type="button" class="settings-entry" id="back-to-main">
-            <span class="ico">‹</span><span data-i18n="nav.back">返回</span>
+            <span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-back"/></svg></span><span data-i18n="nav.back">返回</span>
           </button>
           <label class="settings-search">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor"
-                 stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
-              <circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4L14 14"/>
-            </svg>
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-search"/></svg>
             <input type="text" id="settings-search-input" spellcheck="false" autocomplete="off"
                    placeholder="搜索设置…" data-i18n-placeholder="settings.search"
                    data-i18n-aria="settings.search" aria-label="搜索设置">
           </label>
         </div>
         <div class="nav">
-          <button type="button" data-group="group-appearance" class="active"><span class="ico">◐</span><span data-i18n="nav.appearance">外观</span></button>
-          <button type="button" data-group="group-hotkeys"><span class="ico">⌨</span><span data-i18n="nav.hotkeys">快捷键</span></button>
-          <button type="button" data-group="group-general"><span class="ico">⚙</span><span data-i18n="nav.general">通用</span></button>
-          <button type="button" data-group="group-about"><span class="ico">ⓘ</span><span data-i18n="nav.about">关于</span></button>
+          <button type="button" data-group="group-appearance" class="active"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-palette"/></svg></span><span data-i18n="nav.appearance">外观</span></button>
+          <button type="button" data-group="group-hotkeys"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-keyboard"/></svg></span><span data-i18n="nav.hotkeys">快捷键</span></button>
+          <button type="button" data-group="group-general"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-sliders"/></svg></span><span data-i18n="nav.general">通用</span></button>
+          <button type="button" data-group="group-about"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-info"/></svg></span><span data-i18n="nav.about">关于</span></button>
           <div class="nav-empty" id="settings-search-empty-nav" data-i18n="settings.search.empty" hidden>没有匹配的设置</div>
         </div>
       </div>
