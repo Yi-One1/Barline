@@ -264,15 +264,18 @@ fn draw_cover(
             );
         }
     } else {
-        // 缺图占位：白色**铺满整个封面矩形**，再画彩虹音符。
+        // 缺图占位：白色**圆角正方形**铺满整个封面，再画彩虹音符。
         //
-        // 不能用 `icon::draw`：它的白底是 22% 圆角，铺在封面里会在四个角
-        // 露出深色占位底（用户 2026-12-06 二次验收反馈）。这里用直角白底
-        // 把封面填满，音符仍按 72% 内缩，四周留白由封面自己提供。
+        // 三者的矩形与圆角必须完全一致（用户 2026-12-06 三次验收反馈）：
+        //   ① 封面占位底 = ② 图标白底 = ③ 悬停阴影，都取
+        //   `rounded(c.x, c.y, c.w, c.h, radius)`，`radius = COVER_RADIUS * scale`。
+        //
+        // 不能用 `icon::draw`：它自带 22% 圆角白底，会和封面的 4px 圆角对不上；
+        // 这里用 `draw_glyph` 只画音符，白底由封面自己按同一圆角铺。
         let bg = frame.brush(Rgba::new(0xFF, 0xFF, 0xFF, 0xFF))?;
-        // SAFETY: 栈上矩形，尺寸来自布局，恒落在客户区内。
+        // SAFETY: 栈上圆角矩形，尺寸与悬停阴影共用同一个 `c` / `radius`。
         unsafe {
-            rt.FillRectangle(&d2d_rect(c.x, c.y, c.w, c.h), &bg);
+            rt.FillRoundedRectangle(&rounded(c.x, c.y, c.w, c.h, radius), &bg);
         }
         crate::render::icon::draw_glyph(rt, frame, c)?;
     }
@@ -1375,6 +1378,21 @@ mod tests {
         assert!(
             !src.contains(concat!("icon::draw(rt, frame, ", "note)")),
             "占位不能用 22% 圆角的 icon::draw，否则四角会露深色底"
+        );
+        // 三者一致：占位白底必须和悬停阴影共用 `c` + `radius` 的圆角矩形
+        assert!(
+            src.contains(concat!(
+                "FillRoundedRectangle(&rounded(c.x, c.y, c.w, c.h, radius), &",
+                "bg)"
+            )),
+            "封面占位白底必须与悬停阴影用同一个圆角矩形"
+        );
+        assert!(
+            !src.contains(concat!(
+                "FillRectangle(&d2d_rect(c.x, c.y, c.w, c.h), &",
+                "bg)"
+            )),
+            "封面占位白底不能是直角矩形"
         );
     }
 

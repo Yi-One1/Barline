@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-06 · 当前 **v1.15.0**（图标换新已完成并验收；设置窗口重做进行到 **G1**，已按两轮验收意见修复，版本号待全部组结束后统一升 1.16.0）· 测试 **733 passed + 1 ignored（共 734）**、`check` / `clippy` / `clippy --all-targets` 均 0 警告 · 最新交接见下方「交接区（2026-12-06 · 设置窗口重做）」。
+> **最后更新**：2026-12-06 · 当前 **v1.15.0**（图标换新已完成并验收；设置窗口重做进行到 **G1**，已按三轮验收意见修复，版本号待全部组结束后统一升 1.16.0）· 测试 **733 passed + 1 ignored（共 734）**、`check` / `clippy` / `clippy --all-targets` 均 0 警告 · 最新交接见下方「交接区（2026-12-06 · 设置窗口重做）」。
 
 
 ---
@@ -53,6 +53,14 @@
 1. **标题栏仍不能拖动 / 双击无反应**：上一版在父窗口 `WM_NCHITTEST` 返回 `HTCAPTION`，但 WebView2 子窗口覆盖整个客户区，父窗口收不到标题栏命中。改为页面 `mousedown` → `windowDragStart` → `SettingsService::begin_drag()`（`ReleaseCapture` + `SendMessageW(WM_NCLBUTTONDOWN, HTCAPTION)`），走系统原生移动循环；双击用两次 `mousedown` 间隔（500ms）判定，`dblclick` 只做兜底并用时间戳去重。
 2. **封面占位四角仍露深色底**：上一版把 `icon::draw` 的白底（22% 圆角）铺满封面，四角仍是透明/深色。改为**白色直角填满整个封面矩形**，再调用新拆出的 `icon::draw_glyph()` 只画音符；同时删掉不再使用的封面渐变占位笔刷（`Frame::gradient` / `gradient_base` / `grad` 缓存）。
 3. 测试：仍为 **733 passed + 1 ignored**；`clippy -D warnings` 0 警告。
+
+### G1 第三轮验收修复（2026-12-06）
+
+1. **封面占位三者尺寸/形状不一致**：占位白底是直角矩形（radius 0）、图标白底是 22% 圆角、悬停阴影是 `COVER_RADIUS * scale`（4px）圆角。统一为 `rounded(c.x, c.y, c.w, c.h, radius)`：
+   - 封面占位白底与悬停阴影共用同一个 `c` 与 `radius`；
+   - 占位图标只画音符（`draw_glyph`），白底由封面自己按同一圆角铺；
+   - 三者边界完全一致，都是圆角正方形。
+2. 测试：**733 passed + 1 ignored**；`clippy -D warnings` 0 警告。
 
 
 ---
