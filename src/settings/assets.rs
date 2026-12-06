@@ -65,6 +65,17 @@ mod tests {
         // 双语标签都在
         assert!(INDEX_HTML.contains("\"appearance.theme.follow\": \"跟随系统\""));
         assert!(INDEX_HTML.contains("\"appearance.theme.follow\": \"System\""));
+        // 圆点颜色与 BarWright 的强调色按钮逐字一致（用户 2026-12-06 验收指定）；
+        // 只锁按钮颜色，主题 tint（--accent / --bg 等）不受影响。
+        for rule in [
+            ".accent-swatch[data-accent=\"orange\"] { background: #ff8000; }",
+            ".accent-swatch[data-accent=\"pink\"] { background: #ff99ff; }",
+            ".accent-swatch[data-accent=\"green\"] { background: #00ff00; }",
+            ".accent-swatch[data-accent=\"blue\"] { background: #00ffff; }",
+            ".accent-swatch[data-accent=\"purple\"] { background: #b266ff; }",
+        ] {
+            assert!(INDEX_HTML.contains(rule), "缺少圆点配色规则：{rule}");
+        }
     }
 
     /// v1.9.0（G7）：七个分组（原六组 + `group-blacklist`）都必须存在。
