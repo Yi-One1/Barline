@@ -28,6 +28,8 @@ pub enum Incoming {
     Action(String),
     /// 快捷键录制开始 / 结束（用于挂起全局热键）
     Record(bool),
+    /// v1.16.0（G4）：把某一节恢复默认（payload = `group-*`）
+    ResetSection(String),
 }
 
 /// 解析 JS 消息。非法消息返回 `None`（记日志后忽略，绝不让页面把宿主搞崩）。
@@ -45,6 +47,7 @@ pub fn parse(msg: &str) -> Option<Incoming> {
         }
         "action" => Some(Incoming::Action(payload?.as_str()?.to_string())),
         "record" => Some(Incoming::Record(payload?.as_str()? == "start")),
+        "resetSection" => Some(Incoming::ResetSection(payload?.as_str()?.to_string())),
         _ => None,
     }
 }
@@ -73,6 +76,8 @@ pub fn state_json_with_section(
         "config": cfg,
         "version": version,
         "conflicts": conflicts,
+        // v1.16.0（G4）：各节是否已全部等于默认值 → 「恢复默认设置」置灰
+        "atDefaults": sections_at_defaults(cfg),
         // v1.1.5：当前生效的数据目录（storage.data_dir 为空时 = 默认根目录）
         "dataDir": crate::platform::data_dir().to_string_lossy(),
     });
@@ -554,6 +559,62 @@ pub fn action_name(a: crate::event::HotkeyAction) -> &'static str {
     a.as_str()
 }
 
+/// 各分区是否已经全部等于默认值（v1.16.0 / G4）。
+///
+/// 只比较「恢复默认」会动的项：
+/// - `通用` 不含数据目录（storage 有独立的「恢复默认」）；
+/// - `媒体筛选` 不含 `app_names` 实测缓存；
+/// - `快捷键` 不含 `hotkeys_version` / `conflict_notified` 两个内部标记。
+pub fn sections_at_defaults(cfg: &Config) -> Value {
+    let d = Config::default();
+    json!({
+        "group-appearance": cfg.appearance == d.appearance && cfg.ui == d.ui,
+        "group-lyrics": cfg.lyrics == d.lyrics,
+        "group-volume": cfg.volume == d.volume,
+        "group-blacklist": cfg.media.mode == d.media.mode
+            && cfg.media.blacklist == d.media.blacklist
+            && cfg.media.whitelist == d.media.whitelist,
+        "group-hotkeys": hotkeys_at_defaults(&cfg.hotkeys, &d.hotkeys),
+        "group-general": cfg.general == d.general,
+        "group-about": true,
+    })
+}
+
+fn hotkeys_at_defaults(h: &crate::config::HotkeyConfig, d: &crate::config::HotkeyConfig) -> bool {
+    h.enabled == d.enabled
+        && h.play_pause == d.play_pause
+        && h.prev == d.prev
+        && h.next == d.next
+        && h.toggle_lyrics == d.toggle_lyrics
+        && h.mute == d.mute
+        && h.toggle_widget == d.toggle_widget
+}
+
+/// 把某一节恢复出厂默认值（v1.16.0 / G4）。只动这一节的配置。
+///
+/// 系统侧副作用（自启注册表、热键重绑、DWM、重绘）由 `App` 在调用后处理。
+/// 数据目录与 `app_names` 缓存不参与；`group-about` / 未知分区返回 `false`。
+pub fn reset_section(cfg: &mut Config, section: &str) -> bool {
+    let d = Config::default();
+    match section {
+        "group-appearance" => {
+            cfg.appearance = d.appearance;
+            cfg.ui = d.ui;
+        }
+        "group-lyrics" => cfg.lyrics = d.lyrics,
+        "group-volume" => cfg.volume = d.volume,
+        "group-blacklist" => {
+            cfg.media.mode = d.media.mode;
+            cfg.media.blacklist.clear();
+            cfg.media.whitelist.clear();
+        }
+        "group-hotkeys" => cfg.hotkeys = d.hotkeys,
+        "group-general" => cfg.general = d.general,
+        _ => return false,
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,6 +644,10 @@ mod tests {
         assert_eq!(
             parse(r#"{"type":"record","payload":"stop"}"#),
             Some(Incoming::Record(false))
+        );
+        assert_eq!(
+            parse(r#"{"type":"resetSection","payload":"group-lyrics"}"#),
+            Some(Incoming::ResetSection("group-lyrics".into()))
         );
     }
 
@@ -615,6 +680,114 @@ mod tests {
         assert!(!apply_set(&mut c, "ui.accent", &json!(null)));
         // 小组件外观完全不受影响
         assert_eq!(c.appearance.background_mode, BackgroundMode::Translucent);
+    }
+
+    /// v1.16.0 / G4：恢复默认只动自己那一节；数据目录、实测缓存、提示标记不参与。
+    #[test]
+    fn reset_section_only_touches_its_own_section() {
+        use crate::config::FilterMode;
+        let mut c = Config::default();
+        // 先改一圈，确保不是「默认值碰巧相等」
+        c.appearance.hover_alpha = 33;
+        c.ui.theme = UiTheme::Dark;
+        c.ui.accent = UiAccent::Purple;
+        c.lyrics.enabled = true;
+        c.lyrics.local_dirs.push("D:\\lrc".into());
+        c.volume.step = 0.1;
+        c.media.mode = FilterMode::Whitelist;
+        c.media.blacklist = vec!["a.exe".into()];
+        c.media.whitelist = vec!["b.exe".into()];
+        c.media.app_names.insert("x".into(), "x.exe".into());
+        c.hotkeys.enabled = true;
+        c.general.autostart = true;
+        c.general.widget_hidden = true;
+        c.storage.data_dir = "D:\\data".into();
+
+        // 外观：连同设置窗口主题一起回到默认
+        assert!(reset_section(&mut c, "group-appearance"));
+        assert_eq!(c.appearance, Config::default().appearance);
+        assert_eq!(c.ui, Config::default().ui);
+        assert_eq!(c.lyrics.local_dirs.len(), 1, "其它节不能动");
+
+        // 歌词：目录清空
+        assert!(reset_section(&mut c, "group-lyrics"));
+        assert_eq!(c.lyrics, Config::default().lyrics);
+        assert!(c.lyrics.local_dirs.is_empty());
+
+        // 媒体筛选：两份名单都清空，实测缓存保留
+        assert!(reset_section(&mut c, "group-blacklist"));
+        assert_eq!(c.media.mode, FilterMode::Blacklist);
+        assert!(c.media.blacklist.is_empty() && c.media.whitelist.is_empty());
+        assert_eq!(c.media.app_names.len(), 1, "app_names 是实测缓存");
+
+        // 通用：数据目录不动
+        assert!(reset_section(&mut c, "group-general"));
+        assert!(!c.general.autostart && !c.general.widget_hidden);
+        assert_eq!(c.storage.data_dir, "D:\\data");
+
+        // 关于 / 未知分区拒绝
+        assert!(!reset_section(&mut c, "group-about"));
+        assert!(!reset_section(&mut c, "nope"));
+    }
+
+    /// v1.16.0 / G4：置灰判据只比「恢复默认」会动的项。
+    #[test]
+    fn sections_at_defaults_ignores_storage_and_learned_cache() {
+        let mut c = Config::default();
+        let d = sections_at_defaults(&c);
+        for g in [
+            "group-appearance",
+            "group-lyrics",
+            "group-volume",
+            "group-blacklist",
+            "group-hotkeys",
+            "group-general",
+            "group-about",
+        ] {
+            assert_eq!(d[g], json!(true), "默认配置下 {g} 应为 true");
+        }
+
+        c.storage.data_dir = "D:\\data".into();
+        assert_eq!(
+            sections_at_defaults(&c)["group-general"],
+            json!(true),
+            "数据目录不影响「通用」"
+        );
+
+        c.media.app_names.insert("x".into(), "x.exe".into());
+        assert_eq!(
+            sections_at_defaults(&c)["group-blacklist"],
+            json!(true),
+            "app_names 是实测缓存"
+        );
+
+        c.hotkeys.conflict_notified = true;
+        assert_eq!(
+            sections_at_defaults(&c)["group-hotkeys"],
+            json!(true),
+            "冲突提示标记不算用户设置"
+        );
+
+        c.ui.theme = UiTheme::Dark;
+        assert_eq!(sections_at_defaults(&c)["group-appearance"], json!(false));
+        assert_eq!(
+            sections_at_defaults(&c)["group-lyrics"],
+            json!(true),
+            "只动外观不能影响歌词"
+        );
+
+        c.lyrics.scroll = false;
+        assert_eq!(sections_at_defaults(&c)["group-lyrics"], json!(false));
+    }
+
+    #[test]
+    fn state_json_includes_at_defaults() {
+        let s = state_json(&Config::default(), "1.16.0", &[]);
+        let v: Value = serde_json::from_str(&s).expect("state 必须是合法 JSON");
+        let at = &v["payload"]["atDefaults"];
+        assert_eq!(at["group-appearance"], json!(true));
+        assert_eq!(at["group-general"], json!(true));
+        assert_eq!(at["group-about"], json!(true));
     }
 
     #[test]

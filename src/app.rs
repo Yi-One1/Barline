@@ -1829,6 +1829,8 @@ impl App {
                 self.run_settings_action(&a);
                 Vec::new()
             }
+            // v1.16.0（G4）：每节「恢复默认设置」
+            Incoming::ResetSection(section) => self.reduce_reset_section(&section),
             Incoming::Set { path, value } => {
                 // v1.13.0：筛选方式切换走专属入口（解析失败丢弃 + 幂等 + 即时对账）。
                 // 必须在两条名单分流之前判——`media.mode` 与它们的判据不重叠，
@@ -1896,6 +1898,65 @@ impl App {
                 effects
             }
         }
+    }
+
+    /// 把某一节恢复默认（v1.16.0 / G4）。
+    ///
+    /// 配置只动这一节（见 `bridge::reset_section`）；这里负责系统侧副作用：
+    /// 自启注册表、DWM、热键重绑、语言 / 托盘、小组件可见性、背景重采样。
+    fn reduce_reset_section(&mut self, section: &str) -> Vec<Effect> {
+        // 「通用」含开机自启动：先写注册表，失败就整体放弃，避免配置与系统不一致。
+        if section == "group-general" {
+            let default_autostart = Config::default().general.autostart;
+            if self.config.general.autostart != default_autostart
+                && !crate::config::autostart::set_enabled(default_autostart)
+            {
+                crate::log_warn!("恢复「通用」默认设置失败：写开机自启动注册表失败");
+                return Vec::new();
+            }
+            // 「显示小组件」默认开启：连本次运行的 × 收起一起复位，否则点了恢复仍看不见。
+            self.state.dismissed = false;
+        }
+        if !crate::settings::bridge::reset_section(&mut self.config, section) {
+            crate::log_debug!("设置页请求了不可恢复的分区：{section}");
+            return Vec::new();
+        }
+
+        let mut effects = vec![
+            Effect::Relayout,
+            Effect::SaveConfig(Box::new(self.config.clone())),
+        ];
+        match section {
+            "group-appearance" => {
+                // 窗口主题也回到「跟随系统」：页面 CSS 由 state 回推，原生边框在这里补。
+                self.settings.set_dark_mode(self.config.ui.theme.is_dark());
+                let a = &self.config.appearance;
+                self.state.theme.apply_bg_config(
+                    a.background_mode,
+                    a.idle_mode,
+                    a.hover_alpha,
+                    a.idle_alpha,
+                );
+                self.request_backdrop();
+                effects.push(Effect::Redraw);
+            }
+            "group-lyrics" => {
+                self.animate_lyric_width();
+                effects.push(Effect::Redraw);
+            }
+            "group-hotkeys" => effects.push(Effect::RebindHotkeys),
+            "group-general" => {
+                self.lang = crate::i18n::Lang::from_serde(self.config.general.language);
+                effects.push(Effect::RefreshTrayMenu);
+                effects.push(Effect::Redraw);
+            }
+            _ => {}
+        }
+
+        // 与 Set 分支一致：立刻回推全量 state（含新的 atDefaults），按钮即时置灰。
+        let json = self.settings_state_json();
+        self.settings.push(&json);
+        effects
     }
 
     /// 设置页里的「动作」按钮。
@@ -4075,6 +4136,37 @@ mod tests {
             rest[..open_end].contains("self.config.ui.theme.is_dark()"),
             "OpenSettings 必须用 config.ui.theme 解析原生明暗"
         );
+    }
+
+    /// **v1.16.0 / G4 接线锁**：恢复默认不仅要改配置，还要把系统侧副作用补齐。
+    ///
+    /// 少任一条都会出现「界面写着已恢复，实际没生效」：
+    /// 自启注册表、窗口主题、热键重绑、托盘语言、小组件可见性、state 回推。
+    #[test]
+    fn reset_section_wiring_handles_system_side_effects() {
+        let src = include_str!("app.rs");
+        assert!(
+            src.contains("Incoming::ResetSection(section) => self.reduce_reset_section(&section)"),
+            "ResetSection 消息没有进入 reduce_reset_section"
+        );
+        let start = src
+            .find("fn reduce_reset_section")
+            .expect("找不到 reduce_reset_section");
+        let end = src[start..]
+            .find("\n    /// 设置页里的「动作」按钮。")
+            .map(|i| start + i)
+            .unwrap_or(src.len());
+        let body = &src[start..end];
+        for needle in [
+            "autostart::set_enabled(default_autostart)",
+            "self.settings.set_dark_mode(self.config.ui.theme.is_dark())",
+            "Effect::RebindHotkeys",
+            "Effect::RefreshTrayMenu",
+            "self.state.dismissed = false",
+            "self.settings.push(&json)",
+        ] {
+            assert!(body.contains(needle), "恢复默认缺少系统副作用：{needle}");
+        }
     }
 
     /// **v1.13.0 接线锁**：`media.mode` 必须走自己的入口，且入口内四件事都在。

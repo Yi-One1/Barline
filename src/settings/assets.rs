@@ -101,6 +101,36 @@ mod tests {
         assert!(INDEX_HTML.contains("section.querySelectorAll(\"h1, .sub, .group-title, .label, .desc, .theme-name\")"));
     }
 
+    /// v1.16.0 / G4：六个分区各有「恢复默认设置」，关于没有；确认框与协议都在。
+    #[test]
+    fn section_reset_buttons_and_confirm_are_wired() {
+        for g in [
+            "group-appearance",
+            "group-lyrics",
+            "group-volume",
+            "group-blacklist",
+            "group-hotkeys",
+            "group-general",
+        ] {
+            assert!(
+                INDEX_HTML.contains(&format!(
+                    "class=\"section-reset\" data-reset=\"{g}\""
+                )),
+                "缺少 {g} 的恢复按钮"
+            );
+        }
+        assert!(!INDEX_HTML.contains("data-reset=\"group-about\""));
+        assert!(INDEX_HTML.contains("id=\"reset-confirm\""));
+        assert!(INDEX_HTML.contains("id=\"reset-ok\""));
+        assert!(INDEX_HTML.contains("type: \"resetSection\""));
+        assert!(INDEX_HTML.contains("state.atDefaults"));
+        assert!(INDEX_HTML.contains("\"reset.msg.blacklist\""));
+        assert!(INDEX_HTML.contains("\"reset.msg.general\""));
+        // 双语
+        assert!(INDEX_HTML.contains("\"common.reset\": \"恢复默认设置\""));
+        assert!(INDEX_HTML.contains("\"common.reset\": \"Reset to defaults\""));
+    }
+
     /// v1.9.0（G7）：七个分组（原六组 + `group-blacklist`）都必须存在。
     /// 原名 `html_has_all_six_groups` 随 G7 分区并入扩成七组（断言只增不减）。
     #[test]

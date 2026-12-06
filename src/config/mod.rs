@@ -95,7 +95,7 @@ impl HotkeyBinding {
 }
 
 /// 外观。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppearanceConfig {
     /// 悬停背景模式（v1.1.12：默认档；`background_mode` 字段名沿用旧配置）
@@ -156,7 +156,7 @@ pub struct UiConfig {
 }
 
 /// 歌词。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LyricsConfig {
     pub enabled: bool,
@@ -182,7 +182,7 @@ pub struct LyricsConfig {
 }
 
 /// 音量。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VolumeConfig {
     pub wheel_enabled: bool,
@@ -211,7 +211,7 @@ fn serialize_step_percent<S: serde::Serializer>(v: &f32, s: S) -> Result<S::Ok, 
 
 /// 热键（6 组）。全部字段都是 `Copy`，整体也 `Copy`——注册时要同时借用
 /// `config.hotkeys` 与 `&mut app.hotkeys`，值语义最省事。
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HotkeyConfig {
     pub enabled: bool,
@@ -230,7 +230,7 @@ pub struct HotkeyConfig {
 }
 
 /// 通用。
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GeneralConfig {
     pub autostart: bool,
