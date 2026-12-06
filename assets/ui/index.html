@@ -212,11 +212,15 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
 }
 .settings-search:focus-within { border-color: var(--accent); }
 .settings-search svg { flex: none; }
-.settings-search input {
-  flex: 1; min-width: 0; border: 0; outline: 0;
+/* 选择器带 [type="text"]：下面的全局 `input[type="text"]` 晚于本规则且同权重，
+   只有提高权重才能压掉它的边框 / 背景 / 内边距，否则搜索框里会再套一个小框。 */
+.settings-search input[type="text"] {
+  flex: 1; min-width: 0; width: auto; padding: 0;
+  border: 0; border-radius: 0; outline: 0;
   background: transparent; color: var(--text);
   font-family: var(--font); font-size: 12.5px; user-select: text;
 }
+.settings-search input[type="text"]:focus { border: 0; }
 .settings-search input::placeholder { color: var(--text-3); }
 .nav button[hidden] { display: none; }
 .nav-empty {
@@ -1348,7 +1352,7 @@ function applySearch() {
   if (!input || !settingsPage || settingsPage.hidden) return;
   const q = input.value.trim().toLowerCase();
   const buttons = Array.from(
-    document.querySelectorAll("#nav-settings nav button[data-group]")
+    document.querySelectorAll("#nav-settings .nav button[data-group]")
   );
   const navEmpty = document.getElementById("settings-search-empty-nav");
   const mainEmpty = document.getElementById("settings-search-empty");
@@ -1395,7 +1399,7 @@ function applySearch() {
 function resetSearchState() {
   const input = settingsSearchInput();
   if (input) input.value = "";
-  document.querySelectorAll("#nav-settings nav button[data-group]").forEach((b) => {
+  document.querySelectorAll("#nav-settings .nav button[data-group]").forEach((b) => {
     b.hidden = false;
   });
   const navEmpty = document.getElementById("settings-search-empty-nav");

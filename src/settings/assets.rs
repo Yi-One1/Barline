@@ -92,8 +92,12 @@ mod tests {
         assert!(INDEX_HTML.contains("settingsSearchEl.addEventListener(\"input\", applySearch)"));
         // Ctrl+F 只在设置页拦截（功能页不抢浏览器的默认行为）
         assert!(INDEX_HTML.contains("e.key.toLowerCase() !== \"f\""));
-        // 过滤对象锁死为设置页左栏四处；功能页三个分区不参与
-        assert!(INDEX_HTML.contains("#nav-settings nav button[data-group]"));
+        // 过滤对象锁死为设置页左栏四处；功能页三个分区不参与。
+        // 注意是 `.nav`（div）而不是 `nav`（元素）：写错选择器会永远 0 命中。
+        assert!(INDEX_HTML.contains("#nav-settings .nav button[data-group]"));
+        assert!(!INDEX_HTML.contains("#nav-settings nav button[data-group]"));
+        // 搜索输入必须压掉全局 input[type="text"] 的边框 / 背景，否则会套小框
+        assert!(INDEX_HTML.contains(".settings-search input[type=\"text\"]"));
         assert!(INDEX_HTML.contains("section.querySelectorAll(\"h1, .sub, .group-title, .label, .desc, .theme-name\")"));
     }
 
