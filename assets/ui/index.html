@@ -200,6 +200,34 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
 .settings-entry:hover { background: var(--nav-hover); color: var(--text); }
 .settings-entry .ico { width: 16px; text-align: center; font-size: 14px; flex: none; }
 
+/* ---------------- 设置搜索（G3） ----------------
+   只在设置页出现；Ctrl+F 把焦点送进来。过滤对象是左栏 4 个设置分区，
+   匹配范围 = 分区标题 / 副标题 / 组标题 / 每行标签与说明。 */
+.settings-search {
+  display: flex; align-items: center; gap: var(--s2);
+  height: 32px; padding: 0 var(--s2);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-ctl);
+  background: var(--card); color: var(--text-3);
+  transition: border-color .12s ease;
+}
+.settings-search:focus-within { border-color: var(--accent); }
+.settings-search svg { flex: none; }
+.settings-search input {
+  flex: 1; min-width: 0; border: 0; outline: 0;
+  background: transparent; color: var(--text);
+  font-family: var(--font); font-size: 12.5px; user-select: text;
+}
+.settings-search input::placeholder { color: var(--text-3); }
+.nav button[hidden] { display: none; }
+.nav-empty {
+  padding: var(--s2); color: var(--text-3); font-size: 12px;
+}
+.search-empty {
+  padding: var(--s6) 0; text-align: center;
+  color: var(--text-3); font-size: 13px;
+}
+.search-empty[hidden], .nav-empty[hidden] { display: none; }
+
 /* ---------------- 右侧内容 ---------------- */
 main { min-width: 0; overflow-y: auto; overflow-x: hidden; padding: var(--s5) var(--s6) var(--s6); }
 main::-webkit-scrollbar { width: 12px; }
@@ -476,17 +504,28 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
           <button type="button" class="settings-entry" id="back-to-main">
             <span class="ico">‹</span><span data-i18n="nav.back">返回</span>
           </button>
+          <label class="settings-search">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+                 stroke-width="1.4" stroke-linecap="round" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.4"/><path d="M10.4 10.4L14 14"/>
+            </svg>
+            <input type="text" id="settings-search-input" spellcheck="false" autocomplete="off"
+                   placeholder="搜索设置…" data-i18n-placeholder="settings.search"
+                   data-i18n-aria="settings.search" aria-label="搜索设置">
+          </label>
         </div>
         <div class="nav">
           <button type="button" data-group="group-appearance" class="active"><span class="ico">◐</span><span data-i18n="nav.appearance">外观</span></button>
           <button type="button" data-group="group-hotkeys"><span class="ico">⌨</span><span data-i18n="nav.hotkeys">快捷键</span></button>
           <button type="button" data-group="group-general"><span class="ico">⚙</span><span data-i18n="nav.general">通用</span></button>
           <button type="button" data-group="group-about"><span class="ico">ⓘ</span><span data-i18n="nav.about">关于</span></button>
+          <div class="nav-empty" id="settings-search-empty-nav" data-i18n="settings.search.empty" hidden>没有匹配的设置</div>
         </div>
       </div>
     </nav>
 
     <main>
+    <div class="search-empty" id="settings-search-empty" data-i18n="settings.search.empty" hidden>没有匹配的设置。</div>
     <!-- ==================== 外观 ==================== -->
     <section id="group-appearance" class="active">
       <h1 data-i18n="nav.appearance">外观</h1>
@@ -809,6 +848,8 @@ const I18N = {
     "nav.appearance": "外观", "nav.lyrics": "歌词", "nav.volume": "音量",
     "nav.hotkeys": "快捷键", "nav.general": "通用", "nav.about": "关于",
     "nav.settings": "设置", "nav.back": "返回",
+    "settings.search": "搜索设置…",
+    "settings.search.empty": "没有匹配的设置",
     "appearance.sub": "窗口主题，以及小组件的背景、缩放与显示位置。",
     "appearance.theme": "窗口主题",
     "appearance.theme.desc": "只影响设置窗口；任务栏小组件仍跟随壁纸。",
@@ -902,6 +943,8 @@ const I18N = {
     "nav.appearance": "Appearance", "nav.lyrics": "Lyrics", "nav.volume": "Volume",
     "nav.hotkeys": "Hotkeys", "nav.general": "General", "nav.about": "About",
     "nav.settings": "Settings", "nav.back": "Back",
+    "settings.search": "Search settings…",
+    "settings.search.empty": "No matching settings",
     "appearance.sub": "Window theme, plus the widget's background, scaling and position.",
     "appearance.theme": "Window theme",
     "appearance.theme.desc": "Affects the settings window only; the taskbar widget still follows the wallpaper.",
@@ -1285,12 +1328,90 @@ const PAGE_OF = {
   "group-about": "settings"
 };
 
+/* ---------------- 设置搜索（G3） ----------------
+   与 BarWright 同口径：只过滤设置页的四个分区；匹配范围是分区标题、副标题、
+   组标题、每行的标签与说明。命中一个词就保留整个分区，不拆散卡片。 */
+function settingsSearchInput() {
+  return document.getElementById("settings-search-input");
+}
+
+function sectionSearchText(section) {
+  return Array.from(section.querySelectorAll("h1, .sub, .group-title, .label, .desc, .theme-name"))
+    .map((el) => el.textContent || "")
+    .join(" ")
+    .toLowerCase();
+}
+
+function applySearch() {
+  const input = settingsSearchInput();
+  const settingsPage = document.getElementById("nav-settings");
+  if (!input || !settingsPage || settingsPage.hidden) return;
+  const q = input.value.trim().toLowerCase();
+  const buttons = Array.from(
+    document.querySelectorAll("#nav-settings nav button[data-group]")
+  );
+  const navEmpty = document.getElementById("settings-search-empty-nav");
+  const mainEmpty = document.getElementById("settings-search-empty");
+
+  if (!q) {
+    buttons.forEach((b) => { b.hidden = false; });
+    if (navEmpty) navEmpty.hidden = true;
+    if (mainEmpty) mainEmpty.hidden = true;
+    // 「无结果」时把所有分区的 active 都摘了，这里补回来
+    const active = buttons.find((b) => b.classList.contains("active")) || buttons[0];
+    if (active) {
+      const sec = document.getElementById(active.dataset.group);
+      if (sec && !sec.classList.contains("active")) activateNav(active.dataset.group);
+    }
+    return;
+  }
+
+  const matches = [];
+  buttons.forEach((b) => {
+    const sec = document.getElementById(b.dataset.group);
+    const hit = sec ? sectionSearchText(sec).includes(q) : false;
+    b.hidden = !hit;
+    if (hit) matches.push(b);
+  });
+  if (navEmpty) navEmpty.hidden = matches.length > 0;
+
+  if (matches.length === 0) {
+    document.querySelectorAll("main > section").forEach((s) => s.classList.remove("active"));
+    if (mainEmpty) mainEmpty.hidden = false;
+    return;
+  }
+  if (mainEmpty) mainEmpty.hidden = true;
+
+  // 当前分区还命中就留在原地；否则自动跳到第一个命中项
+  const active = matches.find((b) => b.classList.contains("active"));
+  if (active) {
+    const sec = document.getElementById(active.dataset.group);
+    if (sec) sec.classList.add("active");
+  } else {
+    activateNav(matches[0].dataset.group);
+  }
+}
+
+function resetSearchState() {
+  const input = settingsSearchInput();
+  if (input) input.value = "";
+  document.querySelectorAll("#nav-settings nav button[data-group]").forEach((b) => {
+    b.hidden = false;
+  });
+  const navEmpty = document.getElementById("settings-search-empty-nav");
+  const mainEmpty = document.getElementById("settings-search-empty");
+  if (navEmpty) navEmpty.hidden = true;
+  if (mainEmpty) mainEmpty.hidden = true;
+}
+
 /* 只切左栏页，不动分区（首次 state 没有 openSection 时用它做兜底同步）。 */
 function showRailPage(page) {
   const main = document.getElementById("nav-main");
   const settings = document.getElementById("nav-settings");
   if (main) main.hidden = page !== "main";
   if (settings) settings.hidden = page !== "settings";
+  // 离开设置页时清掉搜索词，避免回到功能页还残留过滤状态
+  if (page !== "settings") resetSearchState();
 }
 
 /* 分区激活的唯一入口（v1.9.0 / G7）：nav 点击与 openSection 一次性直达
@@ -1339,6 +1460,12 @@ if (openSettingsPage) {
 const backToMain = document.getElementById("back-to-main");
 if (backToMain) {
   backToMain.addEventListener("click", () => activateNav("group-lyrics"));
+}
+
+/* G3：输入即过滤；Ctrl+F 在下面统一接管 */
+const settingsSearchEl = settingsSearchInput();
+if (settingsSearchEl) {
+  settingsSearchEl.addEventListener("input", applySearch);
 }
 
 /* ---------------- 快捷键文本化 ---------------- */
@@ -1468,6 +1595,9 @@ function render() {
   document.getElementById("titlebar-version").textContent = "v" + state.version;
   document.getElementById("brand-version").textContent = "v" + state.version;
   document.getElementById("about-version").textContent = state.version;
+
+  // G3：语言切换 / 配置回推后，若搜索词还在，按新文案重新过滤
+  applySearch();
 }
 
 function renderDirs(dirs) {
@@ -1618,6 +1748,20 @@ document.addEventListener("keydown", (e) => {
   recording = null;
   post({ type: "record", payload: "stop" });
   set("hotkeys." + action, { modifiers: mods, vk: vk });
+});
+
+/* G3：设置页 Ctrl+F 聚焦搜索框并全选；功能页不拦截。 */
+document.addEventListener("keydown", (e) => {
+  if (recording) return;
+  if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "f") return;
+  const settingsPage = document.getElementById("nav-settings");
+  if (!settingsPage || settingsPage.hidden) return;
+  e.preventDefault();
+  const input = settingsSearchInput();
+  if (input) {
+    input.focus();
+    input.select();
+  }
 });
 
 /* ---------------- 控件事件 ---------------- */

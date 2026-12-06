@@ -78,6 +78,25 @@ mod tests {
         }
     }
 
+    /// v1.16.0 / G3：设置页搜索。输入框只在设置页左栏；Ctrl+F 聚焦；
+    /// 无结果时左栏与内容区都有提示；过滤范围只到设置页四个分区。
+    #[test]
+    fn settings_search_is_wired() {
+        assert!(INDEX_HTML.contains("id=\"settings-search-input\""));
+        assert!(INDEX_HTML.contains("id=\"settings-search-empty-nav\""));
+        assert!(INDEX_HTML.contains("id=\"settings-search-empty\""));
+        assert!(INDEX_HTML.contains("data-i18n-placeholder=\"settings.search\""));
+        assert!(INDEX_HTML.contains("\"settings.search.empty\": \"没有匹配的设置\""));
+        assert!(INDEX_HTML.contains("\"settings.search.empty\": \"No matching settings\""));
+        assert!(INDEX_HTML.contains("function applySearch()"));
+        assert!(INDEX_HTML.contains("settingsSearchEl.addEventListener(\"input\", applySearch)"));
+        // Ctrl+F 只在设置页拦截（功能页不抢浏览器的默认行为）
+        assert!(INDEX_HTML.contains("e.key.toLowerCase() !== \"f\""));
+        // 过滤对象锁死为设置页左栏四处；功能页三个分区不参与
+        assert!(INDEX_HTML.contains("#nav-settings nav button[data-group]"));
+        assert!(INDEX_HTML.contains("section.querySelectorAll(\"h1, .sub, .group-title, .label, .desc, .theme-name\")"));
+    }
+
     /// v1.9.0（G7）：七个分组（原六组 + `group-blacklist`）都必须存在。
     /// 原名 `html_has_all_six_groups` 随 G7 分区并入扩成七组（断言只增不减）。
     #[test]
