@@ -665,7 +665,12 @@ mod tests {
             assert!(INDEX_HTML.contains(&format!("id=\"{id}\"")), "缺少 #{id}");
         }
         // 三个窗口控制 action（字符串必须与 Rust 的 run_settings_action 一致）
-        for action in ["windowMinimize", "windowMaximizeToggle", "windowClose"] {
+        for action in [
+            "windowMinimize",
+            "windowMaximizeToggle",
+            "windowDragStart",
+            "windowClose",
+        ] {
             assert!(
                 INDEX_HTML.contains(&format!("\"{action}\"")),
                 "缺少窗口动作 {action}"

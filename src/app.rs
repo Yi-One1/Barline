@@ -1910,6 +1910,10 @@ impl App {
                 self.settings.toggle_maximize();
                 return;
             }
+            "windowDragStart" => {
+                self.settings.begin_drag();
+                return;
+            }
             "windowClose" => {
                 self.on_settings_close_request();
                 return;
@@ -4585,6 +4589,7 @@ mod tests {
         for needle in [
             concat!("\"windowMini", "mize\""),
             concat!("\"windowMaximize", "Toggle\""),
+            concat!("\"windowDrag", "Start\""),
             concat!("\"window", "Close\""),
         ] {
             assert!(src.contains(needle), "设置页窗口控制缺少分支：{needle}");
@@ -4595,7 +4600,8 @@ mod tests {
         let body = &src[at..(at + 1200).min(src.len())];
         assert!(
             body.contains("self.settings.minimize()")
-                && body.contains("self.settings.toggle_maximize()"),
+                && body.contains("self.settings.toggle_maximize()")
+                && body.contains("self.settings.begin_drag()"),
             "窗口控制动作必须真的调到 SettingsService 的入口"
         );
     }

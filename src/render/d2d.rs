@@ -21,13 +21,13 @@
 
 use std::sync::Arc;
 
-use windows::core::{Interface, Result};
+use windows::core::Result;
 use windows_numerics::Vector2;
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_GRADIENT_STOP, D2D1_PIXEL_FORMAT, D2D_RECT_F,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1CreateFactory, ID2D1Brush, ID2D1Factory, ID2D1GradientStopCollection,
+    D2D1CreateFactory, ID2D1Factory, ID2D1GradientStopCollection,
     ID2D1LinearGradientBrush, ID2D1RenderTarget, ID2D1SolidColorBrush, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
     D2D1_EXTEND_MODE_CLAMP, D2D1_FACTORY_TYPE_SINGLE_THREADED,
     D2D1_FEATURE_LEVEL_DEFAULT, D2D1_GAMMA_2_2, D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES,
@@ -123,7 +123,6 @@ impl D2d {
             rt,
             wic: self.wic.clone(),
             brushes: BrushCache::new(),
-            grad: None,
         })
     }
 }
@@ -138,8 +137,6 @@ pub struct Frame {
     pub wic: IWICImagingFactory,
     /// 本帧的实色笔刷缓存（修 M1 技术债 D3）
     pub brushes: BrushCache,
-    /// 封面渐变占位笔刷缓存：`(accent 打包值, 笔刷)`
-    pub grad: Option<(u32, ID2D1LinearGradientBrush)>,
 }
 
 /// 实色笔刷缓存。
@@ -193,55 +190,6 @@ impl Frame {
     pub fn brush(&mut self, c: Rgba) -> Result<ID2D1SolidColorBrush> {
         let rt = self.rt.clone();
         self.brushes.get(&rt, c)
-    }
-
-    /// 取（或创建）封面渐变占位笔刷：从 `accent` 到暗色，左上 → 右下。
-    pub fn gradient(&mut self, accent: Rgba) -> Result<ID2D1LinearGradientBrush> {
-        let key = accent.packed();
-        if let Some((k, b)) = self.grad.as_ref() {
-            if *k == key {
-                return Ok(b.clone());
-            }
-        }
-
-        // 终点色：强调色压暗 55%
-        let dark = Rgba::new(
-            (accent.r as f32 * 0.45) as u8,
-            (accent.g as f32 * 0.45) as u8,
-            (accent.b as f32 * 0.45) as u8,
-            accent.a,
-        );
-        let stops = [
-            D2D1_GRADIENT_STOP {
-                position: 0.0,
-                color: color_f(accent.r, accent.g, accent.b, accent.a),
-            },
-            D2D1_GRADIENT_STOP {
-                position: 1.0,
-                color: color_f(dark.r, dark.g, dark.b, dark.a),
-            },
-        ];
-
-        let rt = self.rt.clone();
-        // SAFETY: stops 是栈上数组，生命周期覆盖调用；gamma / extend 都是合法枚举。
-        let collection: ID2D1GradientStopCollection = unsafe {
-            rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?
-        };
-        let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
-            startPoint: Vector2 { X: 0.0, Y: 0.0 },
-            endPoint: Vector2 { X: 1.0, Y: 1.0 },
-        };
-        // SAFETY: props 栈上；collection 是本函数刚创建的合法对象。
-        let brush: ID2D1LinearGradientBrush =
-            unsafe { rt.CreateLinearGradientBrush(&props, None, &collection)? };
-        self.grad = Some((key, brush.clone()));
-        Ok(brush)
-    }
-
-    /// 渐变笔刷转基接口（`FillRoundedRectangle` 需要 `ID2D1Brush`）。
-    pub fn gradient_base(&mut self, accent: Rgba) -> Result<ID2D1Brush> {
-        let g = self.gradient(accent)?;
-        g.cast::<ID2D1Brush>()
     }
 
     /// 自定义多档线性渐变（不缓存；图标一帧最多建一次）。

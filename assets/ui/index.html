@@ -1540,6 +1540,36 @@ document.getElementById("win-min").addEventListener("click", () => post({ type: 
 document.getElementById("win-max").addEventListener("click", () => post({ type: "action", payload: "windowMaximizeToggle" }));
 document.getElementById("win-close").addEventListener("click", () => post({ type: "action", payload: "windowClose" }));
 
+/* 标题栏拖动 / 双击最大化（G1 验收修复）：
+   WebView2 子窗口覆盖整个客户区，父窗口的 WM_NCHITTEST 收不到标题栏命中，
+   CSS 拖动区也不生效。所以由页面在标题栏 mousedown 时发 windowDragStart，
+   Rust 再走原生 WM_NCLBUTTONDOWN / HTCAPTION 拖动。
+   双击用两次 mousedown 的间隔判定（原生拖动循环会吞掉鼠标 up/click，
+   等 dblclick 不可靠）；dblclick 只做兜底，并用时间戳去重。 */
+const titlebarEl = document.querySelector(".titlebar");
+if (titlebarEl) {
+  let lastTitlebarDown = 0;
+  let lastTitlebarToggle = 0;
+  titlebarEl.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    if (e.target && e.target.closest && e.target.closest(".win-controls")) return;
+    const now = Date.now();
+    if (now - lastTitlebarDown < 500) {
+      lastTitlebarDown = 0;
+      lastTitlebarToggle = now;
+      post({ type: "action", payload: "windowMaximizeToggle" });
+      return;
+    }
+    lastTitlebarDown = now;
+    post({ type: "action", payload: "windowDragStart" });
+  });
+  titlebarEl.addEventListener("dblclick", (e) => {
+    if (e.target && e.target.closest && e.target.closest(".win-controls")) return;
+    if (Date.now() - lastTitlebarToggle < 600) return;
+    post({ type: "action", payload: "windowMaximizeToggle" });
+  });
+}
+
 /* ---------------- 消息接收 ---------------- */
 if (window.chrome && chrome.webview) {
   chrome.webview.addEventListener("message", (e) => {

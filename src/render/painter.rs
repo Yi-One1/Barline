@@ -233,7 +233,7 @@ fn draw_cover(
     slot: u8,
     ctx: &Ctx<'_>,
 ) -> Result<()> {
-    let (layout, state, theme, s) = (ctx.layout, ctx.state, &ctx.theme, ctx.scale);
+    let (layout, state, s) = (ctx.layout, ctx.state, ctx.scale);
     let c = layout.cover;
     if c.is_empty() {
         return Ok(());
@@ -264,25 +264,17 @@ fn draw_cover(
             );
         }
     } else {
-        // 渐变占位：强调色 → 暗色
-        let grad = frame.gradient_base(Rgba::from_rgb(theme.accent, 0xFF))?;
-        // SAFETY: 栈上圆角矩形；grad 由本帧持有。
+        // 缺图占位：白色**铺满整个封面矩形**，再画彩虹音符。
+        //
+        // 不能用 `icon::draw`：它的白底是 22% 圆角，铺在封面里会在四个角
+        // 露出深色占位底（用户 2026-12-06 二次验收反馈）。这里用直角白底
+        // 把封面填满，音符仍按 72% 内缩，四周留白由封面自己提供。
+        let bg = frame.brush(Rgba::new(0xFF, 0xFF, 0xFF, 0xFF))?;
+        // SAFETY: 栈上矩形，尺寸来自布局，恒落在客户区内。
         unsafe {
-            rt.FillRoundedRectangle(&rounded(c.x, c.y, c.w, c.h, radius), &grad);
+            rt.FillRectangle(&d2d_rect(c.x, c.y, c.w, c.h), &bg);
         }
-
-        // 音符占位（不引入图标字体 / PNG）：**与图标态、托盘、exe 资源同一份几何**
-        // （`render::icon_geom`），白底 + 彩虹渐变也由 `icon::draw` 统一铺。
-        // 图标铺满整个封面区域（用户 2026-12-06 反馈：只占 58% 会在四周留一圈
-        // 深色渐变底，看起来像图标没填满）。圆角外的少量渐变只留在四角。
-        let side = c.w.min(c.h);
-        let note = crate::render::layout::RectF::new(
-            c.x + (c.w - side) * 0.5,
-            c.y + (c.h - side) * 0.5,
-            side,
-            side,
-        );
-        crate::render::icon::draw(rt, frame, note)?;
+        crate::render::icon::draw_glyph(rt, frame, c)?;
     }
 
     // ---- G4：封面悬停 = 恒暗蒙层 + 恒亮双箭头 ----
@@ -1366,18 +1358,23 @@ mod tests {
         assert!(s.ends_with("100%"), "s = {s}");
     }
 
-    /// 用户 2026-12-06 验收反馈：播放器无封面时，占位图标只占 58%，
-    /// 四周露出一圈深色渐变底。占位图标必须铺满整个封面区域。
+    /// 用户 2026-12-06 二次验收反馈：占位图标自身是 22% 圆角白底，
+    /// 铺在封面里四个角仍会露出深色占位底。占位必须**白底铺满整个封面**，
+    /// 只画音符（`draw_glyph`）。
     #[test]
-    fn cover_placeholder_icon_fills_the_cover() {
+    fn cover_placeholder_fills_cover_with_white() {
         let src = include_str!("painter.rs");
         assert!(
-            src.contains(concat!("let side = c.w.min", "(c.h);")),
-            "缺图占位图标必须铺满封面（取 min(w,h)）"
+            src.contains(concat!("crate::render::icon::draw_", "glyph")),
+            "缺图占位必须只画音符，白底由封面自己铺满"
         );
         assert!(
             !src.contains(concat!("c.w * 0.", "58")),
             "不许再把占位图标缩到封面的 58%"
+        );
+        assert!(
+            !src.contains(concat!("icon::draw(rt, frame, ", "note)")),
+            "占位不能用 22% 圆角的 icon::draw，否则四角会露深色底"
         );
     }
 

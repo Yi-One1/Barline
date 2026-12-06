@@ -46,6 +46,20 @@ pub fn draw(rt: &ID2D1RenderTarget, frame: &mut Frame, rect: RectF) -> Result<()
         rt.FillRoundedRectangle(&rounded(rect.x, rect.y, rect.w, rect.h, radius), &bg);
     }
 
+    draw_glyph(rt, frame, rect)
+}
+
+/// 只画彩虹音符，不铺白底。
+///
+/// 小组件「封面缺图占位」用：调用方先把白底按**封面圆角**铺满，
+/// 再调用这里画音符。若直接用 [`draw`]，图标自带的 22% 圆角会在
+/// 封面四角露出深色占位底（用户 2026-12-06 二次验收反馈）。
+pub fn draw_glyph(rt: &ID2D1RenderTarget, frame: &mut Frame, rect: RectF) -> Result<()> {
+    if rect.is_empty() || rect.w <= 0.0 || rect.h <= 0.0 {
+        return Ok(());
+    }
+    let target = rect.w.min(rect.h);
+
     // 2) 七档彩虹渐变笔刷：端点贴着字形墨迹左右缘（与栅格化 / SVG 同源）。
     let place = Placement::fit_icon(rect.x, rect.y, rect.w, rect.h);
     let (gx0, gx1) = icon_geom::gradient_span(target);

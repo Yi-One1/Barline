@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-06 · 当前 **v1.15.0**（图标换新已完成并验收；设置窗口重做进行到 **G1**，已按首轮验收意见修复，版本号待全部组结束后统一升 1.16.0）· 测试 **733 passed + 1 ignored（共 734）**、`check` / `clippy` / `clippy --all-targets` 均 0 警告 · 最新交接见下方「交接区（2026-12-06 · 设置窗口重做）」。
+> **最后更新**：2026-12-06 · 当前 **v1.15.0**（图标换新已完成并验收；设置窗口重做进行到 **G1**，已按两轮验收意见修复，版本号待全部组结束后统一升 1.16.0）· 测试 **733 passed + 1 ignored（共 734）**、`check` / `clippy` / `clippy --all-targets` 均 0 警告 · 最新交接见下方「交接区（2026-12-06 · 设置窗口重做）」。
 
 
 ---
@@ -34,7 +34,7 @@
 - `src/settings/mod.rs`：保留 `WS_OVERLAPPEDWINDOW`，用 `WM_NCCALCSIZE` 去掉非客户区；`WM_NCHITTEST` 把四边 / 四角 8px 映射回 `HT*` 缩放区；`WM_GETMINMAXINFO` 最小 720×520（按 DPI 换算）；默认尺寸改 880×620；Mica / 圆角保留；新增 `minimize()` / `toggle_maximize()`；`resize()` 在最大化状态变化时推 `windowState`。
 - `src/settings/bridge.rs`：新增 `window_state_json(maximized)`。
 - `src/app.rs`：`run_settings_action` 新增 `windowMinimize` / `windowMaximizeToggle` / `windowClose` 三个入口。
-- `assets/ui/index.html`：40px 自绘标题栏（**拖动 / 双击最大化由 Rust 的 `WM_NCHITTEST` 返回 `HTCAPTION` 交给系统原生处理**，右侧按钮区返回 `HTCLIENT`）+ 186px 左栏两页（功能页 / 设置页，底部「设置」入口、设置页「返回」）；卡片 12px 圆角、行 12/16、组标题移到卡片外；品牌图标改为 `<symbol>` 复用（几何仍与 `icon_geom.rs` 同源）；全部 section id / 元素 id / 中英双语保留。
+- `assets/ui/index.html`：40px 自绘标题栏（**拖动：页面 mousedown → `windowDragStart` → Rust `begin_drag()` → `WM_NCLBUTTONDOWN / HTCAPTION`；双击：两次 mousedown 间隔判定 + dblclick 兜底**）+ 186px 左栏两页（功能页 / 设置页，底部「设置」入口、设置页「返回」）；卡片 12px 圆角、行 12/16、组标题移到卡片外；品牌图标改为 `<symbol>` 复用（几何仍与 `icon_geom.rs` 同源）；全部 section id / 元素 id / 中英双语保留。
 - 测试：**+8**（最小尺寸换算、8 向命中测试 + 标题栏 HTCAPTION、窗口外壳源码锁、窗口控制源码锁、bridge 消息形状、app 接线锁、HTML 契约、封面占位铺满）；**733 passed + 1 ignored**。
 - 门禁：`-Task test` 与 `-Task clippy`（`-D warnings`）全绿。
 - 已知限制：最大化状态图标切换依赖 `WM_SIZE` → `windowState`，拖动边框缩放不会重复推送（只在状态变化时推）。
@@ -47,6 +47,12 @@
 2. **标题栏不能拖动 / 双击无反应**：CSS `-webkit-app-region` 在 WebView2 + 自绘非客户区组合下不生效。改为 `WM_NCHITTEST` 在标题栏区域返回 `HTCAPTION`（右侧 138px 按钮区返回 `HTCLIENT`），拖动、双击最大化、Aero Snap 全部由系统原生处理。
 3. **标题栏 / 左栏图标没有四周白底**：SVG 白底是满幅、音符却仍按 96 满幅绘制，看起来像没有留白。给音符组加 `transform="translate(13.44 13.44) scale(0.72)"`，与运行时 `Placement::fit_icon` 的 72% 内缩同口径；白底仍满幅。
 4. **小组件封面占位图标四周露深色底**：占位图标此前只取封面的 58%，四周 21% 是渐变底色。改为取 `min(c.w, c.h)` 铺满整个封面，只在 22% 圆角外保留少量底色。
+
+### G1 第二轮验收修复（2026-12-06）
+
+1. **标题栏仍不能拖动 / 双击无反应**：上一版在父窗口 `WM_NCHITTEST` 返回 `HTCAPTION`，但 WebView2 子窗口覆盖整个客户区，父窗口收不到标题栏命中。改为页面 `mousedown` → `windowDragStart` → `SettingsService::begin_drag()`（`ReleaseCapture` + `SendMessageW(WM_NCLBUTTONDOWN, HTCAPTION)`），走系统原生移动循环；双击用两次 `mousedown` 间隔（500ms）判定，`dblclick` 只做兜底并用时间戳去重。
+2. **封面占位四角仍露深色底**：上一版把 `icon::draw` 的白底（22% 圆角）铺满封面，四角仍是透明/深色。改为**白色直角填满整个封面矩形**，再调用新拆出的 `icon::draw_glyph()` 只画音符；同时删掉不再使用的封面渐变占位笔刷（`Frame::gradient` / `gradient_base` / `grad` 缓存）。
+3. 测试：仍为 **733 passed + 1 ignored**；`clippy -D warnings` 0 警告。
 
 
 ---
