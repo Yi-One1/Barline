@@ -1,6 +1,9 @@
 # 统一按 LF 存储，避免 Windows/Linux 换行差异污染 diff
 * text=auto eol=lf
 
+# 批处理：cmd.exe 只认 CRLF；LF 会导致双击后闪退
+*.bat   text eol=crlf
+
 # 二进制资源
 *.ico   binary
 *.bmp   binary

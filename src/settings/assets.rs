@@ -181,8 +181,8 @@ mod tests {
             "预览 bat 没把日志级别提到 debug"
         );
         assert!(
-            bat.contains("Get-Content -LiteralPath $log -Tail 20 -Wait"),
-            "预览 bat 没有实时跟踪日志"
+            bat.contains("scripts\\preview-log.ps1"),
+            "预览 bat 没有调用实时日志脚本"
         );
         assert!(
             bat.contains("start \"\" \"%~dp0target\\release\\barline.exe\""),
@@ -191,6 +191,24 @@ mod tests {
         assert!(
             !bat.contains("This window stays open so you can read the build output"),
             "旧的 pause 文案还在，说明没有换成实时日志"
+        );
+        let ps = include_str!("../../scripts/preview-log.ps1");
+        assert!(ps.contains("Get-Content -LiteralPath $log -Tail 20 -Wait"));
+        assert!(ps.contains("storage.data_dir"));
+    }
+
+    /// v1.16.0 / G5 验收：cmd.exe 不认 LF-only 的批处理，会双击闪退。
+    /// 用字节级契约锁住 CRLF + 无 BOM，防止编辑器再次把 .bat 存成 LF。
+    #[test]
+    fn preview_bat_uses_crlf_line_endings() {
+        let raw = include_bytes!("../../1. 一键启动预览.bat");
+        let lf = raw.iter().filter(|b| **b == b'\n').count();
+        let cr = raw.iter().filter(|b| **b == b'\r').count();
+        assert!(lf > 0, "bat 不能为空");
+        assert_eq!(lf, cr, "bat 存在 LF-only 行，cmd.exe 会闪退");
+        assert!(
+            !raw.starts_with(&[0xEF, 0xBB, 0xBF]),
+            "bat 不能带 UTF-8 BOM"
         );
     }
 
