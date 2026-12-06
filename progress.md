@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-07 · 当前 **v1.17.0**（设置窗口重做 + 安装版 + 自动更新校验改进）· 测试 **760 passed + 1 ignored（共 761）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-07 · 当前 **v1.17.1**（文档校准 + 前台进程名缓存）· 测试 **760 passed + 1 ignored（共 761）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -13,11 +13,11 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 |---|---|
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/QuLan-Barline.git` · 分支 **main** |
-| 当前版本 | **v1.17.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc` 4 处 + `installer/barline.nsi` 默认值，必须同步） |
+| 当前版本 | **v1.17.1**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc` 4 处 + `installer/barline.nsi` 默认值，必须同步） |
 | 质量 | 测试 **761 个**（760 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
-| 打包 | `-Task package` → `target\nsis\Barline_v<版本>_setup.exe` + `.sha256`；发布包放 `dist\` |
+| 打包 | `-Task package` → `target\nsis\曲栏Barline_v<版本>_setup.exe` + `.sha256`；发布包放 `dist\` |
 | 版本策略 | **严格 SemVer 2.0.0**：不兼容 → MAJOR；向下兼容的新能力 → MINOR；问题修正（含用户可感知的 bug 修复） → PATCH |
 | 节奏 | 一次一组 → 全绿测试 → 单提交 → **用户真人验收** → 更新文档 → 下一组；用户要求时才出包/发 Release |
 
@@ -42,10 +42,11 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 第十一轮 | 图标换新：白底 + 紫→红彩虹渐变、72% 音符 | v1.15.0（源码） |
 | 第十二轮 | **设置窗口重做 G1–G6 + 安装版 + 自动更新** | **v1.16.0** |
 | 第十三轮 | **自动更新改用 GitHub digest；安装器可选桌面快捷方式** | **v1.17.0** |
+| 第十四轮 | **文档校准 + 前台进程名缓存（卡顿续查）** | **v1.17.1** |
 
-### 1.2 v1.16.0 设置窗口重做（G1–G6，最近一轮）
+### 1.2 v1.16.0 设置窗口重做（G1–G6，历史）
 
-用户要求参考 `G:\50_Dev\Projects\Active\BarWright` 重做设置窗口，只做设置窗口，任务栏小组件外观 / 行为不动。
+用户要求参考同机 `BarWright` 项目重做设置窗口，只做设置窗口，任务栏小组件外观 / 行为不动。
 
 - **G1 窗口壳**：40px 自绘标题栏（图标 + 曲栏 + 版本 / 最小化·最大化·关闭），可缩放，默认 880×620、最小 720×520；功能页（歌词 / 音量 / 媒体筛选）+ 设置页（外观 / 快捷键 / 通用 / 关于）两页，186px 左栏；全部 section id、设置项与中英双语保留。
   - 拖动：页面 `mousedown` → `windowDragStart` → `begin_drag()`（`ReleaseCapture` + `WM_NCLBUTTONDOWN / HTCAPTION`）；双击两次 `mousedown` 500ms 判定。
@@ -60,7 +61,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
   - 便携版发现新版本只提示并打开发布页。
   - 预览退出联动：`BARLINE_PREVIEW=1` 时 `main.rs` 在 `log::init()` 前 `AttachConsole(ATTACH_PARENT_PROCESS)`，关闭 cmd 窗口曲栏一起退出。
 
-### 1.3 v1.17.0 更新校验与桌面快捷方式（最近一轮）
+### 1.3 v1.17.0 更新校验与桌面快捷方式（历史）
 
 - **自动更新优先读 GitHub digest**：Release 资产元数据自带 `digest`（`sha256:<64 位十六进制>`），页面检查更新时一并取出，随 `installUpdate` 传给 Rust；`src/update.rs::parse_digest` 校验格式后直接用于比对下载包。
   - 兼容旧客户端：`.sha256` 资产仍然保留并上传；新客户端只有在 digest 缺失时才回退下载 `.sha256`。
@@ -69,34 +70,26 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
   - 卸载器补 `SetShellVarContext current`，确保按当前用户桌面路径删除。
 - 测试：**+2**（`parse_digest` 格式、digest-only 请求解析；另加安装器桌面快捷方式契约断言）；**756 passed + 1 ignored**；`clippy -D warnings` 0 警告。
 
-### 1.4 v1.16.0 发布信息
+### 1.4 v1.17.1 文档校准 + 进程名缓存（本轮）
 
-- **版本号**：`Cargo.toml` 1.16.0、`Cargo.lock:7` 1.16.0、`assets/barline.rc`（`FILEVERSION` / `PRODUCTVERSION` / `FileVersion` / `ProductVersion`）、`installer/barline.nsi` 默认 `VERSION`。
-- **门禁**：`-Task test` = 755 passed / 0 failed / 1 ignored；`-Task clippy`（`-D warnings`）0 警告。
+- **过程**：用户按组验收，每组「实现 → 补测试 → 全量门禁 → 本地单提交」；G1、G2 用户均回复「没问题」；G3 由用户拍板不做。
+- **G1 文档校准**（提交 `715f38d`）：
+  - 修正 `progress.md` 过期待办：移除已完成的 D-6、G7 P3 的 D6/D5、`.gitattributes` 三条；D2 按实况改写。
+  - `ARCHITECTURE.md` 头部同步；`PRD.md` 头部版本号与交付形态校准；`README.md` 截图说明补全。
+  - 新增 `release_version_metadata_is_in_sync` 契约测试：锁住 `Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi` 四处版本一致。
+- **G2 前台进程名缓存**（提交 `3681f02`）：
+  - 1s 心跳原来每秒 `OpenProcess` + `QueryFullProcessImageNameW` 判截图工具；新增 `platform::capture::ProcessNameCache`，同一 PID 在 `limits::CAPTURE_NAME_CACHE_TTL_MS`（60s）内复用，PID 变化立刻重查，`pid == 0` 不查。
+  - `App::detect_capture_with` 接入缓存；截图工具判定语义不变。
+  - 测试 **+3**。
+- **G3 不做**：`note_state_jump()` seam 抽取属测试工程债，用户拍板暂不做（见 §3.4）。
+- **版本判定**：本轮均为内部优化 / 文档与测试，无新能力、无不兼容变更 → **PATCH → v1.17.1**。
+- **门禁**：`-Task test` = 760 passed / 0 failed / 1 ignored；`-Task clippy`（`-D warnings`）0 警告。
 - **发布包（`dist\`）**：
-  - 安装版 `曲栏Barline_v1.16.0.exe` = 580,473 B，SHA256 `4D84DE424AA7B9DA8F2EE49F55A18F3E39C4A079F667E1E0748D9341EC3148DE`
-  - 便携版 `Barline_v1.16.0_portable.exe` = 1,282,560 B，SHA256 `383B911498C7023B666B578AD651BB9FE4A1132A304A250D63C02100B94C901B`
-  - 自动更新用 `Barline_v1.16.0_setup.exe` + `.sha256`（与安装版同一文件）
-- **Release 资产**：`Barline_v1.16.0.exe`（即 `曲栏Barline_v1.16.0.exe`，GitHub 会过滤中文前缀）、`Barline_v1.16.0_portable.exe`、`Barline_v1.16.0_setup.exe` 及各自 `.sha256`；Release 页 https://github.com/Yi-One1/QuLan-Barline/releases/tag/v1.16.0 。
-- **已知范围**：v1.16.0 客户端只认 `.sha256`，因此 v1.17.0 Release 仍必须带 `Barline_v1.17.0_setup.exe.sha256`；从 v1.17.0 起优先用 GitHub digest，后续版本才可考虑不再上传 `.sha256`。
-
-### 1.5 v1.17.0 发布信息
-- **版本号**：`Cargo.toml` / `Cargo.lock` / `assets/barline.rc`（4 处）/ `installer/barline.nsi` 默认值全部 1.17.0。
-- **门禁**：`-Task test` = 756 passed / 0 failed / 1 ignored；`-Task clippy`（`-D warnings`）0 警告。
-- **发布包（`dist\`）**：
-  - 安装版 `曲栏Barline_v1.17.0.exe` = 581,296 B，SHA256 `67B82656E57A4AF79AC6F384F0869B8D699DD47BB3DF60D4C7B4E72FBACFC081`
-  - 便携版 `曲栏Barline_v1.17.0_portable.exe` = 1,285,120 B，SHA256 `E8C2EC4297FF446923CE766D3CC22E59B2BC24EF5BCC90BB234978D3F472E9B6`
-  - 自动更新用 `曲栏Barline_v1.17.0_setup.exe` + `.sha256`（与安装版同一文件）
-- **Release 资产**：GitHub 会过滤中文前缀，实际资产为 `Barline_v1.17.0.exe`、`Barline_v1.17.0_portable.exe`、`Barline_v1.17.0_setup.exe`、`Barline_v1.17.0_setup.exe.sha256`；Release 页 https://github.com/Yi-One1/QuLan-Barline/releases/tag/v1.17.0 。
-- **升级路径**：v1.16.0 安装版可直接「检查更新」升到 v1.17.0（本版仍带 `.sha256`）；v1.17.0 起校验优先读 GitHub digest。
-
-### 1.6 卡顿续查：前台进程名缓存（2026-12-07，未发版）
-
-- 1s 心跳每秒判「前台是不是截图工具」，原来每次都 `OpenProcess` + `QueryFullProcessImageNameW`（跨进程同步调用，安全软件挂钩时可能拖慢）。
-- 新增 `platform::capture::ProcessNameCache`：同一 PID 在 `limits::CAPTURE_NAME_CACHE_TTL_MS`（60s）内复用进程名；PID 变化立刻重查，`pid == 0` 不查也不缓存；TTL 只兜底 PID 复用。
-- 接入点 `App::detect_capture_with` 改为 `&mut self`；截图工具检测语义不变（进程名白名单 + 类名特征仍照常）。
-- 测试 **+3**（缓存复用 / PID 变化与 TTL 过期 / pid=0 不查询）；`-Task test` = 760 passed + 1 ignored，`-Task clippy` 0 警告。
-- 版本仍是 v1.17.0，待收尾时统一按 SemVer 判定是否 bump（本轮属内部性能优化，预计 PATCH）。
+  - 安装版 `曲栏Barline_v1.17.1.exe` = 581,528 B，SHA256 `2FE3E7D0C6AE5DAD4D9534E65F8D773380D02AE5BE46D48590C00D5E616CAE54`
+  - 便携版 `曲栏Barline_v1.17.1_portable.exe` = 1,285,632 B，SHA256 `227E76FA47A233F19DBD2FDA34B09BF1E91F1B5DDE30D23D5919B099C1CED71C`
+  - 自动更新用 `曲栏Barline_v1.17.1_setup.exe` + `.sha256`（与安装版同一文件）
+- **Release 资产**：GitHub 会过滤中文前缀，实际资产为 `Barline_v1.17.1.exe`、`Barline_v1.17.1_portable.exe`、`Barline_v1.17.1_setup.exe`、`Barline_v1.17.1_setup.exe.sha256`；Release 页 https://github.com/Yi-One1/QuLan-Barline/releases/tag/v1.17.1 。
+- **旧客户端兼容**：v1.16.x 只认 `.sha256`，所以本版必须带 `Barline_v1.17.1_setup.exe.sha256`；v1.17.0 起客户端优先读 GitHub digest。
 
 ---
 
@@ -132,6 +125,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 15. **窗口宿主**：默认把小组件挂成 `Shell_TrayWnd` 的 `WS_CHILD` 子窗口；`BARLINE_WIDGET_HOST=popup` 回退旧顶层窗口。child 收不到广播，由托盘窗口代收转发；Explorer 重启后靠 1s 心跳 `IsWindow` + 重建自愈。
 16. **设置窗口**：40px 自绘标题栏 + 两页；`ui.theme` / `ui.accent` 只影响设置窗口，不影响小组件。
 17. **自动更新安全**：只接受本仓库 Release 资产、文件名精确匹配、版本必须更高；校验优先用 GitHub 资产 digest（`sha256:<hex>`），缺失才回退 `.sha256`；任何哈希校验失败都删除半成品并拒绝执行。
+18. **前台进程名缓存**：截图工具探测的 `pid → 进程名` 走 `ProcessNameCache`，同一 PID 在 60s 内复用；PID 变化立刻重查，`pid == 0` 不查。
 
 ### 2.3 已废弃 / 明确禁止（别重犯）
 
@@ -149,9 +143,9 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 **必须先有 tag，再建 Release**（网页新建 tag 会落在分支当前 HEAD，曾导致 tag 指错）：
 
 ```bash
-git tag v1.16.0 <确认过的 commit>
-git push origin refs/tags/v1.16.0
-gh release create v1.16.0 --title "..." --notes-file <文件> <资产...>
+git tag v<版本> <确认过的 commit>
+git push origin refs/tags/v<版本>
+gh release create v<版本> --title "..." --notes-file <文件> <资产...>
 ```
 
 tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修正（Release 页面按 tag 名实时解析，附件不用重传）。
@@ -186,12 +180,12 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 1. **G7 遗留 P3 · D2**：前端灰态行（`.dimmed` + 按钮禁用）已实现；但「完全没有 AUMID 的会话」仍在枚举阶段被丢弃（`smtc.rs::enumerate_apps` 的 `if !aumid.is_empty()`），是否要显示成灰态行属产品口径，待定。
    - D6 `BlacklistOutcome::BadPath` 已有三条路径专测、D5 刷新按钮复位已有 `detectFailed` 接线锁测试，两项均已关闭。
-2. **卡顿续查（剩一件）**：`tick.probe`（每秒 `SHAppBarMessage`）偶发 24ms，缺真机证据不盲改；`detect_capture` 的每秒 `OpenProcess` 已按 PID 缓存（见 §1.6）。
-3. **`note_state_jump()` seam 抽取**（测试工程债，可选）：当前靠源码静态断言 + 反向验证守着。
-4. **持续「报时长不报位置」播放器守卫**：连续 N 次 `(0,D)` 视为不报位置；当前日志 0 命中，等真机撞上再加。
+2. **卡顿续查（剩一件）**：`tick.probe`（每秒 `SHAppBarMessage`）偶发 24ms，缺真机证据不盲改；`detect_capture` 的每秒 `OpenProcess` 已按 PID 缓存（见 §1.4）。
+3. **持续「报时长不报位置」播放器守卫**：连续 N 次 `(0,D)` 视为不报位置；当前日志 0 命中，等真机撞上再加。
 
 ### 3.4 已裁决不再议
 
+- **G3 `note_state_jump()` seam 抽取**：2026-12-07 用户拍板暂不做；它只提升测试手段、不改行为，而歌词钟是全项目最怕回归的部分。
 - **不修 seek**：网易云 SMTC 恒报 `(0,0)`，手动拖进度后歌词不跟随；改判据会重新打开 G8-②/④ 两个已验收修复。
 - **G8-① 三条已知限制**：隐藏态 ≤1 次/秒低频枚举、UI 同帧隐藏 ≤50ms、`plan.props=false` 过渡轮次 ≤2s 混合快照——均按用户拍板不修。
 - **G8-⑤ 判据不再改**：判据层 `position == 0` 管跃迁 + 写入口 `position != 0 || duration != 0` 管 seek；后人不得据此改判据。
@@ -231,7 +225,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 4.3 发布包现状
 
-- **`dist\`（唯一发布目录）**：当前 `v1.17.0` 的安装版 / 便携版 / `曲栏Barline_v1.17.0_setup.exe` + `.sha256`，以及 v1.1.10 起的历史包与发布说明，**只增不删**。所有打包文件名都带「曲栏Barline」中英文名。
+- **`dist\`（唯一发布目录）**：当前 `v1.17.1` 的安装版 / 便携版 / `曲栏Barline_v1.17.1_setup.exe` + `.sha256`，以及 v1.1.10 起的历史包与发布说明，**只增不删**。所有打包文件名都带「曲栏Barline」中英文名。
 - `v1.14.0`–`v1.14.2` 是图标功能的中间构建物，**不是有效发布包**。
 - ⚠️ `v1.0.0`、`v1.1.0`–`v1.1.9` 已不在磁盘（早前清理误删，目录在 `.gitignore` 内无法恢复）。
 - exe 哈希不可复现，不作身份凭证；交付身份写「源码全文件 + 字节数 + 资源版本」。
@@ -242,6 +236,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
+- 当前 **761 个测试**（760 passed + 1 ignored）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ---
