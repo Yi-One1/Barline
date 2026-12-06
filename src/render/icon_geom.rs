@@ -9,6 +9,14 @@
 //! 只要两处用同一份几何常量，就不可能出现「托盘是一个样、小组件是另一个样」。
 //! 因此本文件**只允许依赖 `core` / `std`**，不许 `use crate::…`、不许 `windows`。
 //!
+//! ## 白底与彩虹渐变（2026-12-06）
+//!
+//! 用户拍板：白色**满幅圆角方块**垫底（圆角 22%），双音符与横线做
+//! 「从左至右 紫→红」的**平滑彩虹渐变**，音符占方块边长的 72%。
+//! 因此 [`rasterize`] 不再接受单色参数，而是先铺 [`background`]，再按 x 位置
+//! 取 [`gradient_color`]；运行时 Direct2D 与设置页 SVG 也读同一组
+//! [`GRADIENT_STOPS`]，保证三个出口不可能画出不同的彩虹。
+//!
 //! ## 造型来源：用户 2026-11-16 给的参考图
 //!
 //! 上一版（变体 3）被用户否掉，理由是「上方突出两个小尖尖」。根因是符干顶端
@@ -57,6 +65,63 @@
 
 /// 设计坐标系边长（参考图等比映射后的 96 单位盒）。
 pub const DESIGN: f32 = 96.0;
+
+/// 白色圆角底：铺满整个设计盒，圆角半径 = 22% 边长。
+pub const BG_RADIUS: f32 = DESIGN * 0.22;
+
+/// 白色圆角底的填充色（纯白）。
+pub const BG_RGB: (u8, u8, u8) = (0xFF, 0xFF, 0xFF);
+
+/// 设置页品牌图标的底色描边（浅灰细线；ICO 与小组件不带描边）。
+pub const BG_STROKE_RGB: (u8, u8, u8) = (0xE5, 0xE7, 0xEB);
+
+/// 双音符 + 横线在白底方块里占的边长比例（用户 2026-12-06 拍板 72%）。
+///
+/// 四周各留 14% 白边；比 84% 更适合 16px 托盘，也比 60% 更有存在感。
+pub const GLYPH_RATIO: f32 = 0.72;
+
+/// 紫→红平滑彩虹渐变的色标：`(位置 t, RGB)`，`t = 0` 在左、`1` 在右。
+///
+/// 七档等距色标覆盖 紫 → 蓝 → 青 → 绿 → 黄 → 橙 → 红，段内做 sRGB 线性插值。
+/// 运行时 D2D 渐变笔刷与设置页 SVG 的 `<linearGradient>` 都直接读这张表。
+pub const GRADIENT_STOPS: [(f32, (u8, u8, u8)); 7] = [
+    (0.0, (0x8B, 0x5C, 0xF6)),          // 紫
+    (1.0 / 6.0, (0x3B, 0x82, 0xF6)),    // 蓝
+    (2.0 / 6.0, (0x06, 0xB6, 0xD4)),    // 青
+    (3.0 / 6.0, (0x22, 0xC5, 0x5E)),    // 绿
+    (4.0 / 6.0, (0xFA, 0xCC, 0x15)),    // 黄
+    (5.0 / 6.0, (0xF9, 0x73, 0x16)),    // 橙
+    (1.0, (0xEF, 0x44, 0x44)),          // 红
+];
+
+/// 读出整张色标表（给 D2D 建渐变笔刷、给测试逐档比对）。
+pub fn gradient_stops() -> &'static [(f32, (u8, u8, u8))] {
+    &GRADIENT_STOPS
+}
+
+/// 把 `t`（0..=1）映射成彩虹渐变色；段内 sRGB 线性插值，越界钳到端点。
+pub fn gradient_color(t: f32) -> (u8, u8, u8) {
+    let t = t.clamp(0.0, 1.0);
+    for pair in GRADIENT_STOPS.windows(2) {
+        let (t0, c0) = pair[0];
+        let (t1, c1) = pair[1];
+        if t <= t1 {
+            let f = if t1 > t0 { (t - t0) / (t1 - t0) } else { 0.0 };
+            return lerp_rgb(c0, c1, f);
+        }
+    }
+    GRADIENT_STOPS[GRADIENT_STOPS.len() - 1].1
+}
+
+/// 两色按 `f`（0..=1）线性混合，逐通道四舍五入。
+fn lerp_rgb(a: (u8, u8, u8), b: (u8, u8, u8), f: f32) -> (u8, u8, u8) {
+    let mix = |x: u8, y: u8| {
+        (x as f32 + (y as f32 - x as f32) * f)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    (mix(a.0, b.0), mix(a.1, b.1), mix(a.2, b.2))
+}
 
 /// 符头 A（左、低）：`(cx, cy, 半长轴, 半短轴)`。参考图中心 `(32.5, 150)`。
 pub const HEAD_A: (f32, f32, f32, f32) = (23.435, 68.110, 15.510, 11.564);
@@ -111,6 +176,41 @@ pub const RULE: (f32, f32, f32, f32) = (
 /// 见 `stem_tops_sit_exactly_on_the_beam_top_edge`。
 pub fn bar_top_at(x: f32) -> f32 {
     BAR_TOP_LEFT + BAR_SHEAR * (x - BAR_X0)
+}
+
+/// 白色满幅圆角方块（垫在所有音符图元下面）。
+pub fn background() -> Prim {
+    background_of(DESIGN)
+}
+
+/// 边长为 `side` 的白色满幅圆角方块（栅格化时用目标像素坐标系）。
+pub fn background_of(side: f32) -> Prim {
+    Prim::RoundRect {
+        x: 0.0,
+        y: 0.0,
+        w: side,
+        h: side,
+        r: side * 0.22,
+    }
+}
+
+/// 渐变在设计坐标里的横向起止：贴着**音符墨迹**的左右缘。
+///
+/// 取墨迹而不是整块 96 盒，是为了让最左端真的是纯紫、最右端真的是纯红；
+/// 若按整盒铺，音符只用到渐变中段，两端颜色永远看不到。
+pub fn gradient_span(px: f32) -> (f32, f32) {
+    let (x0, _, x1, _) = ink_bounds(px);
+    (x0, x1)
+}
+
+/// 设计坐标 `x` 对应的渐变位置 `t`（0..=1）。
+pub fn gradient_t(x: f32, px: f32) -> f32 {
+    let (x0, x1) = gradient_span(px);
+    if x1 > x0 {
+        ((x - x0) / (x1 - x0)).clamp(0.0, 1.0)
+    } else {
+        0.5
+    }
 }
 
 /// 视觉居中：**音符（不含横线）**整体左移的设计单位数。
@@ -336,6 +436,15 @@ impl Placement {
         }
     }
 
+    /// 把图标放进 `(x, y, w, h)` 这个矩形，并按 [`GLYPH_RATIO`] 向内缩。
+    ///
+    /// 白底铺满整个矩形，音符只占中间的 72%，四周留白。运行时绘制与 ICO
+    /// 栅格化都必须走这里，否则「小尺寸图标」和「大图标」的内缩比例会不一致。
+    pub fn fit_icon(x: f32, y: f32, w: f32, h: f32) -> Self {
+        let pad = w.min(h) * (1.0 - GLYPH_RATIO) * 0.5;
+        Self::fit(x + pad, y + pad, w - pad * 2.0, h - pad * 2.0)
+    }
+
     /// 设计单位 x → 目标坐标。
     pub fn x(&self, v: f32) -> f32 {
         v * self.scale + self.ox
@@ -394,38 +503,69 @@ fn inside(p: &Prim, x: f32, y: f32) -> bool {
     }
 }
 
-/// 把图标栅格化成 `size × size` 的 **BGRA（非预乘）** 位图，透明背景。
+/// 把图标栅格化成 `size × size` 的 **BGRA（非预乘）** 位图。
 ///
-/// `sub` 是每像素每轴的超采样数（`sub = 4` → 16 个样本）。
-pub fn rasterize(size: u32, ink: (u8, u8, u8), sub: u32) -> Vec<u8> {
+/// 先铺白色圆角底（不透明），再按 x 位置给双音符与横线上彩虹渐变；
+/// 方块四角之外仍是全透明。`sub` 是每像素每轴的超采样数（`sub = 4` → 16 个样本）。
+pub fn rasterize(size: u32, sub: u32) -> Vec<u8> {
     let s = size as f32;
-    let place = Placement::fit(0.0, 0.0, s, s);
+    let place = Placement::fit_icon(0.0, 0.0, s, s);
     let shapes = prims(s);
+    // 白底铺满整个目标画布，不能用字形的 place 映射（那样会缩成内框大小）。
+    let bg = background_of(s);
     let mut out = vec![0u8; (size * size * 4) as usize];
     let n = sub.max(1);
     let inv = 1.0 / (n * n) as f32;
 
     for py in 0..size {
         for px in 0..size {
-            let mut hits = 0u32;
+            let mut bg_hits = 0u32;
+            let mut fg_hits = 0u32;
+            let (mut sr, mut sg, mut sb) = (0.0f32, 0.0f32, 0.0f32);
             for sy in 0..n {
                 for sx in 0..n {
-                    // 目标像素内的样本点 → 反向映射回设计单位
-                    let tx = ((px as f32 + (sx as f32 + 0.5) / n as f32) - place.ox) / place.scale;
-                    let ty = ((py as f32 + (sy as f32 + 0.5) / n as f32) - place.oy) / place.scale;
+                    // 目标像素内的样本点（绝对坐标，给白底用）
+                    let ax = px as f32 + (sx as f32 + 0.5) / n as f32;
+                    let ay = py as f32 + (sy as f32 + 0.5) / n as f32;
+                    if inside(&bg, ax, ay) {
+                        bg_hits += 1;
+                    }
+                    // 同一个样本点反向映射回设计单位（给字形用）
+                    let tx = (ax - place.ox) / place.scale;
+                    let ty = (ay - place.oy) / place.scale;
                     if shapes.iter().any(|sh| inside(sh, tx, ty)) {
-                        hits += 1;
+                        fg_hits += 1;
+                        let c = gradient_color(gradient_t(tx, s));
+                        sr += c.0 as f32;
+                        sg += c.1 as f32;
+                        sb += c.2 as f32;
                     }
                 }
             }
-            if hits == 0 {
+            if bg_hits == 0 {
                 continue;
             }
-            let a = (hits as f32 * inv * 255.0).round() as u8;
+            let a = (bg_hits as f32 * inv * 255.0).round() as u8;
+            // 背景恒为白；音符覆盖部分按覆盖率与白底混合，边缘自然抗锯齿。
+            let (r, g, b) = if fg_hits == 0 {
+                BG_RGB
+            } else {
+                let cov = fg_hits as f32 * inv;
+                let mix = |bgc: u8, fgc: f32| {
+                    (bgc as f32 + (fgc - bgc as f32) * cov)
+                        .round()
+                        .clamp(0.0, 255.0) as u8
+                };
+                (
+                    mix(BG_RGB.0, sr / fg_hits as f32),
+                    mix(BG_RGB.1, sg / fg_hits as f32),
+                    mix(BG_RGB.2, sb / fg_hits as f32),
+                )
+            };
             let i = ((py * size + px) * 4) as usize;
-            out[i] = ink.2;
-            out[i + 1] = ink.1;
-            out[i + 2] = ink.0;
+            out[i] = b;
+            out[i + 1] = g;
+            out[i + 2] = r;
             out[i + 3] = a;
         }
     }
@@ -440,10 +580,10 @@ pub fn rasterize(size: u32, ink: (u8, u8, u8), sub: u32) -> Vec<u8> {
 pub const ICO_SIZES: [u32; 8] = [16, 20, 24, 32, 40, 48, 64, 128];
 
 /// 生成多尺寸 ICO 的字节流（32bpp BMP 负载，无 PNG——不引入 zlib 依赖）。
-pub fn ico_bytes(sizes: &[u32], ink: (u8, u8, u8), sub: u32) -> Vec<u8> {
+pub fn ico_bytes(sizes: &[u32], sub: u32) -> Vec<u8> {
     let mut images: Vec<(u32, Vec<u8>)> = Vec::with_capacity(sizes.len());
     for &sz in sizes {
-        images.push((sz, bmp_payload(sz, ink, sub)));
+        images.push((sz, bmp_payload(sz, sub)));
     }
 
     let count = images.len() as u16;
@@ -472,8 +612,8 @@ pub fn ico_bytes(sizes: &[u32], ink: (u8, u8, u8), sub: u32) -> Vec<u8> {
 }
 
 /// 单个尺寸的 BMP 负载：`BITMAPINFOHEADER` + 32bpp 自下而上像素 + 全零 AND 掩码。
-fn bmp_payload(size: u32, ink: (u8, u8, u8), sub: u32) -> Vec<u8> {
-    let rgba = rasterize(size, ink, sub);
+fn bmp_payload(size: u32, sub: u32) -> Vec<u8> {
+    let rgba = rasterize(size, sub);
     let w = size as usize;
     let h = size as usize;
 
@@ -580,13 +720,21 @@ mod tests {
     #[test]
     fn raster_has_no_ink_above_the_beam_top_edge() {
         for sz in [16u32, 20, 24, 32, 48, 128] {
-            let place = Placement::fit(0.0, 0.0, sz as f32, sz as f32);
-            let buf = rasterize(sz, (0, 0, 0), 6);
+            let place = Placement::fit_icon(0.0, 0.0, sz as f32, sz as f32);
+            let buf = rasterize(sz, 6);
             for py in 0..sz {
                 for px in 0..sz {
-                    let a = buf[((py * sz + px) * 4 + 3) as usize];
+                    let i = ((py * sz + px) * 4) as usize;
+                    let a = buf[i + 3];
                     if a < 40 {
                         continue;
+                    }
+                    // 白底现在铺满整块，alpha 不再能区分字形；用「离白色够远」判墨迹。
+                    let dist = (255i32 - buf[i + 2] as i32).abs()
+                        + (255i32 - buf[i + 1] as i32).abs()
+                        + (255i32 - buf[i] as i32).abs();
+                    if dist < 60 {
+                        continue; // 白底像素
                     }
                     let dx = (px as f32 + 0.5 - place.ox) / place.scale;
                     let dy = (py as f32 + 0.5 - place.oy) / place.scale;
@@ -841,7 +989,7 @@ mod tests {
     fn bounds_stay_inside_the_canvas() {
         for sz in ICO_SIZES {
             let s = sz as f32;
-            let place = Placement::fit(0.0, 0.0, s, s);
+            let place = Placement::fit_icon(0.0, 0.0, s, s);
             let (x0, y0, x1, y1) = ink_bounds(s);
             let (lx, ty) = (place.x(x0), place.y(y0));
             let (rx, by) = (place.x(x1), place.y(y1));
@@ -853,22 +1001,135 @@ mod tests {
         }
     }
 
-    /// 每个尺寸都要真的画出东西（防止加粗/缩放的边界情况把图形算成空）。
+    /// 每个尺寸都要真的画出彩色字形（白底不再算墨迹）。
     #[test]
     fn every_ico_size_has_ink() {
         for sz in ICO_SIZES {
-            let buf = rasterize(sz, (0, 0, 0), 4);
-            let ink = buf.chunks_exact(4).filter(|p| p[3] > 128).count();
+            let buf = rasterize(sz, 4);
+            let ink = buf
+                .chunks_exact(4)
+                .filter(|p| {
+                    p[3] > 128
+                        && (255i32 - p[2] as i32).abs()
+                            + (255i32 - p[1] as i32).abs()
+                            + (255i32 - p[0] as i32).abs()
+                            > 60
+                })
+                .count();
             let ratio = ink as f32 / (sz * sz) as f32;
-            assert!(ratio > 0.05, "{sz}px 只有 {ratio:.3} 的像素是墨迹");
-            assert!(ratio < 0.6, "{sz}px 墨迹占 {ratio:.3}，糊成一块了");
+            assert!(ratio > 0.03, "{sz}px 只有 {ratio:.3} 的像素是彩色字形");
+            assert!(ratio < 0.45, "{sz}px 字形占 {ratio:.3}，糊成一块了");
         }
+    }
+
+    // ---------------------------------------------------------- 白底与渐变
+
+    /// 白底必须是铺满设计盒的圆角方块，圆角 22%。
+    #[test]
+    fn background_is_a_full_bleed_rounded_square() {
+        match background() {
+            Prim::RoundRect { x, y, w, h, r } => {
+                assert_eq!((x, y, w, h), (0.0, 0.0, DESIGN, DESIGN));
+                assert!((r - BG_RADIUS).abs() < 1e-6, "圆角 {r} 应为 {BG_RADIUS}");
+            }
+            _ => panic!("白底必须是圆角矩形"),
+        }
+        assert!((BG_RADIUS / DESIGN - 0.22).abs() < 1e-6, "圆角应为边长的 22%");
+    }
+
+    /// 音符必须缩在 72% 的内框里，四周留出 14% 白边。
+    #[test]
+    fn glyph_is_inset_by_14_percent() {
+        let s = 96.0;
+        let place = Placement::fit_icon(0.0, 0.0, s, s);
+        let (x0, y0, x1, y1) = ink_bounds(s);
+        let pad = s * (1.0 - GLYPH_RATIO) * 0.5;
+        assert!((pad - 13.44).abs() < 1e-3, "内边距 {pad} 应为 96 的 14%");
+        assert!(place.x(x0) >= pad - 1e-3, "音符左缘探进白边");
+        assert!(place.x(x1) <= s - pad + 1e-3, "音符右缘探进白边");
+        assert!(place.y(y0) >= pad - 1e-3, "音符上缘探进白边");
+        assert!(place.y(y1) <= s - pad + 1e-3, "音符下缘探进白边");
+    }
+
+    /// 渐变必须从紫走到红，色标单调、两端精确落在表头表尾。
+    #[test]
+    fn gradient_runs_from_purple_to_red() {
+        let stops = gradient_stops();
+        assert_eq!(stops.first().unwrap().1, (0x8B, 0x5C, 0xF6), "左端应为紫");
+        assert_eq!(stops.last().unwrap().1, (0xEF, 0x44, 0x44), "右端应为红");
+        assert!(
+            stops.windows(2).all(|w| w[0].0 < w[1].0),
+            "色标位置必须单调递增"
+        );
+        assert_eq!(gradient_color(0.0), stops[0].1);
+        assert_eq!(gradient_color(1.0), stops[stops.len() - 1].1);
+        // 越界钳到端点
+        assert_eq!(gradient_color(-1.0), stops[0].1);
+        assert_eq!(gradient_color(2.0), stops[stops.len() - 1].1);
+        // 紫的蓝分量高于红分量，红的红分量高于蓝分量
+        let (r0, _, b0) = stops[0].1;
+        let (r1, _, b1) = stops[stops.len() - 1].1;
+        assert!(b0 > r0, "左端紫应 B > R");
+        assert!(r1 > b1, "右端红应 R > B");
+        // 中间不能与两端相同（证明确实在插值）
+        let mid = gradient_color(0.5);
+        assert_ne!(mid, stops[0].1);
+        assert_ne!(mid, stops[stops.len() - 1].1);
+    }
+
+    /// 栅格化后四角透明、中上部是白底、左右字形颜色不同。
+    #[test]
+    fn raster_has_white_rounded_background_and_coloured_glyph() {
+        let sz = 64u32;
+        let buf = rasterize(sz, 4);
+        let px = |x: u32, y: u32| {
+            let i = ((y * sz + x) * 4) as usize;
+            (buf[i + 2], buf[i + 1], buf[i], buf[i + 3]) // (R, G, B, A)
+        };
+
+        // 四角必须在圆角之外
+        for (x, y) in [(0, 0), (sz - 1, 0), (0, sz - 1), (sz - 1, sz - 1)] {
+            assert_eq!(px(x, y).3, 0, "({x},{y}) 应是透明圆角");
+        }
+        // 顶部中间：圆角内、字形外 → 不透明白色
+        let (r, g, b, a) = px(sz / 2, 3);
+        assert_eq!(a, 255, "白底必须不透明");
+        assert_eq!((r, g, b), (0xFF, 0xFF, 0xFF), "字形之外必须是纯白");
+
+        // 最左与最右的彩色像素：左侧偏紫（B>R），右侧偏红（R>B）
+        let mut left: Option<(u32, (u8, u8, u8))> = None;
+        let mut right: Option<(u32, (u8, u8, u8))> = None;
+        for y in 0..sz {
+            for x in 0..sz {
+                let (r, g, b, a) = px(x, y);
+                if a < 200 {
+                    continue;
+                }
+                let dist = (255i32 - r as i32).abs() + (255i32 - g as i32).abs() + (255i32 - b as i32).abs();
+                if dist <= 60 {
+                    continue;
+                }
+                left = match left {
+                    Some((lx, _)) if lx <= x => left,
+                    _ => Some((x, (r, g, b))),
+                };
+                right = match right {
+                    Some((rx, _)) if rx >= x => right,
+                    _ => Some((x, (r, g, b))),
+                };
+            }
+        }
+        let (lx, lc) = left.expect("必须有彩色字形");
+        let (rx, rc) = right.expect("必须有彩色字形");
+        assert!(lx < rx, "彩色字形应横跨左右");
+        assert!(lc.2 > lc.0, "左端应偏紫（B > R），实际 {lc:?}");
+        assert!(rc.0 > rc.2, "右端应偏红（R > B），实际 {rc:?}");
     }
 
     /// ICO 目录头与偏移必须自洽（Explorer 靠它找每一帧）。
     #[test]
     fn ico_header_and_offsets_are_consistent() {
-        let bytes = ico_bytes(&ICO_SIZES, (0, 0, 0), 2);
+        let bytes = ico_bytes(&ICO_SIZES, 2);
         assert_eq!(&bytes[0..4], &[0, 0, 1, 0], "ICO 魔数");
         let count = u16::from_le_bytes([bytes[4], bytes[5]]) as usize;
         assert_eq!(count, ICO_SIZES.len());

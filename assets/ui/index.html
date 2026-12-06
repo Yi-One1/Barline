@@ -199,12 +199,25 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
   <nav>
     <div class="brand">
       <!-- 品牌图标：与小组件 / 托盘 / exe 资源**同一份几何**（src/render/icon_geom.rs）。
-           坐标系 = 96 单位设计盒；viewBox 紧贴字形包围盒 9.754,0 76.491×96。
-           符头是**旋转椭圆**（半轴 15.51 / 11.564，倾角 −45°），不是圆。
-           颜色用 currentColor：浅色主题黑、深色主题白，不写死颜色。
-           改动这里必须同步 icon_geom.rs —— 有一条单测会比对这两处。 -->
-      <svg class="logo" viewBox="4.934 0 86.132 96" role="img" aria-label="曲栏" data-icon="barline-note">
-        <g fill="currentColor">
+           坐标系 = 96 单位设计盒；白色满幅圆角底 + 紫→红平滑彩虹渐变。
+           渐变端点贴着音符墨迹左右缘（x1/x2 与 gradient_span 一致），
+           改这里必须同步 icon_geom.rs —— 有一条单测会比对几何与色标。 -->
+      <svg class="logo" viewBox="0 0 96 96" role="img" aria-label="曲栏" data-icon="barline-note">
+        <defs>
+          <linearGradient id="barline-rainbow" gradientUnits="userSpaceOnUse"
+                          x1="4.934" y1="48" x2="91.066" y2="48">
+            <stop offset="0" stop-color="#8B5CF6"/>
+            <stop offset="0.166667" stop-color="#3B82F6"/>
+            <stop offset="0.333333" stop-color="#06B6D4"/>
+            <stop offset="0.5" stop-color="#22C55E"/>
+            <stop offset="0.666667" stop-color="#FACC15"/>
+            <stop offset="0.833333" stop-color="#F97316"/>
+            <stop offset="1" stop-color="#EF4444"/>
+          </linearGradient>
+        </defs>
+        <rect x="0.5" y="0.5" width="95" height="95" rx="20.9" fill="#FFFFFF"
+              stroke="#E5E7EB" stroke-width="1" vector-effect="non-scaling-stroke"/>
+        <g fill="url(#barline-rainbow)">
           <ellipse cx="18.615" cy="68.11" rx="15.51" ry="11.564" transform="rotate(-45 18.615 68.11)"/>
           <ellipse cx="67.594" cy="59.04" rx="15.51" ry="11.564" transform="rotate(-45 67.594 59.04)"/>
           <rect x="29.272" y="13.514" width="3.628" height="54.596" rx="1.814"/>

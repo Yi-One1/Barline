@@ -206,6 +206,13 @@ mod tests {
 
     /// 从 `svg` 里找到含 `tag` 的那一段，读它的数值属性。
     fn attr(svg: &str, tag: &str, name: &str) -> f32 {
+        attr_str(svg, tag, name)
+            .parse()
+            .unwrap_or_else(|_| panic!("{tag} 的 {name} 不是数字"))
+    }
+
+    /// 从 `svg` 里找到含 `tag` 的那一段，读它的字符串属性（颜色等）。
+    fn attr_str<'a>(svg: &'a str, tag: &str, name: &str) -> &'a str {
         let start = svg.find(tag).unwrap_or_else(|| panic!("缺少 {tag}"));
         let seg = &svg[start..];
         let key = format!("{name}=\"");
@@ -214,9 +221,7 @@ mod tests {
             .unwrap_or_else(|| panic!("{tag} 缺少属性 {name}"));
         let rest = &seg[i + key.len()..];
         let j = rest.find('"').expect("属性值未闭合");
-        rest[..j]
-            .parse()
-            .unwrap_or_else(|_| panic!("{tag} 的 {name} 不是数字：{}", &rest[..j]))
+        &rest[..j]
     }
 
     /// 把一段字符串里的所有数字抽出来（用于解析 `d` / `rotate(...)`）。
@@ -315,16 +320,59 @@ mod tests {
         close(attr(rule, "<rect", "width"), g::RULE.2, 0.02, "横线宽");
         close(attr(rule, "<rect", "height"), g::RULE.3, 0.02, "横线厚");
 
-        // 5) viewBox 必须紧贴墨迹包围盒
+        // 5) viewBox 必须覆盖整块白底
         let vb = nums(&svg[svg.find("viewBox=\"").expect("必须有 viewBox") + 9..]);
-        let (ix0, iy0, ix1, iy1) = g::ink_bounds(32.0);
-        close(vb[0], ix0, 0.05, "viewBox x");
-        close(vb[1], iy0, 0.05, "viewBox y");
-        close(vb[2], ix1 - ix0, 0.05, "viewBox 宽");
-        close(vb[3], iy1 - iy0, 0.05, "viewBox 高");
+        close(vb[0], 0.0, 0.01, "viewBox x");
+        close(vb[1], 0.0, 0.01, "viewBox y");
+        close(vb[2], g::DESIGN, 0.01, "viewBox 宽");
+        close(vb[3], g::DESIGN, 0.01, "viewBox 高");
 
-        // 6) 颜色必须跟随主题，不许写死
-        assert!(svg.contains("currentColor"), "品牌图标颜色必须用 currentColor");
-        assert!(!svg.contains("#2C2C2A"), "品牌图标不许写死颜色");
+        // 6) 白底：满幅圆角方块 + 浅灰细描边（设置页专属）
+        let bg = svg
+            .match_indices("<rect")
+            .map(|(i, _)| &svg[i..])
+            .find(|s| attr(s, "<rect", "width") > 90.0)
+            .expect("必须有满幅白底");
+        close(attr(bg, "<rect", "rx"), g::BG_RADIUS - 0.22, 0.05, "白底圆角");
+        assert_eq!(attr_str(bg, "<rect", "fill"), "#FFFFFF", "白底必须是纯白");
+        assert_eq!(attr_str(bg, "<rect", "stroke"), "#E5E7EB", "白底描边色");
+        assert!((attr(bg, "<rect", "stroke-width") - 1.0).abs() < 1e-6, "描边应为 1px");
+        assert!(bg.contains("non-scaling-stroke"), "描边不应随图标缩放变细");
+
+        // 7) 渐变必须与 icon_geom 的色标逐档一致
+        let grad_at = svg.find("<linearGradient").expect("必须有彩虹渐变");
+        let grad = &svg[grad_at..];
+        close(
+            attr(grad, "<linearGradient", "x1"),
+            g::gradient_span(32.0).0,
+            0.05,
+            "渐变起点 x",
+        );
+        close(
+            attr(grad, "<linearGradient", "x2"),
+            g::gradient_span(32.0).1,
+            0.05,
+            "渐变终点 x",
+        );
+        let stops: Vec<&str> = grad
+            .match_indices("<stop")
+            .map(|(i, _)| &grad[i..])
+            .collect();
+        assert_eq!(stops.len(), g::gradient_stops().len(), "色标数量必须一致");
+        for (i, (tag, (want_t, want_rgb))) in stops.iter().zip(g::gradient_stops()).enumerate() {
+            close(attr(tag, "<stop", "offset"), *want_t, 1e-4, &format!("色标 {i} 位置"));
+            let got = attr_str(tag, "<stop", "stop-color");
+            let want = format!("#{:02X}{:02X}{:02X}", want_rgb.0, want_rgb.1, want_rgb.2);
+            assert_eq!(got, want, "色标 {i} 颜色");
+        }
+        assert!(
+            svg.contains("url(#barline-rainbow)"),
+            "音符必须引用彩虹渐变"
+        );
+        assert!(
+            !svg.contains("currentColor"),
+            "彩色品牌图标不再跟随文字色，颜色必须来自渐变"
+        );
+        assert!(!svg.contains("#2C2C2A"), "品牌图标不许写死旧墨色");
     }
 }
