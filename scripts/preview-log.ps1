@@ -1,5 +1,5 @@
 # 预览 bat 的实时日志：解析当前数据目录（兼容自定义），跟踪 barline.log。
-# Ctrl+C 只停止查看，不会关闭曲栏。
+# 关闭这个 cmd 窗口或按 Ctrl+C 会连同曲栏一起退出（程序已附着到本控制台）。
 $root = Join-Path $env:LOCALAPPDATA 'Barline'
 $dir = $root
 $cfg = Join-Path $root 'config.json'

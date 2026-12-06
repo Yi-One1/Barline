@@ -17,6 +17,7 @@
 
 .PARAMETER Task
     cargo 子命令，默认 build。可选 build / run / check / clippy / test / clean。
+    package = release 构建 + NSIS 安装包 + .sha256（v1.16.0 / G6）。
 
 .PARAMETER Profile
     debug 或 release，默认 release。
@@ -30,7 +31,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('build', 'run', 'check', 'clippy', 'test', 'clean')]
+    [ValidateSet('build', 'run', 'check', 'clippy', 'test', 'clean', 'package')]
     [string]$Task = 'build',
 
     [ValidateSet('debug', 'release')]
@@ -164,6 +165,57 @@ if ($resolved -and $resolved -ne $expectedLink) {
 }
 
 if ($NoCargo) { Write-Step "已指定 -NoCargo，跳过 cargo 调用"; return }
+
+# ---------------------------------------------------------------- 安装包（G6）
+if ($Task -eq 'package') {
+    $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+    $exe = Join-Path $root 'target\release\barline.exe'
+    $cargoToml = Join-Path $root 'Cargo.toml'
+    $versionLine = Select-String -LiteralPath $cargoToml -Pattern '^version\s*=\s*"([^"]+)"' |
+        Select-Object -First 1
+    if (-not $versionLine) { throw '无法从 Cargo.toml 解析版本号' }
+    $version = $versionLine.Matches[0].Groups[1].Value
+
+    Write-Step "cargo build --profile release"
+    & cargo build --profile release
+    if ($LASTEXITCODE -ne 0) { throw "cargo build 失败，退出码 $LASTEXITCODE" }
+    if (-not (Test-Path $exe)) { throw "找不到构建产物：$exe" }
+
+    $makensis = @(
+        (Join-Path $env:LOCALAPPDATA 'tauri\NSIS\makensis.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'),
+        (Join-Path $env:ProgramFiles 'NSIS\makensis.exe')
+    ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    if (-not $makensis) { throw '找不到 makensis.exe（需要 NSIS 3）' }
+    Write-Ok "makensis -> $makensis"
+
+    $outDir = Join-Path $root 'target\nsis'
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $nsi = Join-Path $root 'installer\barline.nsi'
+    Write-Step "makensis v$version"
+
+    Push-Location (Split-Path $nsi)
+    try {
+        & $makensis '/V2' "/DVERSION=$version" (Split-Path $nsi -Leaf)
+        if ($LASTEXITCODE -ne 0) { throw "makensis 失败，退出码 $LASTEXITCODE" }
+    } finally {
+        Pop-Location
+    }
+
+    $setup = Join-Path $outDir "Barline_v${version}_setup.exe"
+    if (-not (Test-Path $setup)) { throw "安装包未生成：$setup" }
+    $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+    $shaFile = "$setup.sha256"
+    [IO.File]::WriteAllText(
+        $shaFile,
+        "$hash  $(Split-Path $setup -Leaf)`n",
+        (New-Object System.Text.UTF8Encoding($false))
+    )
+    $sizeMb = [math]::Round((Get-Item $setup).Length / 1MB, 2)
+    Write-Ok "安装包：$setup（$sizeMb MB）"
+    Write-Ok "校验文件：$shaFile"
+    return
+}
 
 # ---------------------------------------------------------------- cargo
 $cargoArgs = @($Task)

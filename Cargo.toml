@@ -23,6 +23,8 @@ windows = { version = "0.62.2", features = [
   "Win32_System_Threading",
   "Win32_System_LibraryLoader",
   "Win32_System_SystemInformation",
+  # v1.16.0（G6）：预览模式下 AttachConsole，关闭 cmd 窗口时一起退出
+  "Win32_System_Console",
   # T09：AUMID 拿不到进程 id 时用 CreateToolhelp32Snapshot 按进程名反查
   "Win32_System_Diagnostics_ToolHelp",
 

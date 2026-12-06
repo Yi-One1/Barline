@@ -60,11 +60,25 @@ mod settings;
 mod storage;
 mod taskbar;
 mod ui;
+mod update;
 
 use app::App;
 use platform::com::ComApartment;
 
 fn main() {
+    // ---- 0. 预览模式：附着到启动它的 cmd 控制台 ----
+    // 关闭 cmd 窗口时 Windows 会向附着进程发送 CTRL_CLOSE_EVENT，默认处理是终止进程；
+    // 这样「一键启动预览.bat」的窗口一关，曲栏也跟着退出。正常启动没有这个环境变量。
+    if std::env::var_os("BARLINE_PREVIEW").is_some() {
+        // SAFETY: AttachConsole 只接收一个进程 id；失败（父进程没有控制台）时返回错误，
+        // 忽略即可，不影响正常启动。
+        unsafe {
+            let _ = windows::Win32::System::Console::AttachConsole(
+                windows::Win32::System::Console::ATTACH_PARENT_PROCESS,
+            );
+        }
+    }
+
     // ---- 1. 日志（必须最先）----
     log::init();
     log_info!(

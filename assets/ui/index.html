@@ -1100,6 +1100,12 @@ const I18N = {
     "update.latest": "已是最新版本。",
     "update.available": "发现新版本 v{version}",
     "update.openRelease": "打开发布页",
+    "update.install": "立即更新",
+    "update.downloading": "正在下载更新…",
+    "update.verifying": "正在校验安装包…",
+    "update.installing": "正在安装，程序即将重启…",
+    "update.failed": "更新失败：{detail}",
+    "update.failed.plain": "更新失败，请稍后重试。",
     "update.error": "检查更新失败，请稍后重试。",
     "update.retry": "重试",
     "update.notes": "更新内容",
@@ -1221,6 +1227,12 @@ const I18N = {
     "update.latest": "You're up to date.",
     "update.available": "New version v{version} is available",
     "update.openRelease": "Open release page",
+    "update.install": "Install update",
+    "update.downloading": "Downloading update…",
+    "update.verifying": "Verifying installer…",
+    "update.installing": "Installing; the app will restart…",
+    "update.failed": "Update failed: {detail}",
+    "update.failed.plain": "Update failed. Please try again later.",
     "update.error": "Update check failed. Please try again later.",
     "update.retry": "Retry",
     "update.notes": "What's new",
@@ -1636,12 +1648,14 @@ function syncResetButtons() {
   });
 }
 
-/* ---------------- 关于页：检查更新（G5） ----------------
-   只在用户点「检查更新」时联网读 GitHub Releases；只读 tag / 发布说明，
-   不上报任何数据。发现新版本只打开发布页，下载与替换留给 G6。 */
+/* ---------------- 关于页：检查更新 / 自动更新（G5、G6） ----------------
+   只在用户点按钮时联网读 GitHub Releases；只读 tag / 发布说明 / 资产地址，
+   不上报任何数据。安装版可以在页面里直接下载、校验并静默安装；
+   便携版只打开发布页（没有可替换的安装目录）。 */
 const RELEASES_API = "https://api.github.com/repos/Yi-One1/QuLan-Barline/releases?per_page=20";
-let updateCheckState = "idle"; // idle | checking | latest | available | error
+let updateCheckState = "idle"; // idle | checking | latest | available | downloading | verifying | installing | failed | error
 let latestRelease = null;
+let updateDetail = "";
 
 function parseVersion(text) {
   const m = String(text || "").match(/(\d+)\.(\d+)\.(\d+)/);
@@ -1655,6 +1669,16 @@ function compareVersion(a, b) {
   return 0;
 }
 
+function canAutoInstall() {
+  return !!(
+    latestRelease &&
+    latestRelease.setupUrl &&
+    latestRelease.shaUrl &&
+    state &&
+    state.installed
+  );
+}
+
 function updateUi() {
   const status = document.getElementById("update-status");
   const btn = document.getElementById("check-update");
@@ -1663,48 +1687,90 @@ function updateUi() {
   if (!status || !btn) return;
 
   status.classList.toggle("strong", updateCheckState === "available");
+  const keepNotes =
+    updateCheckState === "available" ||
+    updateCheckState === "downloading" ||
+    updateCheckState === "verifying" ||
+    updateCheckState === "installing";
+  if (notes) notes.hidden = !keepNotes || !latestRelease;
+  if (notesBody && keepNotes && latestRelease) {
+    notesBody.textContent =
+      (latestRelease.notes || "").trim().slice(0, 1200) || t("update.noNotes");
+  }
+
   if (updateCheckState === "checking") {
     status.textContent = t("update.checking");
     btn.textContent = t("update.checking.button");
     btn.disabled = true;
-    if (notes) notes.hidden = true;
   } else if (updateCheckState === "available" && latestRelease) {
     status.textContent = t("update.available").replace("{version}", latestRelease.version);
-    btn.textContent = t("update.openRelease");
+    btn.textContent = canAutoInstall() ? t("update.install") : t("update.openRelease");
     btn.disabled = false;
-    if (notes) notes.hidden = false;
-    if (notesBody) {
-      notesBody.textContent =
-        (latestRelease.notes || "").trim().slice(0, 1200) || t("update.noNotes");
-    }
+  } else if (updateCheckState === "downloading") {
+    status.textContent = t("update.downloading");
+    btn.textContent = t("update.downloading");
+    btn.disabled = true;
+  } else if (updateCheckState === "verifying") {
+    status.textContent = t("update.verifying");
+    btn.textContent = t("update.verifying");
+    btn.disabled = true;
+  } else if (updateCheckState === "installing") {
+    status.textContent = t("update.installing");
+    btn.textContent = t("update.installing");
+    btn.disabled = true;
+  } else if (updateCheckState === "failed") {
+    status.textContent = updateDetail
+      ? t("update.failed").replace("{detail}", updateDetail)
+      : t("update.failed.plain");
+    btn.textContent = t("update.retry");
+    btn.disabled = false;
   } else if (updateCheckState === "latest") {
     status.textContent = t("update.latest");
     btn.textContent = t("update.check");
     btn.disabled = false;
-    if (notes) notes.hidden = true;
   } else if (updateCheckState === "error") {
     status.textContent = t("update.error");
     btn.textContent = t("update.retry");
     btn.disabled = false;
-    if (notes) notes.hidden = true;
   } else {
     status.textContent = t("update.idle");
     btn.textContent = t("update.check");
     btn.disabled = false;
-    if (notes) notes.hidden = true;
   }
 }
 
 async function checkForUpdates() {
-  // 发现新版本后，同一个按钮变成「打开发布页」
+  // 发现新版本后，同一个按钮变成「立即更新」（安装版）或「打开发布页」（便携版）
   if (updateCheckState === "available") {
-    post({ type: "action", payload: "openReleases" });
+    if (canAutoInstall()) {
+      updateCheckState = "downloading";
+      updateDetail = "";
+      updateUi();
+      post({
+        type: "installUpdate",
+        payload: {
+          version: latestRelease.version,
+          setupUrl: latestRelease.setupUrl,
+          shaUrl: latestRelease.shaUrl,
+        },
+      });
+    } else {
+      post({ type: "action", payload: "openReleases" });
+    }
     return;
   }
-  if (updateCheckState === "checking") return;
+  if (
+    updateCheckState === "checking" ||
+    updateCheckState === "downloading" ||
+    updateCheckState === "verifying" ||
+    updateCheckState === "installing"
+  ) {
+    return;
+  }
 
   updateCheckState = "checking";
   latestRelease = null;
+  updateDetail = "";
   updateUi();
 
   try {
@@ -1723,10 +1789,17 @@ async function checkForUpdates() {
       const parsed = parseVersion(rel.tag_name);
       if (!parsed || compareVersion(parsed, current) <= 0) continue;
       if (!best || compareVersion(parsed, best.parsed) > 0) {
+        const version = parsed.join(".");
+        const setupName = "Barline_v" + version + "_setup.exe";
+        const assets = Array.isArray(rel.assets) ? rel.assets : [];
+        const setup = assets.find((a) => a && a.name === setupName);
+        const sha = assets.find((a) => a && a.name === setupName + ".sha256");
         best = {
           parsed,
-          version: parsed.join("."),
+          version,
           notes: rel.body || "",
+          setupUrl: setup ? setup.browser_download_url : "",
+          shaUrl: sha ? sha.browser_download_url : "",
         };
       }
     }
@@ -2304,6 +2377,7 @@ if (window.chrome && chrome.webview) {
     if (msg.type === "state") {
       state = msg.payload;
       render();
+      updateUi();
       // v1.9.0 / G7（P1-03）：openSection 一次性导航——只在**首次**收到 state 时应用
       // （navApplied 守卫），走与 nav 点击同一条 activateNav 路径（含首次枚举）。
       // 设置页每次配置变更都推 state，重复应用会反复触发枚举。
@@ -2337,6 +2411,18 @@ if (window.chrome && chrome.webview) {
       if (btn) btn.disabled = false;
     } else if (msg.type === "windowState") {
       setMaximized(!!(msg.payload && msg.payload.maximized));
+    } else if (msg.type === "updateState") {
+      // v1.16.0（G6）：Rust 后台下载 / 校验 / 安装阶段回推；失败时带原因。
+      const p = msg.payload || {};
+      if (p.state === "downloading" || p.state === "verifying" || p.state === "installing") {
+        updateCheckState = p.state;
+        updateDetail = "";
+        updateUi();
+      } else if (p.state === "failed") {
+        updateCheckState = "failed";
+        updateDetail = p.detail || "";
+        updateUi();
+      }
     } else if (msg.type === "toast") {
       toast(msg.payload.text);
     }

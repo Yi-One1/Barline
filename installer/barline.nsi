@@ -1,0 +1,102 @@
+﻿; 曲栏 Barline 安装脚本（v1.16.0 / G6）
+;
+; 由 scripts/build.ps1 -Task package 调用：
+;   makensis /DVERSION=1.15.0 barline.nsi
+;
+; 设计约束：
+;   * per-user 安装到 %LOCALAPPDATA%\Programs\Barline，不需要管理员权限。
+;   * 把安装目录写进 HKCU\Software\Barline\InstallDir —— 程序靠它判断
+;     「安装版 / 便携版」，自动更新只对安装版生效。
+;   * 静默安装（/S）成功后由 .onInstSuccess 拉起新版本，旧进程此时已退出。
+;   * 安装前 taskkill 旧进程，避免覆盖正在运行的 exe 失败。
+
+Unicode true
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+
+!include "MUI2.nsh"
+
+!ifndef VERSION
+    !define VERSION "1.15.0"
+!endif
+
+!define PRODUCT "曲栏 Barline"
+!define PUBLISHER "Yi-One1"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Barline"
+!define INSTALL_KEY "Software\Barline"
+
+Name "${PRODUCT}"
+BrandingText "${PRODUCT}"
+OutFile "..\target\nsis\Barline_v${VERSION}_setup.exe"
+InstallDir "$LOCALAPPDATA\Programs\Barline"
+InstallDirRegKey HKCU "${INSTALL_KEY}" "InstallDir"
+
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "${PRODUCT}"
+VIAddVersionKey "CompanyName" "${PUBLISHER}"
+VIAddVersionKey "FileDescription" "${PRODUCT} 安装程序"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "LegalCopyright" "MIT License"
+
+!define MUI_ABORTWARNING
+!define MUI_ICON "..\assets\icon.ico"
+!define MUI_UNICON "..\assets\icon.ico"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\barline.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "启动 ${PRODUCT}"
+
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "SimpChinese"
+
+Function .onInit
+    SetShellVarContext current
+    ; 覆盖安装前先结束旧进程；没在运行也继续。
+    ExecWait '"$SYSDIR\taskkill.exe" /F /IM barline.exe'
+FunctionEnd
+
+Function .onInstSuccess
+    ; 静默安装（自动更新）没有完成页，由这里拉起新版本。
+    ; 交互安装由 MUI_FINISHPAGE_RUN 的「启动」勾选框负责。
+    IfSilent 0 +2
+    Exec '"$INSTDIR\barline.exe"'
+FunctionEnd
+
+Section "Install"
+    SetOutPath "$INSTDIR"
+    File "..\target\release\barline.exe"
+    WriteUninstaller "$INSTDIR\uninstall.exe"
+
+    CreateDirectory "$SMPROGRAMS\${PRODUCT}"
+    CreateShortcut "$SMPROGRAMS\${PRODUCT}\${PRODUCT}.lnk" "$INSTDIR\barline.exe"
+    CreateShortcut "$SMPROGRAMS\${PRODUCT}\卸载 ${PRODUCT}.lnk" "$INSTDIR\uninstall.exe"
+
+    ; 安装版标记：自动更新据此决定是否允许替换。
+    WriteRegStr HKCU "${INSTALL_KEY}" "InstallDir" "$INSTDIR"
+
+    WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${PRODUCT}"
+    WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
+    WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${PUBLISHER}"
+    WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\barline.exe"
+    WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+    WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+    WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
+    WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
+SectionEnd
+
+Section "Uninstall"
+    ExecWait '"$SYSDIR\taskkill.exe" /F /IM barline.exe'
+
+    Delete "$INSTDIR\barline.exe"
+    Delete "$INSTDIR\uninstall.exe"
+    Delete "$SMPROGRAMS\${PRODUCT}\${PRODUCT}.lnk"
+    Delete "$SMPROGRAMS\${PRODUCT}\卸载 ${PRODUCT}.lnk"
+    RMDir "$SMPROGRAMS\${PRODUCT}"
+    RMDir "$INSTDIR"
+
+    DeleteRegKey HKCU "${INSTALL_KEY}"
+    DeleteRegKey HKCU "${UNINST_KEY}"
+SectionEnd

@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-06 · 当前 **v1.15.0**（图标换新已完成并验收；设置窗口重做进行到 **G5**，已修复预览 bat 闪退（LF→CRLF），待复验，版本号待全部组结束后统一升 1.16.0）· 测试 **747 passed + 1 ignored（共 748）**、`check` / `clippy` / `clippy --all-targets` 均 0 警告 · 最新交接见下方「交接区（2026-12-06 · 设置窗口重做）」。
+> **最后更新**：2026-12-06 · 当前 **v1.15.0**（图标换新已完成并验收；设置窗口重做进行到 **G6 安装包 + 全量自动更新**，实现完成待验收，版本号待 G7 统一升 1.16.0）· 测试 **756 passed + 1 ignored（共 757）**、`check` / `clippy` / `clippy --all-targets` 均 0 警告 · 最新交接见下方「交接区（2026-12-06 · 设置窗口重做）」。
 
 
 ---
@@ -25,8 +25,8 @@
 | G2 | 主题四档 + 强调色 | ✅ 2026-12-06 用户验收通过（含圆点配色修复） |
 | G3 | 设置页搜索（Ctrl+F） | ✅ 2026-12-06 用户验收通过（含选择器 / 输入框修复） |
 | G4 | 每节「恢复默认设置」 | ✅ 2026-12-06 用户验收通过 |
-| G5 | 关于页重排 + 检查更新 | 🔧 2026-12-06 已修复预览 bat 闪退与关于页排版，待复验 |
-| G6 | 安装包 + 全量自动更新 | ⏳ 未开始 |
+| G5 | 关于页重排 + 检查更新 | ✅ 2026-12-06 用户验收通过 |
+| G6 | 安装包 + 全量自动更新 | 🔧 2026-12-06 实现完成，待验收 |
 | G7 | 文档同步 + 版本 1.16.0 | ⏳ 未开始 |
 
 ### G1 实现要点
@@ -126,6 +126,24 @@
 4. **删除致谢**：整组与对应中英 key 一并移除。
 5. **bat 双击闪退**：文件被编辑器存成了 **LF-only**，cmd.exe 只认 CRLF，双击后直接退出。已把工作区 `.bat` 转为 CRLF（无 BOM），并在 `.gitattributes` 增加 `*.bat text eol=crlf`；日志跟踪拆到 `scripts/preview-log.ps1`，避免 cmd 长命令转义。新增字节级契约：CRLF 且无 BOM。
 6. 测试：+2 bat 契约（内容 + 换行），HTML 契约补排版 / 致谢断言；**747 passed + 1 ignored**；`clippy -D warnings` 0 警告。
+
+### G6 安装包 + 全量自动更新（2026-12-06）
+
+- **预览窗口关闭 → 软件退出**：`1. 一键启动预览.bat` 增加 `BARLINE_PREVIEW=1`；`src/main.rs` 在 `log::init()` 前调用 `AttachConsole(ATTACH_PARENT_PROCESS)` 附着到启动它的 cmd。关闭 cmd 时 Windows 发 `CTRL_CLOSE_EVENT`，曲栏随控制台一起退出。正常启动没有该环境变量，行为不变。
+- **安装包**：新增 `installer/barline.nsi`（NSIS 3、`RequestExecutionLevel user`、per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`）。安装时写 `HKCU\Software\Barline\InstallDir`（安装版标记）、开始菜单快捷方式、卸载项；静默 `/S` 安装成功后在 `.onInstSuccess` 拉起新版本；安装前 `taskkill` 旧进程。
+- **打包入口**：`pwsh -NoProfile -File scripts\build.ps1 -Task package` = release 构建 + `makensis` + 生成 `target\nsis\Barline_v<version>_setup.exe` 与同名 `.sha256`（UTF-8 无 BOM，内容 `<hash>  <文件名>`）。版本号从 `Cargo.toml` 解析。`barline.nsi` 必须带 UTF-8 BOM（NSIS 3 读中文的要求，已有字节级测试锁住）。
+- **自动更新**：新增 `src/update.rs` + `src/update/{download,sha256}.rs`。
+  - 安装版判定：当前 exe 父目录与注册表 `InstallDir` 相同；便携版只提示并打开发布页。
+  - 前端「检查更新」发现新版本后，按 `Barline_v<version>_setup.exe` / `.sha256` 精确匹配 Release 资产；安装版按钮变「立即更新」，便携版保持「打开发布页」。
+  - 点击后 Rust 校验请求（版本必须更高、URL 必须是本仓库 Release 资产且文件名精确匹配），后台线程 WinHTTP 下载（允许跨主机 302）→ 自带 SHA-256 校验 → 启动安装包 `/S` 并退出当前进程；UI 依次显示下载中 / 校验中 / 安装中 / 失败原因。
+  - 校验失败会删掉半成品并拒绝安装；页面注入也不能让程序下载任意 URL。
+- 测试：**756 passed + 1 ignored**（G5 基线 747 → +9：SHA-256 标准向量、版本比较、校验文件解析、请求 URL 白名单、安装版判定、bridge 消息解析、`installed` 字段、前端更新契约、安装脚本契约、预览退出契约）；`clippy -D warnings` 0 警告；`build.ps1 -Task package` 实测生成 0.55 MB 安装包与匹配的 SHA-256。
+- 已知范围：页面只能发现 GitHub 上**已发布**的 Release；本机当前最新为 v1.15.0，要等 G7 升到 1.16.0 并发布带两个资产的 Release 后，才能真机走通「立即更新」。安装器未在本轮自动运行（安装软件需用户同意）。
+- 验收步骤：
+  1. 双击 `1. 一键启动预览.bat`，确认软件出现后**直接关闭 cmd 窗口**，曲栏应同时退出。
+  2. 安装版验证（需同意安装）：运行 `target\nsis\Barline_v1.15.0_setup.exe`，默认装到 `%LOCALAPPDATA%\Programs\Barline`；安装参数写死为 per-user + 开始菜单快捷方式。安装后打开设置 → 关于，检查更新应显示「已是最新版本」且不报错。
+  3. 便携版验证：直接用 `target\release\barline.exe` 启动，发现新版本时按钮应为「打开发布页」而不是「立即更新」。
+  4. 自动更新全链路要等 v1.16.0 Release（含 `Barline_v1.16.0_setup.exe` 与 `.sha256`）发布后再验。
 
 
 ---

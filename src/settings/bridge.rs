@@ -30,6 +30,8 @@ pub enum Incoming {
     Record(bool),
     /// v1.16.0（G4）：把某一节恢复默认（payload = `group-*`）
     ResetSection(String),
+    /// v1.16.0（G6）：下载并静默安装新版本（payload = 版本 / 安装包 / 校验文件地址）
+    InstallUpdate(crate::update::InstallUpdateRequest),
 }
 
 /// 解析 JS 消息。非法消息返回 `None`（记日志后忽略，绝不让页面把宿主搞崩）。
@@ -48,6 +50,9 @@ pub fn parse(msg: &str) -> Option<Incoming> {
         "action" => Some(Incoming::Action(payload?.as_str()?.to_string())),
         "record" => Some(Incoming::Record(payload?.as_str()? == "start")),
         "resetSection" => Some(Incoming::ResetSection(payload?.as_str()?.to_string())),
+        "installUpdate" => Some(Incoming::InstallUpdate(
+            serde_json::from_value(payload?.clone()).ok()?,
+        )),
         _ => None,
     }
 }
@@ -80,6 +85,8 @@ pub fn state_json_with_section(
         "atDefaults": sections_at_defaults(cfg),
         // v1.1.5：当前生效的数据目录（storage.data_dir 为空时 = 默认根目录）
         "dataDir": crate::platform::data_dir().to_string_lossy(),
+        // v1.16.0（G6）：是否安装版（决定「立即更新」还是「打开发布页」）
+        "installed": crate::update::is_installed(),
     });
     if let Some(section) = open_section {
         payload["openSection"] = json!(section);
@@ -652,6 +659,28 @@ mod tests {
     }
 
     #[test]
+    fn parse_install_update_message() {
+        let tag = "https://github.com/Yi-One1/QuLan-Barline/releases/download/v1.16.0";
+        let msg = format!(
+            r#"{{"type":"installUpdate","payload":{{"version":"1.16.0","setupUrl":"{tag}/Barline_v1.16.0_setup.exe","shaUrl":"{tag}/Barline_v1.16.0_setup.exe.sha256"}}}}"#
+        );
+        assert_eq!(
+            parse(&msg),
+            Some(Incoming::InstallUpdate(crate::update::InstallUpdateRequest {
+                version: "1.16.0".into(),
+                setup_url: format!("{tag}/Barline_v1.16.0_setup.exe"),
+                sha_url: format!("{tag}/Barline_v1.16.0_setup.exe.sha256"),
+            }))
+        );
+        // 缺字段 / 类型不对：丢弃，不让页面把宿主搞崩。
+        assert_eq!(parse(r#"{"type":"installUpdate","payload":{"version":"1.16.0"}}"#), None);
+        assert_eq!(
+            parse(r#"{"type":"installUpdate","payload":{"version":1,"setupUrl":"a","shaUrl":"b"}}"#),
+            None
+        );
+    }
+
+    #[test]
     fn parse_rejects_garbage() {
         assert_eq!(parse("not json"), None);
         assert_eq!(parse(r#"{"type":"unknown"}"#), None);
@@ -1079,12 +1108,12 @@ mod tests {
         assert_eq!(v["payload"]["conflicts"][0]["action"], "prev");
         assert_eq!(v["payload"]["config"]["lyrics"]["enabled"], true);
         assert!(v["payload"]["dataDir"].as_str().map(|d| !d.is_empty()).unwrap_or(false));
+        assert!(v["payload"]["installed"].is_boolean());
     }
 
     // ------------------------------------------------ v1.9.0（G7）黑名单桥接
 
-    /// `state_json_with_section`：带 openSection 时 payload 里出现该字段；None 时不出现。
-    #[test]
+    /// `state_json_with_section`：带 openSection 时 payload 里出现该字段；None 时不出现。    #[test]
     fn state_json_open_section_is_optional() {
         let c = Config::default();
         let with = state_json_with_section(&c, "1.9.0", &[], Some("blacklist"));

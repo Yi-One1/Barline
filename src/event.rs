@@ -96,6 +96,16 @@ pub enum AppEvent {
     SettingsWebViewFailed(String),
     /// 设置页 JS 发来的一条 JSON
     SettingsMessage(String),
+    /// 自动更新后台线程（v1.16.0 / G6）：下载阶段 → 校验 → 安装包就绪 / 失败
+    Update(Box<UpdateEvent>),
+}
+
+/// 自动更新后台线程 → UI 线程。
+#[derive(Debug, Clone)]
+pub enum UpdateEvent {
+    Stage(crate::update::Stage),
+    Ready(crate::update::ReadyUpdate),
+    Failed(String),
 }
 
 /// 全局快捷键动作（6 组）。

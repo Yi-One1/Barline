@@ -5,7 +5,7 @@
 //!
 //! ## 处理范围（v1.8.1 / G6 清理后）
 //!
-//! `reduce()` 覆盖 `AppEvent` **全部 15 个变体**，没有兜底臂（见 `event.rs` 顶部的
+//! `reduce()` 覆盖 `AppEvent` **全部 16 个变体**，没有兜底臂（见 `event.rs` 顶部的
 //! 说明）：新增变体时编译器会直接报「未覆盖的模式」，不会静默吞成一条 debug 日志。
 //!
 //! 「Explorer 重启 / 显示配置变化 / 第二实例」这三类过去靠事件变体驱动的路径，
@@ -33,7 +33,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::config::Config;
-use crate::event::{AppEvent, Effect, LyricRequest, MediaCommand, TrayCommand, WidgetInput};
+use crate::event::{
+    AppEvent, Effect, LyricRequest, MediaCommand, TrayCommand, UpdateEvent, WidgetInput,
+};
 use crate::i18n::{self, Lang};
 use crate::lyric::service::LyricService;
 use crate::lyric::{LyricDraw, LyricStatus, LyricView};
@@ -245,6 +247,8 @@ pub struct App {
     lang: Lang,
     sink: EventSink<AppEvent>,
     rx: Receiver<AppEvent>,
+    /// 自动更新是否正在进行（防连点；结束后由失败事件复位）
+    update_in_progress: bool,
     msg_hwnd: HWND,
     widget: Option<TaskbarHost>,
     /// 托盘图标（T14）。`None` 表示创建失败（不影响小组件）
@@ -523,6 +527,7 @@ impl App {
             lang,
             sink: sink.clone(),
             rx,
+            update_in_progress: false,
             msg_hwnd,
             widget,
             tray: None,
@@ -1718,6 +1723,7 @@ impl App {
                 Vec::new()
             }
             AppEvent::SettingsMessage(msg) => self.reduce_settings_message(&msg),
+            AppEvent::Update(evt) => self.reduce_update(*evt),
             // v1.9.0（G7）：枚举结果 → 学到的名字先合并再同步索引（顺序陷阱 §5.6）
             AppEvent::MediaApps(snap) => self.reduce_media_apps(&snap),
             // v1.9.0（G7）：当前会话被拉黑 / 解除。**只**影响托盘菜单，不碰 state。
@@ -1831,6 +1837,11 @@ impl App {
             }
             // v1.16.0（G4）：每节「恢复默认设置」
             Incoming::ResetSection(section) => self.reduce_reset_section(&section),
+            // v1.16.0（G6）：下载、校验、静默安装新版本
+            Incoming::InstallUpdate(req) => {
+                self.start_update(req);
+                Vec::new()
+            }
             Incoming::Set { path, value } => {
                 // v1.13.0：筛选方式切换走专属入口（解析失败丢弃 + 幂等 + 即时对账）。
                 // 必须在两条名单分流之前判——`media.mode` 与它们的判据不重叠，
@@ -1900,6 +1911,78 @@ impl App {
                 effects
             }
         }
+    }
+
+    /// 设置页点「立即更新」：校验 → 后台下载 → 校验哈希 → 启动安装器并退出（G6）。
+    fn start_update(&mut self, req: crate::update::InstallUpdateRequest) {
+        if self.update_in_progress {
+            return;
+        }
+        if !crate::update::is_installed() {
+            self.push_update_state("failed", "当前是便携版，请到发布页手动下载安装包");
+            return;
+        }
+        if let Err(e) = crate::update::validate_request(&req, env!("CARGO_PKG_VERSION")) {
+            crate::log_warn!("更新：拒绝请求（{e}）");
+            self.push_update_state("failed", &e);
+            return;
+        }
+
+        self.update_in_progress = true;
+        self.push_update_state("downloading", "");
+        crate::log_info!("更新：开始下载 v{}", req.version);
+
+        let sink = self.sink.clone();
+        std::thread::spawn(move || {
+            let result = crate::update::prepare(&req, |stage| {
+                sink.send(AppEvent::Update(Box::new(UpdateEvent::Stage(stage))));
+            });
+            let evt = match result {
+                Ok(setup) => UpdateEvent::Ready(crate::update::ReadyUpdate { setup }),
+                Err(e) => UpdateEvent::Failed(e),
+            };
+            sink.send(AppEvent::Update(Box::new(evt)));
+        });
+    }
+
+    /// 后台更新线程的事件：阶段提示 / 安装包就绪 / 失败（G6）。
+    fn reduce_update(&mut self, evt: UpdateEvent) -> Vec<Effect> {
+        match evt {
+            UpdateEvent::Stage(stage) => {
+                self.push_update_state(stage.as_str(), "");
+                Vec::new()
+            }
+            UpdateEvent::Ready(ready) => {
+                self.push_update_state("installing", "");
+                match crate::update::run_installer(&ready.setup) {
+                    Ok(()) => {
+                        crate::log_info!("更新：安装程序已启动，退出当前版本");
+                        vec![Effect::Quit]
+                    }
+                    Err(e) => {
+                        self.update_in_progress = false;
+                        self.push_update_state("failed", &e);
+                        crate::log_warn!("更新：{e}");
+                        Vec::new()
+                    }
+                }
+            }
+            UpdateEvent::Failed(msg) => {
+                self.update_in_progress = false;
+                self.push_update_state("failed", &msg);
+                crate::log_warn!("更新失败：{msg}");
+                Vec::new()
+            }
+        }
+    }
+
+    fn push_update_state(&mut self, state: &str, detail: &str) {
+        let json = serde_json::json!({
+            "type": "updateState",
+            "payload": { "state": state, "detail": detail },
+        })
+        .to_string();
+        self.settings.post(&json);
     }
 
     /// 把某一节恢复默认（v1.16.0 / G4）。

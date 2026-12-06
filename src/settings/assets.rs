@@ -172,6 +172,39 @@ mod tests {
         assert!(INDEX_HTML.contains(".about-status .btn { margin-left: auto; }"));
     }
 
+    /// v1.16.0 / G6：安装版在设置页里下载、校验并静默安装；便携版只打开发布页。
+    #[test]
+    fn auto_update_ui_is_wired() {
+        assert!(INDEX_HTML.contains("function canAutoInstall"));
+        assert!(INDEX_HTML.contains("type: \"installUpdate\""));
+        assert!(INDEX_HTML.contains("msg.type === \"updateState\""));
+        assert!(INDEX_HTML.contains("\"Barline_v\" + version + \"_setup.exe\""));
+        assert!(INDEX_HTML.contains("setupUrl"));
+        assert!(INDEX_HTML.contains("shaUrl"));
+        assert!(INDEX_HTML.contains("state.installed"));
+        assert!(INDEX_HTML.contains("\"update.install\": \"立即更新\""));
+        assert!(INDEX_HTML.contains("\"update.install\": \"Install update\""));
+        assert!(INDEX_HTML.contains("\"update.downloading\""));
+        assert!(INDEX_HTML.contains("\"update.verifying\""));
+        assert!(INDEX_HTML.contains("\"update.installing\""));
+    }
+
+    /// v1.16.0 / G6：安装包脚本必须保留「安装目录 → 注册表 → 静默重启」契约。
+    #[test]
+    fn installer_script_contract() {
+        let nsi = include_str!("../../installer/barline.nsi");
+        assert!(nsi.contains("Software\\Barline"));
+        assert!(nsi.contains("InstallDir"));
+        assert!(nsi.contains("RequestExecutionLevel user"));
+        assert!(nsi.contains("Barline_v${VERSION}_setup.exe"));
+        assert!(nsi.contains("/IM barline.exe"));
+        assert!(nsi.contains("IfSilent 0 +2"));
+        assert!(nsi.contains("Exec '\"$INSTDIR\\barline.exe\"'"));
+        // NSIS 3 需要 UTF-8 BOM 才能正确读中文。
+        let raw = include_bytes!("../../installer/barline.nsi");
+        assert!(raw.starts_with(&[0xEF, 0xBB, 0xBF]), "barline.nsi 缺少 UTF-8 BOM");
+    }
+
     /// v1.16.0 / G5 验收：预览 bat 要边构建边显示运行日志，而不是只停在构建输出。
     #[test]
     fn preview_bat_streams_runtime_log() {
@@ -179,6 +212,10 @@ mod tests {
         assert!(
             bat.contains("set \"BARLINE_LOG=debug\""),
             "预览 bat 没把日志级别提到 debug"
+        );
+        assert!(
+            bat.contains("set \"BARLINE_PREVIEW=1\""),
+            "预览 bat 没有标记预览模式，关闭 cmd 不会带动曲栏退出"
         );
         assert!(
             bat.contains("scripts\\preview-log.ps1"),
@@ -195,6 +232,12 @@ mod tests {
         let ps = include_str!("../../scripts/preview-log.ps1");
         assert!(ps.contains("Get-Content -LiteralPath $log -Tail 20 -Wait"));
         assert!(ps.contains("storage.data_dir"));
+
+        // G6：预览模式要附着到父控制台；cmd 关闭时收到 CTRL_CLOSE_EVENT，进程随之退出。
+        let main_rs = include_str!("../../src/main.rs");
+        assert!(main_rs.contains("BARLINE_PREVIEW"));
+        assert!(main_rs.contains("AttachConsole"));
+        assert!(main_rs.contains("ATTACH_PARENT_PROCESS"));
     }
 
     /// v1.16.0 / G5 验收：cmd.exe 不认 LF-only 的批处理，会双击闪退。
