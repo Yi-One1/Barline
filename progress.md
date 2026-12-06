@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-07 · 当前 **v1.17.0**（设置窗口重做 + 安装版 + 自动更新校验改进）· 测试 **757 passed + 1 ignored（共 758）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-07 · 当前 **v1.17.0**（设置窗口重做 + 安装版 + 自动更新校验改进）· 测试 **760 passed + 1 ignored（共 761）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/QuLan-Barline.git` · 分支 **main** |
 | 当前版本 | **v1.17.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc` 4 处 + `installer/barline.nsi` 默认值，必须同步） |
-| 质量 | 测试 **758 个**（757 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
+| 质量 | 测试 **761 个**（760 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → `target\nsis\Barline_v<版本>_setup.exe` + `.sha256`；发布包放 `dist\` |
@@ -81,7 +81,6 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 - **已知范围**：v1.16.0 客户端只认 `.sha256`，因此 v1.17.0 Release 仍必须带 `Barline_v1.17.0_setup.exe.sha256`；从 v1.17.0 起优先用 GitHub digest，后续版本才可考虑不再上传 `.sha256`。
 
 ### 1.5 v1.17.0 发布信息
-
 - **版本号**：`Cargo.toml` / `Cargo.lock` / `assets/barline.rc`（4 处）/ `installer/barline.nsi` 默认值全部 1.17.0。
 - **门禁**：`-Task test` = 756 passed / 0 failed / 1 ignored；`-Task clippy`（`-D warnings`）0 警告。
 - **发布包（`dist\`）**：
@@ -90,6 +89,14 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
   - 自动更新用 `曲栏Barline_v1.17.0_setup.exe` + `.sha256`（与安装版同一文件）
 - **Release 资产**：GitHub 会过滤中文前缀，实际资产为 `Barline_v1.17.0.exe`、`Barline_v1.17.0_portable.exe`、`Barline_v1.17.0_setup.exe`、`Barline_v1.17.0_setup.exe.sha256`；Release 页 https://github.com/Yi-One1/QuLan-Barline/releases/tag/v1.17.0 。
 - **升级路径**：v1.16.0 安装版可直接「检查更新」升到 v1.17.0（本版仍带 `.sha256`）；v1.17.0 起校验优先读 GitHub digest。
+
+### 1.6 卡顿续查：前台进程名缓存（2026-12-07，未发版）
+
+- 1s 心跳每秒判「前台是不是截图工具」，原来每次都 `OpenProcess` + `QueryFullProcessImageNameW`（跨进程同步调用，安全软件挂钩时可能拖慢）。
+- 新增 `platform::capture::ProcessNameCache`：同一 PID 在 `limits::CAPTURE_NAME_CACHE_TTL_MS`（60s）内复用进程名；PID 变化立刻重查，`pid == 0` 不查也不缓存；TTL 只兜底 PID 复用。
+- 接入点 `App::detect_capture_with` 改为 `&mut self`；截图工具检测语义不变（进程名白名单 + 类名特征仍照常）。
+- 测试 **+3**（缓存复用 / PID 变化与 TTL 过期 / pid=0 不查询）；`-Task test` = 760 passed + 1 ignored，`-Task clippy` 0 警告。
+- 版本仍是 v1.17.0，待收尾时统一按 SemVer 判定是否 bump（本轮属内部性能优化，预计 PATCH）。
 
 ---
 
@@ -179,7 +186,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 1. **G7 遗留 P3 · D2**：前端灰态行（`.dimmed` + 按钮禁用）已实现；但「完全没有 AUMID 的会话」仍在枚举阶段被丢弃（`smtc.rs::enumerate_apps` 的 `if !aumid.is_empty()`），是否要显示成灰态行属产品口径，待定。
    - D6 `BlacklistOutcome::BadPath` 已有三条路径专测、D5 刷新按钮复位已有 `detectFailed` 接线锁测试，两项均已关闭。
-2. **卡顿续查**：`tick.probe`（每秒 `SHAppBarMessage`）偶发 24ms；`detect_capture` 的每秒 `OpenProcess` 可按 PID 缓存镜像名。
+2. **卡顿续查（剩一件）**：`tick.probe`（每秒 `SHAppBarMessage`）偶发 24ms，缺真机证据不盲改；`detect_capture` 的每秒 `OpenProcess` 已按 PID 缓存（见 §1.6）。
 3. **`note_state_jump()` seam 抽取**（测试工程债，可选）：当前靠源码静态断言 + 反向验证守着。
 4. **持续「报时长不报位置」播放器守卫**：连续 N 次 `(0,D)` 视为不报位置；当前日志 0 命中，等真机撞上再加。
 

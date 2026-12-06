@@ -307,6 +307,8 @@ pub struct App {
     /// 截图态（v1.2.0 / G5 问题 2）：前景窗口是截图工具时冻结「跟屏幕变」的两件事
     /// （背景采样 + 任务栏几何重排），其余刷新（进度 / 歌词 / 封面 / 动画）照常
     capture_frozen: bool,
+    /// 前台进程名缓存（卡顿续查）：同一 PID 在 TTL 内不重复 `OpenProcess`。
+    capture_name: crate::platform::capture::ProcessNameCache,
     /// 上一次记录的 `target_rect`（只在诊断日志里对比用，v1.2.0）
     logged_rect: RECT,
     /// 已经为当前这次「窗口实际位置漂移」记过日志（避免每秒刷屏，v1.2.0）
@@ -556,6 +558,7 @@ impl App {
             geom_failed: false,
             menu_open: false,
             capture_frozen: false,
+            capture_name: crate::platform::capture::ProcessNameCache::new(),
             logged_rect: target_rect,
             drift_logged: false,
             // 启动时先当作「刚采过」：首帧背景由随后的 `relayout` → `request_backdrop`
@@ -1118,13 +1121,20 @@ impl App {
     }
 
     /// 前景窗口是不是已知的截图工具（用**已经取好**的前台信息，不重复查询）。
-    fn detect_capture_with(&self, info: &crate::platform::capture::ForegroundInfo) -> bool {
+    ///
+    /// 进程名解析走 `ProcessNameCache`：同一 PID 在 TTL 内复用上次结果，
+    /// 1s 心跳不再每秒 `OpenProcess`（跨进程调用，可能被安全软件拖慢）。
+    fn detect_capture_with(&mut self, info: &crate::platform::capture::ForegroundInfo) -> bool {
         if info.pid == 0 {
             return false;
         }
         // 平台层不解析进程名（避免反向依赖 media），这里补上最后一步
-        let process = crate::media::launch::process_image_name(info.pid);
-        crate::platform::capture::is_capture_tool(&process, &info.class)
+        let process = self.capture_name.get(
+            info.pid,
+            Instant::now(),
+            crate::media::launch::process_image_name,
+        );
+        crate::platform::capture::is_capture_tool(process, &info.class)
     }
 
     /// `WM_SETTINGCHANGE` / `WM_THEMECHANGED`：壁纸或主题变了 → 立即重新采样。

@@ -48,6 +48,8 @@
 //! 因此对外结论统一由 [`is_foreground_fullscreen`] 给出：先排除
 //! [`SHELL_CLASSES`]，再做几何判定。两个纯函数都有单测锁住。
 
+use std::time::Instant;
+
 use windows::Win32::Foundation::RECT;
 
 /// 已知截图工具的**进程名**（小写，含 `.exe`）。
@@ -233,6 +235,56 @@ pub fn is_capture_tool(process: &str, class: &str) -> bool {
         return true;
     }
     !c.is_empty() && CAPTURE_CLASS_HINTS.iter().any(|hint| c.contains(hint))
+}
+
+/// 前台进程名缓存（卡顿续查，2026-12-07）。
+///
+/// 1s 心跳每秒都要判断「前台窗口是不是截图工具」，而 pid → 进程名要走
+/// `OpenProcess` 跨进程调用——安全软件挂钩时可能拖到几十毫秒，是随机卡顿的
+/// 候选来源之一。同一个 PID 在 TTL 内进程名不会变，缓存即可；PID 变了
+/// （切窗口 / 换应用）立刻重查，截图工具启动不会漏判。
+///
+/// TTL 只为兜底 PID 复用：旧进程退出后新进程可能拿到同一个 PID，
+/// 最多让错误进程名活 `limits::CAPTURE_NAME_CACHE_TTL_MS`。
+#[derive(Debug, Default)]
+pub struct ProcessNameCache {
+    pid: u32,
+    name: String,
+    at: Option<Instant>,
+}
+
+impl ProcessNameCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 取 `pid` 的进程名；缓存未命中或过期时调用 `fetch`。
+    ///
+    /// `pid == 0`（取不到前台窗口）直接返回空串且**不调用** `fetch`：
+    /// 空身份绝不能命中截图工具白名单。
+    pub fn get<F>(&mut self, pid: u32, now: Instant, fetch: F) -> &str
+    where
+        F: FnOnce(u32) -> String,
+    {
+        if pid == 0 {
+            self.pid = 0;
+            self.name.clear();
+            self.at = None;
+            return &self.name;
+        }
+        let ttl = u128::from(crate::config::defaults::limits::CAPTURE_NAME_CACHE_TTL_MS);
+        let fresh = self.pid == pid
+            && self
+                .at
+                .map(|at| now.saturating_duration_since(at).as_millis() < ttl)
+                .unwrap_or(false);
+        if !fresh {
+            self.name = fetch(pid);
+            self.pid = pid;
+            self.at = Some(now);
+        }
+        &self.name
+    }
 }
 
 #[cfg(test)]
@@ -501,5 +553,79 @@ mod tests {
         assert_eq!(info.rect, RECT::default());
         assert_eq!(info.monitor, RECT::default());
         assert!(!is_capture_tool(&info.class, &info.class));
+    }
+
+    // ------------------------------------- 卡顿续查：前台进程名缓存
+
+    #[test]
+    fn process_name_cache_reuses_same_pid_within_ttl() {
+        let mut cache = ProcessNameCache::new();
+        let t0 = Instant::now();
+        let mut calls = 0;
+
+        let first = cache
+            .get(42, t0, |pid| {
+                calls += 1;
+                format!("p{pid}.exe")
+            })
+            .to_string();
+        assert_eq!(first, "p42.exe");
+
+        let ttl = crate::config::defaults::limits::CAPTURE_NAME_CACHE_TTL_MS;
+        let second = cache
+            .get(42, t0 + std::time::Duration::from_millis(ttl - 1), |pid| {
+                calls += 1;
+                format!("other{pid}.exe")
+            })
+            .to_string();
+        assert_eq!(second, "p42.exe", "TTL 内同一 PID 必须复用缓存");
+        assert_eq!(calls, 1, "TTL 内不许重复 OpenProcess");
+    }
+
+    #[test]
+    fn process_name_cache_refetches_on_pid_change_or_ttl_expiry() {
+        let mut cache = ProcessNameCache::new();
+        let t0 = Instant::now();
+        let mut calls = 0;
+
+        let _ = cache.get(1, t0, |pid| {
+            calls += 1;
+            format!("p{pid}.exe")
+        });
+        // PID 变了：立刻重查（截图工具启动 / 切应用）
+        assert_eq!(
+            cache.get(2, t0, |pid| {
+                calls += 1;
+                format!("p{pid}.exe")
+            }),
+            "p2.exe"
+        );
+        assert_eq!(calls, 2);
+
+        // 同一 PID 但 TTL 到期：重查（兜底 PID 复用）
+        let ttl = crate::config::defaults::limits::CAPTURE_NAME_CACHE_TTL_MS;
+        let later = t0 + std::time::Duration::from_millis(ttl);
+        assert_eq!(
+            cache.get(2, later, |pid| {
+                calls += 1;
+                format!("late{pid}.exe")
+            }),
+            "late2.exe"
+        );
+        assert_eq!(calls, 3);
+    }
+
+    #[test]
+    fn process_name_cache_never_fetches_for_zero_pid() {
+        let mut cache = ProcessNameCache::new();
+        let mut called = false;
+        assert_eq!(
+            cache.get(0, Instant::now(), |_| {
+                called = true;
+                "should-not-run.exe".into()
+            }),
+            ""
+        );
+        assert!(!called, "pid=0 时绝不能调用 OpenProcess");
     }
 }

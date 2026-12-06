@@ -68,6 +68,12 @@ pub mod limits {
     /// **不受影响**：悬停进入 / 壁纸主题变化 / 几何变化 / 退出截图态 /
     /// 切换播放器导致的几何重排 —— 它们都直接投递采样，不等心跳。
     pub const BACKDROP_IDLE_MS: u64 = 3_000;
+    /// 前台进程名缓存 TTL（毫秒）。
+    ///
+    /// 1s 心跳每秒都要判断「前台是不是截图工具」，而 pid → 进程名要走
+    /// `OpenProcess` 跨进程调用；同一 PID 在 TTL 内只查一次。PID 变了立刻重查，
+    /// TTL 只兜底「旧进程退出后 PID 被复用」这种极小概率。
+    pub const CAPTURE_NAME_CACHE_TTL_MS: u64 = 60_000;
     /// 媒体轮询周期 —— **快层**：播放状态（G2 修复版起它只是三层里的一层）
     pub const MEDIA_POLL_MS: u64 = 500;
     /// 媒体轮询 —— **中层**：时间线（时长 + 位置）。UI 侧靠 `position_at` 本地外推，
