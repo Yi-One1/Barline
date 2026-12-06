@@ -403,6 +403,8 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
 .btn.primary:hover { filter: brightness(1.08); }
 .btn.danger { color: #C42B1C; }
 .btn:disabled { opacity: .5; cursor: default; }
+/* G5：「关于」里仓库 / 问题反馈 / 检查更新用的小号按钮 */
+.btn.compact { height: 26px; padding: 0 10px; font-size: 12px; }
 /* v1.2.3：快捷键每行的「恢复默认」小图标按钮（↺）。只加新类，不动 .btn 本体。 */
 .btn.icon {
   padding: 3px 8px; min-width: 28px; line-height: 16px;
@@ -440,6 +442,17 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
 .card > .about-line { padding: 6px var(--s4); }
 .card > .about-line + .about-line { border-top: 1px solid var(--border); }
 .about-line .k { color: var(--text-2); min-width: 88px; }
+.mono { font-variant-numeric: tabular-nums; }
+.about-value { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.about-status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.about-status-text.strong { color: var(--accent); font-weight: 600; }
+.about-notes { padding: 10px var(--s4) 12px; border-top: 1px solid var(--border); }
+.about-notes-title { margin-bottom: 4px; color: var(--text-2); font-size: 12px; }
+.about-notes-body {
+  max-height: 180px; overflow: auto;
+  color: var(--text-2); font-size: 12.5px; line-height: 1.6;
+  white-space: pre-wrap; user-select: text;
+}
 
 #toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(8px);
@@ -888,11 +901,67 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
     <section id="group-about">
       <h1 data-i18n="nav.about">关于</h1>
       <p class="sub" data-i18n="about.sub">曲栏 Barline —— Windows 11 任务栏媒体播控小组件。</p>
-      <div class="card">
-        <div class="about-line"><span class="k" data-i18n="about.version">版本</span><span id="about-version">—</span></div>
-        <div class="about-line"><span class="k" data-i18n="about.lyrics">歌词来源</span><span class="link" id="open-lrclib">lrclib.net</span><span class="link" id="open-netease" data-i18n="about.lyrics.netease">网易云音乐</span></div>
-        <div class="about-line"><span class="k" data-i18n="about.license">开源许可</span><span>MIT License</span></div>
-        <div class="about-line"><span class="k" data-i18n="about.thanks">致谢</span><span>Windows API · Direct2D · WebView2 · lrclib</span></div>
+
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="about.group.info">版本与作者</h2></div>
+        <div class="card">
+          <div class="about-line"><span class="k" data-i18n="about.product">产品</span><span data-i18n="about.product.name">曲栏 Barline</span></div>
+          <div class="about-line"><span class="k" data-i18n="about.version">版本</span><span class="mono" id="about-version">—</span></div>
+          <div class="about-line"><span class="k" data-i18n="about.author">作者</span><span>Yi-One1</span></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="about.group.repo">仓库与许可</h2></div>
+        <div class="card">
+          <div class="about-line">
+            <span class="k" data-i18n="about.repo">GitHub 仓库</span>
+            <span class="about-value">
+              <span class="link" id="open-repo">github.com/Yi-One1/QuLan-Barline</span>
+              <button type="button" class="btn compact" id="open-repo-btn" data-i18n="about.openRepo">打开仓库</button>
+            </span>
+          </div>
+          <div class="about-line">
+            <span class="k" data-i18n="about.issues">问题反馈</span>
+            <span class="about-value">
+              <span class="link" id="open-issues">github.com/Yi-One1/QuLan-Barline/issues</span>
+              <button type="button" class="btn compact" id="open-issues-btn" data-i18n="about.openIssues">问题反馈</button>
+            </span>
+          </div>
+          <div class="about-line"><span class="k" data-i18n="about.license">许可</span><span>MIT License</span></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="about.group.lyrics">歌词来源</h2></div>
+        <div class="card">
+          <div class="about-line"><span class="k">lrclib</span><span class="link" id="open-lrclib">lrclib.net</span></div>
+          <div class="about-line"><span class="k" data-i18n="about.lyrics.netease">网易云音乐</span><span class="link" id="open-netease">music.163.com</span></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="about.group.update">更新</h2></div>
+        <div class="card">
+          <div class="about-line">
+            <span class="k" data-i18n="about.update.status">状态</span>
+            <span class="about-status">
+              <span class="about-status-text" id="update-status">尚未检查。</span>
+              <button type="button" class="btn compact" id="check-update">检查更新</button>
+            </span>
+          </div>
+          <div class="about-notes" id="update-notes" hidden>
+            <div class="about-notes-title" data-i18n="update.notes">更新内容</div>
+            <div class="about-notes-body" id="update-notes-body"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="about.thanks">致谢</h2></div>
+        <div class="card">
+          <div class="about-line"><span class="k" data-i18n="about.builtWith">构建于</span><span>Windows API · Direct2D · WebView2 · lrclib</span></div>
+        </div>
       </div>
     </section>
     </main>
@@ -1016,9 +1085,28 @@ const I18N = {
     "general.dblclick": "双击打开设置",
     "general.dblclick.desc": "双击小组件的空白处、歌曲信息或歌词区域即可打开本窗口；播放按钮、封面和进度条不受影响。",
     "about.sub": "曲栏 Barline —— Windows 11 任务栏媒体播控小组件。",
-    "about.version": "版本", "about.lyrics": "歌词来源",
+    "about.product": "产品", "about.product.name": "曲栏 Barline",
+    "about.version": "版本", "about.author": "作者",
+    "about.group.info": "版本与作者",
+    "about.group.repo": "仓库与许可",
+    "about.repo": "GitHub 仓库", "about.openRepo": "打开仓库",
+    "about.issues": "问题反馈", "about.openIssues": "问题反馈",
+    "about.license": "许可",
+    "about.group.lyrics": "歌词来源",
     "about.lyrics.netease": "网易云音乐",
-    "about.license": "开源许可", "about.thanks": "致谢"
+    "about.group.update": "更新", "about.update.status": "状态",
+    "about.thanks": "致谢", "about.builtWith": "构建于",
+    "update.idle": "尚未检查。",
+    "update.check": "检查更新",
+    "update.checking": "正在检查…",
+    "update.checking.button": "正在检查…",
+    "update.latest": "已是最新版本。",
+    "update.available": "发现新版本 v{version}",
+    "update.openRelease": "打开发布页",
+    "update.error": "检查更新失败，请稍后重试。",
+    "update.retry": "重试",
+    "update.notes": "更新内容",
+    "update.noNotes": "未能获取更新内容，请到发布页查看。"
   },
   en: {
     "app.name": "Barline",
@@ -1119,9 +1207,28 @@ const I18N = {
     "general.dblclick": "Double-click to open settings",
     "general.dblclick.desc": "Double-click the empty area, the track info or the lyrics to open this window. Playback buttons, cover art and the progress bar are unaffected.",
     "about.sub": "Barline — a Windows 11 taskbar media widget.",
-    "about.version": "Version", "about.lyrics": "Lyrics",
+    "about.product": "Product", "about.product.name": "Barline",
+    "about.version": "Version", "about.author": "Author",
+    "about.group.info": "Version & author",
+    "about.group.repo": "Repository & license",
+    "about.repo": "GitHub repository", "about.openRepo": "Open repository",
+    "about.issues": "Issues", "about.openIssues": "Report an issue",
+    "about.license": "License",
+    "about.group.lyrics": "Lyrics sources",
     "about.lyrics.netease": "NetEase Cloud Music",
-    "about.license": "License", "about.thanks": "Built with"
+    "about.group.update": "Updates", "about.update.status": "Status",
+    "about.thanks": "Thanks", "about.builtWith": "Built with",
+    "update.idle": "Not checked yet.",
+    "update.check": "Check for updates",
+    "update.checking": "Checking…",
+    "update.checking.button": "Checking…",
+    "update.latest": "You're up to date.",
+    "update.available": "New version v{version} is available",
+    "update.openRelease": "Open release page",
+    "update.error": "Update check failed. Please try again later.",
+    "update.retry": "Retry",
+    "update.notes": "What's new",
+    "update.noNotes": "Could not load release notes; please check the release page."
   }
 };
 
@@ -1533,6 +1640,109 @@ function syncResetButtons() {
   });
 }
 
+/* ---------------- 关于页：检查更新（G5） ----------------
+   只在用户点「检查更新」时联网读 GitHub Releases；只读 tag / 发布说明，
+   不上报任何数据。发现新版本只打开发布页，下载与替换留给 G6。 */
+const RELEASES_API = "https://api.github.com/repos/Yi-One1/QuLan-Barline/releases?per_page=20";
+let updateCheckState = "idle"; // idle | checking | latest | available | error
+let latestRelease = null;
+
+function parseVersion(text) {
+  const m = String(text || "").match(/(\d+)\.(\d+)\.(\d+)/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+function compareVersion(a, b) {
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
+}
+
+function updateUi() {
+  const status = document.getElementById("update-status");
+  const btn = document.getElementById("check-update");
+  const notes = document.getElementById("update-notes");
+  const notesBody = document.getElementById("update-notes-body");
+  if (!status || !btn) return;
+
+  status.classList.toggle("strong", updateCheckState === "available");
+  if (updateCheckState === "checking") {
+    status.textContent = t("update.checking");
+    btn.textContent = t("update.checking.button");
+    btn.disabled = true;
+    if (notes) notes.hidden = true;
+  } else if (updateCheckState === "available" && latestRelease) {
+    status.textContent = t("update.available").replace("{version}", latestRelease.version);
+    btn.textContent = t("update.openRelease");
+    btn.disabled = false;
+    if (notes) notes.hidden = false;
+    if (notesBody) {
+      notesBody.textContent =
+        (latestRelease.notes || "").trim().slice(0, 1200) || t("update.noNotes");
+    }
+  } else if (updateCheckState === "latest") {
+    status.textContent = t("update.latest");
+    btn.textContent = t("update.check");
+    btn.disabled = false;
+    if (notes) notes.hidden = true;
+  } else if (updateCheckState === "error") {
+    status.textContent = t("update.error");
+    btn.textContent = t("update.retry");
+    btn.disabled = false;
+    if (notes) notes.hidden = true;
+  } else {
+    status.textContent = t("update.idle");
+    btn.textContent = t("update.check");
+    btn.disabled = false;
+    if (notes) notes.hidden = true;
+  }
+}
+
+async function checkForUpdates() {
+  // 发现新版本后，同一个按钮变成「打开发布页」
+  if (updateCheckState === "available") {
+    post({ type: "action", payload: "openReleases" });
+    return;
+  }
+  if (updateCheckState === "checking") return;
+
+  updateCheckState = "checking";
+  latestRelease = null;
+  updateUi();
+
+  try {
+    const res = await fetch(RELEASES_API, {
+      headers: { Accept: "application/vnd.github+json" },
+      // 用 AbortSignal.timeout 自带超时：页面契约只允许 toast 那一处定时器。
+      signal: AbortSignal.timeout(10000),
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const list = await res.json();
+    const current = (state && parseVersion(state.version)) || [0, 0, 0];
+    let best = null;
+    for (const rel of Array.isArray(list) ? list : []) {
+      if (!rel || rel.draft || rel.prerelease) continue;
+      const parsed = parseVersion(rel.tag_name);
+      if (!parsed || compareVersion(parsed, current) <= 0) continue;
+      if (!best || compareVersion(parsed, best.parsed) > 0) {
+        best = {
+          parsed,
+          version: parsed.join("."),
+          notes: rel.body || "",
+        };
+      }
+    }
+    latestRelease = best;
+    updateCheckState = best ? "available" : "latest";
+  } catch (e) {
+    updateCheckState = "error";
+  } finally {
+    updateUi();
+  }
+}
+
 /* 只切左栏页，不动分区（首次 state 没有 openSection 时用它做兜底同步）。 */
 function showRailPage(page) {
   const main = document.getElementById("nav-main");
@@ -1738,10 +1948,13 @@ function render() {
   // 关于 / 标题栏 / 左栏品牌区：版本号三处同源
   document.getElementById("titlebar-version").textContent = "v" + state.version;
   document.getElementById("brand-version").textContent = "v" + state.version;
-  document.getElementById("about-version").textContent = state.version;
+  document.getElementById("about-version").textContent = "v" + state.version;
 
   // G4：按 Rust 下发的 atDefaults 置灰每节的「恢复默认设置」
   syncResetButtons();
+
+  // G5：更新状态文案跟随语言（不重新联网）
+  updateUi();
 
   // G3：语言切换 / 配置回推后，若搜索词还在，按新文案重新过滤
   applySearch();
@@ -1995,6 +2208,12 @@ document.getElementById("storage-browse").addEventListener("click", () => post({
 document.getElementById("storage-reset").addEventListener("click", () => post({ type: "action", payload: "resetStorageDir" }));
 document.getElementById("open-lrclib").addEventListener("click", () => post({ type: "action", payload: "openLrclib" }));
 document.getElementById("open-netease").addEventListener("click", () => post({ type: "action", payload: "openNetease" }));
+// G5：关于页的仓库 / 问题反馈 / 检查更新
+document.getElementById("open-repo").addEventListener("click", () => post({ type: "action", payload: "openRepo" }));
+document.getElementById("open-repo-btn").addEventListener("click", () => post({ type: "action", payload: "openRepo" }));
+document.getElementById("open-issues").addEventListener("click", () => post({ type: "action", payload: "openIssues" }));
+document.getElementById("open-issues-btn").addEventListener("click", () => post({ type: "action", payload: "openIssues" }));
+document.getElementById("check-update").addEventListener("click", checkForUpdates);
 // v1.8.0 / R2：打开歌词缓存目录（路径点击与按钮同一个动作）
 document.getElementById("lyrics-cache-dir").addEventListener("click", () => post({ type: "action", payload: "openLyricsCacheDir" }));
 document.getElementById("lyrics-cache-open").addEventListener("click", () => post({ type: "action", payload: "openLyricsCacheDir" }));

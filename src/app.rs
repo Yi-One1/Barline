@@ -2237,6 +2237,12 @@ impl App {
                     );
                 }
             }
+            // v1.16.0（G5）：关于页的仓库 / 问题反馈 / 发布页
+            "openRepo" => open_external("https://github.com/Yi-One1/QuLan-Barline"),
+            "openIssues" => open_external("https://github.com/Yi-One1/QuLan-Barline/issues"),
+            "openReleases" => {
+                open_external("https://github.com/Yi-One1/QuLan-Barline/releases/latest")
+            }
             // v1.9.0（G7）：枚举"检测到的应用"（唯一两个触发点：
             // 首次进入黑名单分区 + 点「刷新」；零定时器、零轮询）
             "blacklistEnumerate" => {
@@ -4019,6 +4025,22 @@ fn client_xy(lp: LPARAM) -> (f32, f32) {
     (x, y)
 }
 
+/// 用系统默认浏览器打开一个固定 https 链接（关于页的仓库 / 问题 / 发布页）。
+fn open_external(url: &str) {
+    let w = to_wide(url);
+    // SAFETY: w 以 NUL 结尾且在本调用期间存活。
+    unsafe {
+        windows::Win32::UI::Shell::ShellExecuteW(
+            None,
+            windows::core::w!("open"),
+            windows::core::PCWSTR(w.as_ptr()),
+            windows::core::PCWSTR::null(),
+            windows::core::PCWSTR::null(),
+            windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+        );
+    }
+}
+
 fn current_hinstance() -> HINSTANCE {
     // SAFETY: 纯查询；失败时返回无效句柄，CreateWindowExW 会报错并被上层记录。
     match unsafe {
@@ -4167,6 +4189,18 @@ mod tests {
         ] {
             assert!(body.contains(needle), "恢复默认缺少系统副作用：{needle}");
         }
+    }
+
+    /// **v1.16.0 / G5 接线锁**：关于页三个固定外链必须真的有分支，
+    /// 否则点了没反应（action 未命中只会 log_debug）。
+    #[test]
+    fn about_external_links_are_wired() {
+        let src = include_str!("app.rs");
+        for action in ["\"openRepo\"", "\"openIssues\"", "\"openReleases\""] {
+            assert!(src.contains(action), "缺少 {action} 分支");
+        }
+        assert!(src.contains("https://github.com/Yi-One1/QuLan-Barline/releases/latest"));
+        assert!(src.contains("fn open_external(url: &str)"));
     }
 
     /// **v1.13.0 接线锁**：`media.mode` 必须走自己的入口，且入口内四件事都在。

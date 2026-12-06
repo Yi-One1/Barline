@@ -131,6 +131,40 @@ mod tests {
         assert!(INDEX_HTML.contains("\"common.reset\": \"Reset to defaults\""));
     }
 
+    /// v1.16.0 / G5：关于页分组重排 + 检查更新入口。
+    #[test]
+    fn about_page_groups_and_update_check_are_wired() {
+        for id in [
+            "about-version",
+            "open-repo",
+            "open-repo-btn",
+            "open-issues",
+            "open-issues-btn",
+            "check-update",
+            "update-status",
+            "update-notes",
+            "update-notes-body",
+        ] {
+            assert!(INDEX_HTML.contains(&format!("id=\"{id}\"")), "缺少 {id}");
+        }
+        for action in ["openRepo", "openIssues", "openReleases"] {
+            assert!(
+                INDEX_HTML.contains(&format!("\"{action}\"")),
+                "缺少动作 {action}"
+            );
+        }
+        assert!(INDEX_HTML.contains("function checkForUpdates"));
+        assert!(INDEX_HTML.contains("function compareVersion"));
+        assert!(INDEX_HTML.contains("api.github.com/repos/Yi-One1/QuLan-Barline/releases"));
+        // 双语状态
+        assert!(INDEX_HTML.contains("\"update.available\": \"发现新版本 v{version}\""));
+        assert!(
+            INDEX_HTML.contains("\"update.available\": \"New version v{version} is available\"")
+        );
+        // 关于页仍然没有恢复默认按钮
+        assert!(!INDEX_HTML.contains("data-reset=\"group-about\""));
+    }
+
     /// v1.9.0（G7）：七个分组（原六组 + `group-blacklist`）都必须存在。
     /// 原名 `html_has_all_six_groups` 随 G7 分区并入扩成七组（断言只增不减）。
     #[test]
