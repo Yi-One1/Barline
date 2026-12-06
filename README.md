@@ -2,13 +2,14 @@
 
 **Windows 10/11 任务栏媒体播控小组件**：一条贴着托盘区左侧的内嵌任务栏条带，逐像素透明，用 Rust + Direct2D 直接绘制——不注入 Explorer、不弹独立悬浮窗。
 
-> 界面示意如下（设置页 + 任务栏小组件）：
+**最新版本 [v1.16.0](https://github.com/Yi-One1/QuLan-Barline/releases/latest)** — 从 [Releases](https://github.com/Yi-One1/QuLan-Barline/releases) 下载：
 
-| 设置界面 | 任务栏小组件 |
-| --- | --- |
-| ![设置界面](assets/screenshots/settings.png) | ![任务栏小组件](assets/screenshots/widget.png) |
+- **安装版（推荐）** `曲栏Barline_v1.16.0.exe`：per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，带开始菜单快捷方式与卸载项，支持在「设置 → 关于」里**检查更新并一键升级**。
+- **便携版** `Barline_v1.16.0.exe`（约 1.25 MB，零运行时依赖）：双击即用，不写注册表；发现新版本时只打开发布页，不自动替换。
 
-**最新版本 [v1.15.0](https://github.com/Yi-One1/QuLan-Barline/releases/latest)** — 单文件绿色便携（约 1.1 MB，零运行时依赖），从 [Releases](https://github.com/Yi-One1/QuLan-Barline/releases) 下载 `Barline_v1.15.0.exe` 直接运行即可。
+> 自动更新只对安装版生效：安装版会把安装目录写到 `HKCU\Software\Barline\InstallDir`，程序据此判断是否需要下载安装包并用同一套 SHA-256 校验。
+
+> 界面截图：`assets/screenshots/` 里的实拍图来自 v1.15 及更早版本。v1.16.0 的设置窗口已重做为「功能页 / 设置页」两页式（40px 自绘标题栏、主题四档、搜索与每节恢复默认），截图待更新。
 
 ## 功能
 
@@ -29,7 +30,10 @@
 - **壁纸自适应对比度**：采样壁纸亮度自动切黑 / 白文字，歌手名动态 alpha 保 WCAG 4.5:1；带迟滞与二次确认，壁纸切换约 1 秒响应、阈值附近的抖动不会翻色（v1.2.0）
 - **系统托盘**：设置 / 显示隐藏小组件 / 拉黑当前应用（有播放时）/ 退出，语言随配置切换
 - **全局快捷键**：6 组，录制改绑，冲突检测（首启气泡提示一次）
-- **WebView2 设置页**：40px 自绘标题栏（图标 + 曲栏 + 版本 / 最小化·最大化·关闭）+ 186px 左栏，**功能页（歌词 / 音量 / 媒体筛选）与设置页（外观 / 快捷键 / 通用 / 关于）两页切换**；窗口可缩放，默认 880×620、最小 720×520；卡片式分组版式，Mica 圆角，明暗跟随系统，中英双语，配置写入即时生效；关窗再开回到上次停留的分区，进程重启后回到第一页（v1.12.0）；未装 WebView2 运行时时小组件本身不受影响
+- **WebView2 设置页**：40px 自绘标题栏（图标 + 曲栏 + 版本 / 最小化·最大化·关闭）+ 186px 左栏，**功能页（歌词 / 音量 / 媒体筛选）与设置页（外观 / 快捷键 / 通用 / 关于）两页切换**；窗口可缩放，默认 880×620、最小 720×520；卡片式分组版式，Mica 圆角，中英双语，配置写入即时生效；关窗再开回到上次停留的分区，进程重启后回到第一页（v1.12.0）；未装 WebView2 运行时时小组件本身不受影响
+- **窗口主题与搜索（v1.16.0）**：设置窗口可选**跟随系统 / 浅色 / 深色 / 自定义**四档，自定义档再选 5 种强调色；设置页支持 **Ctrl+F 搜索**分区；外观 / 歌词 / 音量 / 媒体筛选 / 快捷键 / 通用六节均有「恢复默认设置」（已是默认值时置灰）
+- **关于页与检查更新（v1.16.0）**：版本、仓库、问题反馈、歌词来源分组展示；点「检查更新」才联网查询 GitHub Releases，发现新版本可按安装版 / 便携版给出不同入口
+- **安装版与自动更新（v1.16.0）**：NSIS per-user 安装包，无需管理员；安装版在「关于」页可一键下载 → SHA-256 校验 → 静默安装并重启。请求的版本与下载地址都经过白名单校验，页面无法诱使程序下载任意文件
 
 ## 系统要求
 
@@ -39,18 +43,19 @@
 ## 构建方法
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build.ps1              # release 构建
-powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Task test   # 测试
-powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Task clippy # lint
+pwsh -NoProfile -File scripts\build.ps1                  # release 构建
+pwsh -NoProfile -File scripts\build.ps1 -Task test       # 测试
+pwsh -NoProfile -File scripts\build.ps1 -Task clippy     # lint
+pwsh -NoProfile -File scripts\build.ps1 -Task package    # release 构建 + NSIS 安装包 + SHA-256
 ```
 
 **必须经 `scripts/build.ps1`，不要裸跑 `cargo build`**：该脚本会把 MSVC 的 `link.exe` 与 Windows SDK 的 `LIB` / `INCLUDE` 注入环境。在 Git Bash / MSYS2 环境下裸跑时，PATH 里的 GNU coreutils `usr/bin/link.exe` 会抢占 MSVC 链接器，报 `link: extra operand` 之类的诡异错误。
 
-依赖：Rust 1.82+（MSVC 工具链）+ Visual Studio BuildTools（「使用 C++ 的桌面开发」工作负载）+ Windows SDK。产出单文件 `target\release\barline.exe`（约 1 MB，零运行时依赖，绿色便携）。
+依赖：Rust 1.82+（MSVC 工具链）+ Visual Studio BuildTools（「使用 C++ 的桌面开发」工作负载）+ Windows SDK。产出单文件 `target\release\barline.exe`（约 1.25 MB，零运行时依赖，绿色便携）；`-Task package` 另需 NSIS 3（`makensis`）。
 
-**产物目录约定**：编译产物在 `target\release\`；**面向用户的交付物（安装包 / 校验文件 / 发布说明）统一放 `deliverables\`**。
-`deliverables\` 与前端生态常见的 `dist\` 没有技术差异，只是语义更明确——「这里的东西是给用户拿走的」；
-`dist\` 更偏向「构建输出（可能还要再加工）」。本项目保留 `deliverables\`，发布时从该目录取包并记录 SHA256。
+**产物目录约定**：编译产物在 `target\release\`；`-Task package` 的安装包与 SHA-256 在 `target\nsis\`。
+**面向用户的发布包放 `dist\`**（v1.16.0 起）：命名 `曲栏Barline_v<版本>.exe`，同时保留安装器原始名 `Barline_v<版本>_setup.exe` 供自动更新精确匹配。
+`deliverables\` 是 v1.15.0 及更早版本的历史包归档（只增不删）。这两个目录都在 `.gitignore` 内，不进仓库。
 
 ## 默认快捷键
 
@@ -72,6 +77,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Task clippy # lint
   - `barline.log`
   - `WebView2\`（设置页用户数据，便携不污染系统）
 - **环境变量** `BARLINE_WIDGET_HOST`：`taskbar`（默认，挂成任务栏子窗口）/ `popup`（回退为旧的独立顶层窗口）。仅在排查兼容性问题时需要手动设置
+- **安装版标记**：安装程序把目录写到 `HKCU\Software\Barline\InstallDir`；程序据此判断「安装版 / 便携版」。自动更新下载的安装包放在 `%TEMP%\barline-update-<版本>\`，校验通过才会执行，失败会删除半成品
+- **预览退出联动**：用 `1. 一键启动预览.bat` 启动时设置 `BARLINE_PREVIEW=1`，程序会附着到启动它的 cmd 窗口；关闭 cmd 窗口，曲栏随之退出。正常双击启动不受影响
 
 ## 歌词缓存与来源
 

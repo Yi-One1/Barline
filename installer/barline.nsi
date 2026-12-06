@@ -1,7 +1,7 @@
 ﻿; 曲栏 Barline 安装脚本（v1.16.0 / G6）
 ;
 ; 由 scripts/build.ps1 -Task package 调用：
-;   makensis /DVERSION=1.15.0 barline.nsi
+;   makensis /DVERSION=1.16.0 barline.nsi
 ;
 ; 设计约束：
 ;   * per-user 安装到 %LOCALAPPDATA%\Programs\Barline，不需要管理员权限。
@@ -17,7 +17,7 @@ SetCompressor /SOLID lzma
 !include "MUI2.nsh"
 
 !ifndef VERSION
-    !define VERSION "1.15.0"
+    !define VERSION "1.16.0"
 !endif
 
 !define PRODUCT "曲栏 Barline"

@@ -3,12 +3,12 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档 | `docs/ARCHITECTURE.md` |
-| 版本 | v1.0（对应 PRD v0.0.1） |
+| 版本 | v1.0（对应 PRD v0.0.1）；2026-12-06 同步至 **v1.16.0** |
 | 作者 | 高见远（架构师） |
 | 上游输入 | `docs/PRD.md`（501 行 / 30 条需求 / P0 16 条） |
 | 下游产出 | `docs/TASKS.md`（20 个任务 / 5 个里程碑） |
 | 语言/框架 | Rust 2021 + `windows` 0.62.2 + `webview2-com` 0.39.1 |
-| 交付形态 | 便携版单 exe，目标 ≤ 8 MB，硬上限 10 MB，常驻 ≤ 40 MB |
+| 交付形态 | **per-user 安装版（NSIS）+ 便携版单 exe**；便携版目标 ≤ 8 MB，硬上限 10 MB，常驻 ≤ 40 MB |
 
 > 本文档中所有 Win32 / WinRT / COM 签名均已在 **windows 0.62.2 与 webview2-com-sys 0.39.1 的
 > 真实源码**中逐条核对（见 §2.3 验证清单），不是凭记忆书写。标注 `【实测】` 的结论有编译/运行证据。
@@ -2710,7 +2710,8 @@ SettingsService::open(config)
          → 返回，不创建窗口（小组件继续工作）
      注意：API 在 webview2_com_sys::Microsoft::Web::WebView2::Win32::*（§2.2 第 3 条）
   2. 若已有打开的设置窗口 → SetForegroundWindow 并返回
-  3. 创建宿主窗口（普通 WS_OVERLAPPEDWINDOW，尺寸取 config.window.settings_*）
+  3. 创建宿主窗口（`WS_OVERLAPPEDWINDOW` + `WM_NCCALCSIZE` 去掉系统非客户区，
+     页面自绘 40px 标题栏；默认 880×620，最小 720×520，见 §13.5）
   4. CreateCoreWebView2EnvironmentWithOptions(
         None,                                  // 用系统安装的运行时
         Some(user_data_folder),                // %LOCALAPPDATA%\Barline\WebView2
@@ -2724,7 +2725,7 @@ SettingsService::open(config)
         webview.add_WebMessageReceived(handler3)
         controller.add_AcceleratorKeyPressed(handler4)   // 快捷键录制用
         webview.NavigateToString(&HSTRING::from(assets::build_html(&config, lang)))
-  7. 关闭：controller.Close() → 释放所有 COM 引用 → DestroyWindow → 记录窗口尺寸到 config
+  7. 关闭：controller.Close() → 释放所有 COM 引用 → DestroyWindow（窗口尺寸使用固定默认值，不再写入配置）
 ```
 
 **为什么用 `NavigateToString` 而不是自定义 scheme**：
@@ -2759,6 +2760,11 @@ SettingsService::open(config)
 > `bridge::state_json()`（全量 `state`）+ `SettingsService::push(&str)`。
 > 早期文档里的 `HostMsg` 枚举**从未落地**（那是 M1 的占位类型，v1.8.1 已从代码删除）。
 > 下表保留为设计稿口径，字段名请以 `settings/bridge.rs` 与 `assets/ui/index.html` 为准。
+>
+> **v1.16.0 口径**：`Incoming` 仍是 `Set` / `Action` / `Record` 三类；`Action` 新增
+> `resetSection`、`installUpdate`、`windowDragStart`、`windowMinimize`、`windowMaximizeToggle`、
+> `windowClose`、`openRepo` / `openIssues` / `openReleases`。Rust→JS 的 `state_json` 增加
+> `ui.theme` / `ui.accent`、各节 `atDefaults`、`installed`、`windowState` 与更新进度字段。
 
 **Rust → JS**（`webview.PostWebMessageAsJson(&HSTRING::from(json))`）
 
@@ -2831,6 +2837,20 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 （tmp 文件 + `fs::rename` 原子替换）。拖动滑条会连续产生几十次写盘，
 这是 v1.x 以来的**既有行为**，不是本轮引入的；要改成去抖属于行为变更，
 不在 G6（清理）范围内，已登记为下一轮候选（见 `CLEANUP-G6-清单.md` D-1）。
+
+---
+
+### 13.5 v1.16.0 设置窗口重做（G1–G6）
+
+- **窗口壳**：保留 `WS_OVERLAPPEDWINDOW`，`WM_NCCALCSIZE` 去掉系统非客户区；`WM_NCHITTEST` 把四边 / 四角 8px 映射回 `HT*` 缩放区；页面自绘 40px 标题栏。拖动走页面 `mousedown` → `windowDragStart` → `begin_drag()`（`ReleaseCapture` + `WM_NCLBUTTONDOWN / HTCAPTION`），双击用两次 `mousedown` 500ms 间隔判定；`WM_GETMINMAXINFO` 最小 720×520（按 DPI 换算），默认 880×620。
+- **两页结构**：功能页（歌词 / 音量 / 媒体筛选）+ 设置页（外观 / 快捷键 / 通用 / 关于），左侧 186px 导航；7 个 section id、全部设置项与中英双语保留。
+- **窗口主题**：`config.ui.theme` = `follow / light / dark / custom`；`ui.accent` = `orange / pink / green / blue / purple`（仅 `custom` 生效）。页面由 `[data-theme]` 驱动，Rust 同步 DWM 明暗；只写 `cfg.ui`，不碰小组件 `cfg.appearance`。
+- **搜索**：`Ctrl+F` 聚焦设置页搜索框，只过滤分区（不拆卡片）；匹配分区标题 / 副标题 / 组标题 / 行标签与说明。
+- **恢复默认**：`resetSection` 按节恢复，并补齐自启注册表、DWM 明暗、热键重绑、托盘语言、小组件可见性等系统副作用；`atDefaults` 随 state 下发控制置灰。
+- **关于页与检查更新**：`openRepo` / `openIssues` / `openReleases` 三个固定外链；检查更新只在点击时请求 GitHub Releases API（10 秒超时、跳过 draft/prerelease）。
+- **自动更新**（`src/update.rs` + `update/{download,sha256}.rs`）：安装版判定 = 当前 exe 父目录等于 `HKCU\Software\Barline\InstallDir`；Release 资产名精确匹配 `Barline_v<版本>_setup.exe` 与 `.sha256`；WinHTTP 下载（允许跨主机 302）→ SHA-256 校验 → `/S` 静默安装并退出当前进程。版本号、URL、文件名三重校验，页面注入无法让程序下载任意文件。
+- **打包**：`installer/barline.nsi` + `scripts/build.ps1 -Task package`；NSIS per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，开始菜单快捷方式 + 卸载项，安装前 `taskkill` 旧进程。
+- **预览退出联动**：`BARLINE_PREVIEW=1` 时 `main.rs` 在 `log::init()` 前 `AttachConsole(ATTACH_PARENT_PROCESS)`；关闭启动它的 cmd 窗口，曲栏随 `CTRL_CLOSE_EVENT` 一起退出。
 
 ---
 
@@ -3080,12 +3100,14 @@ powershell -ExecutionPolicy Bypass -File scripts/build.ps1 -Task check
 
 ### 17.3 明确不在本设计范围内（P2，本期不做）
 
-- 安装版打包（MSI/EXE）
+> **v1.16.0 更新**：安装版打包与自动更新**已实现**（见 §13.5），下列剩余项仍属 P2。
+
+- ~~安装版打包（MSI/EXE）~~ ✅ v1.16.0 完成（NSIS per-user）
 - 多显示器同时显示小组件
 - 歌词手动偏移校准（±0.5s）
 - 双击手势自定义
 - 备用歌词源 / 自建代理
-- 自动更新
+- ~~自动更新~~ ✅ v1.16.0 完成（安装版）
 
 ---
 
