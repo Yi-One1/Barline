@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档 | `docs/ARCHITECTURE.md` |
-| 版本 | v1.0（对应 PRD v0.0.1）；2026-12-07 同步至 **v1.17.1** |
+| 版本 | v1.0（对应 PRD v0.0.1）；2026-12-07 同步至 **v1.18.0** |
 | 作者 | 高见远（架构师） |
 | 上游输入 | `docs/PRD.md`（501 行 / 30 条需求 / P0 16 条） |
 | 下游产出 | `docs/TASKS.md`（20 个任务 / 5 个里程碑） |
@@ -2851,6 +2851,15 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **自动更新**（`src/update.rs` + `update/{download,sha256}.rs`）：安装版判定 = 当前 exe 父目录等于 `HKCU\Software\Barline\InstallDir`；Release 资产名精确匹配 `Barline_v<版本>_setup.exe`。校验优先使用 GitHub 资产元数据的 `digest`（`sha256:<hex>`），缺失时回退下载同名 `.sha256`。WinHTTP 下载（允许跨主机 302）→ SHA-256 校验 → `/S` 静默安装并退出当前进程。版本号、URL、文件名与哈希格式四重校验，页面注入无法让程序下载任意文件。
 - **打包**：`installer/barline.nsi` + `scripts/build.ps1 -Task package`；输出 `target\nsis\曲栏Barline_v<版本>_setup.exe` + `.sha256`（上传 GitHub 后中文前缀会被过滤为 `Barline_v<版本>_setup.exe`）。NSIS per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，开始菜单快捷方式 + 卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，`曲栏Barline.lnk`），安装前 `taskkill` 旧进程。
 - **预览退出联动**：`BARLINE_PREVIEW=1` 时 `main.rs` 在 `log::init()` 前 `AttachConsole(ATTACH_PARENT_PROCESS)`；关闭启动它的 cmd 窗口，曲栏随 `CTRL_CLOSE_EVENT` 一起退出。
+
+### 13.6 v1.18.0 设置界面细化
+
+- **主题色变量统一**：`assets/ui/index.html` 用 `--raw-orange/pink/green/blue/purple` 五套原始色，派生强调色色块；`applyUiTheme` 把当前强调色写到 `data-accent-dot`，「自定义」磁贴预览圆点随强调色切换。
+- **卡片分组**：16 张卡片统一包进 `.group`，配 `.group-head`（标题 + 右侧操作区）；重复说明收敛为一行，完整细节挂组标题 `title` 提示。
+- **左栏图标**：隐藏 SVG sprite 内 10 个 `<symbol id="ico-*">`（16 设计盒、`currentColor`、1.5 描边），左栏用 `<use href="#ico-*">` 引用，杜绝字符图标回归。
+- **Win11 控件规格**：`:focus-visible` 2px 强调色 + 2px 偏移；`prefers-reduced-motion` 降级；开关 40×23（滑块 15、行程 17）；滑条 168px、行右侧控件区最小 168px、下拉 28px、常规按钮 30px / 紧凑 24px。
+- **少选项控件**：选项 ≤3 的下拉改为 `.seg` 分段控件（`role="radio"` + `aria-checked` + 方向键 + 单个 tabIndex）；单选项（调节范围）改为静态值文本。
+- **契约测试**：`src/settings/assets.rs` 锁住图标 sprite、组标题数量、Win11 规格、分段控件与 `.bat` 字节级约束（CRLF / 无 BOM / 全 ASCII）。
 
 ---
 

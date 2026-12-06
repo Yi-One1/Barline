@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-07 · 当前 **v1.17.1**（另有未发版的 UI 重做，见 §1.5）· 测试 **761 passed + 1 ignored（共 762）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-07 · 当前 **v1.18.0** · 测试 **764 passed + 1 ignored（共 765）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -13,8 +13,8 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 |---|---|
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/QuLan-Barline.git` · 分支 **main** |
-| 当前版本 | **v1.17.1**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc` 4 处 + `installer/barline.nsi` 默认值，必须同步） |
-| 质量 | 测试 **762 个**（761 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
+| 当前版本 | **v1.18.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc` 4 处 + `installer/barline.nsi` 默认值，必须同步） |
+| 质量 | 测试 **765 个**（764 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → `target\nsis\曲栏Barline_v<版本>_setup.exe` + `.sha256`；发布包放 `dist\` |
@@ -43,6 +43,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 第十二轮 | **设置窗口重做 G1–G6 + 安装版 + 自动更新** | **v1.16.0** |
 | 第十三轮 | **自动更新改用 GitHub digest；安装器可选桌面快捷方式** | **v1.17.0** |
 | 第十四轮 | **文档校准 + 前台进程名缓存（卡顿续查）** | **v1.17.1** |
+| 第十五轮 | **设置界面重做：主题色 / 组标题 / SVG 图标 / Win11 规范 / 分段控件** | **v1.18.0** |
 
 ### 1.2 v1.16.0 设置窗口重做（G1–G6，历史）
 
@@ -70,7 +71,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
   - 卸载器补 `SetShellVarContext current`，确保按当前用户桌面路径删除。
 - 测试：**+2**（`parse_digest` 格式、digest-only 请求解析；另加安装器桌面快捷方式契约断言）；**756 passed + 1 ignored**；`clippy -D warnings` 0 警告。
 
-### 1.4 v1.17.1 文档校准 + 进程名缓存（本轮）
+### 1.4 v1.17.1 文档校准 + 进程名缓存（上一轮）
 
 - **过程**：用户按组验收，每组「实现 → 补测试 → 全量门禁 → 本地单提交」；G1、G2 用户均回复「没问题」；G3 由用户拍板不做。
 - **G1 文档校准**（提交 `715f38d`）：
@@ -91,7 +92,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 - **Release 资产**：GitHub 会过滤中文前缀，实际资产为 `Barline_v1.17.1.exe`、`Barline_v1.17.1_portable.exe`、`Barline_v1.17.1_setup.exe`、`Barline_v1.17.1_setup.exe.sha256`；Release 页 https://github.com/Yi-One1/QuLan-Barline/releases/tag/v1.17.1 。
 - **旧客户端兼容**：v1.16.x 只认 `.sha256`，所以本版必须带 `Barline_v1.17.1_setup.exe.sha256`；v1.17.0 起客户端优先读 GitHub digest。
 
-### 1.5 v1.18.0 UI 重做（进行中，未发版）
+### 1.5 v1.18.0 UI 重做（已完成）
 
 用户提出 5 项界面问题，按组推进；每组全量测试 + clippy 通过后本地提交、用户验收。
 
@@ -101,6 +102,12 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 - **G4 Win11 规范修正 + 细节打磨**（已完成，含一轮返工）：补全局 `:focus-visible`（2px 强调色、偏移 2px）与 `prefers-reduced-motion`；开关改为 Win11 规格 40×23（滑块 15px、行程 17px）；滑条 168px、行右侧控件区最小 168px、下拉高 28px、常规按钮 30px / 紧凑 24px；新增 `windows_11_control_specs_are_locked` 契约测试。预览日志脚本改为轮询 `barline` 进程，程序退出（含被下一次启动关闭）后脚本立即返回，旧 cmd 窗口自动关闭。
   - **返工（首轮验收后）**：歌词「本地歌词目录」与「检测到的应用」的操作按钮移到组标题右侧，删除独占整行的空行；媒体筛选改为「使用名单」行 + 黑/白名单分段控件；进程名输入改两行式（标签/说明/输入在左，添加/清空在右）；缓存路径独立成一行可点文本；外观 2 个、音量 2 个、语言 1 个少选项下拉框改为分段控件（支持方向键），单选项「调节范围」改为静态值；测试 **764 passed + 1 ignored**。
   - **预览 bat 乱码修复**：`.bat` 中的中文 `rem` 注释在中文 Windows 的 GBK 控制台下被错误解码，个别字节对会让 cmd 把注释后半截当命令执行；注释全部改为 ASCII 英文，并新增字节级契约（CRLF、无 BOM、全 ASCII），测试 **764 passed + 1 ignored**。
+- **版本判定**：新增可见 UI 能力（SVG 图标、组标题、分段控件、Win11 焦点态）属向下兼容的功能性新增 → **MINOR → v1.18.0**。
+- **门禁**：`-Task test` = 764 passed / 0 failed / 1 ignored（共 765）；`-Task clippy`（`-D warnings`）0 警告。
+- **发布包（`dist\`）**：
+  - 安装版 `曲栏Barline_v1.18.0.exe` = 582,522 B，SHA256 `68792C7EAD22E7227B9B4DD89317BC45EFB47137C37EBBC83C9C9038A7767B6F`
+  - 便携版 `曲栏Barline_v1.18.0_portable.exe` = 1,292,800 B，SHA256 `26224D0F59476D4C4B8A520A33BBD2168C0EBB79A0401D93FCB824D84D43772D`
+  - 自动更新用 `曲栏Barline_v1.18.0_setup.exe` + `.sha256`（与安装版同一文件）
 
 ---
 
@@ -236,7 +243,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 4.3 发布包现状
 
-- **`dist\`（唯一发布目录）**：当前 `v1.17.1` 的安装版 / 便携版 / `曲栏Barline_v1.17.1_setup.exe` + `.sha256`，以及 v1.1.10 起的历史包与发布说明，**只增不删**。所有打包文件名都带「曲栏Barline」中英文名。
+- **`dist\`（唯一发布目录）**：当前 `v1.18.0` 的安装版 / 便携版 / `曲栏Barline_v1.18.0_setup.exe` + `.sha256`，以及 v1.1.10 起的历史包与发布说明，**只增不删**。所有打包文件名都带「曲栏Barline」中英文名。
 - `v1.14.0`–`v1.14.2` 是图标功能的中间构建物，**不是有效发布包**。
 - ⚠️ `v1.0.0`、`v1.1.0`–`v1.1.9` 已不在磁盘（早前清理误删，目录在 `.gitignore` 内无法恢复）。
 - exe 哈希不可复现，不作身份凭证；交付身份写「源码全文件 + 字节数 + 资源版本」。
@@ -247,7 +254,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **761 个测试**（760 passed + 1 ignored）。
+- 当前 **765 个测试**（764 passed + 1 ignored）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ---
