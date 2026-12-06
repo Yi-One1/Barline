@@ -3,7 +3,7 @@ rem Barline dev launcher: close the running instance, build latest code, then ru
 rem Usage: double-click me anytime to check the newest changes (incremental build, fast if unchanged).
 rem
 rem v1.11.0 preview flow notes:
-rem  - The exe is BUILT, not packaged: nothing is copied into deliverables\ here.
+rem  - The exe is BUILT, not packaged: nothing is copied into dist\ here.
 rem  - Version stays at the previous release number during acceptance; the bump and
 rem    the packaged exe happen once, after you accept the result.
 rem  - Always release profile, never debug: D2D + per-pixel transparency + 1s sampling

@@ -56,7 +56,7 @@ pwsh -NoProfile -File scripts\build.ps1 -Task package    # release 构建 + NSIS
 **产物目录约定**：编译产物在 `target\release\`；`-Task package` 的安装包与 SHA-256 在 `target\nsis\`。
 **面向用户的发布包放 `dist\`**（v1.16.0 起）：本地命名为 `曲栏Barline_v<版本>.exe`，同时保留安装器原始名 `Barline_v<版本>_setup.exe` 供自动更新精确匹配，便携版为 `Barline_v<版本>_portable.exe`。
 Release 页上，带中文的安装包会被 GitHub 过滤成 `Barline_v<版本>.exe`。
-`deliverables\` 是 v1.15.0 及更早版本的历史包归档（只增不删）。`dist\` 与 `deliverables\` 都在 `.gitignore` 内，不进仓库。
+`dist\` 同时存放历史包（v1.1.10 起）与当前发布包，只增不删；该目录在 `.gitignore` 内，不进仓库。
 
 ## 默认快捷键
 

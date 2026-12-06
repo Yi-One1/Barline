@@ -77,7 +77,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 ### 2.1 铁律（不可违反）
 
 1. **构建**：只走 `scripts/build.ps1`（PowerShell 7），禁裸 cargo；该脚本注入 MSVC `link.exe` 与 Windows SDK 的 `LIB` / `INCLUDE`。
-2. **交付**：发版 bump 版本（全部位置）+ 出包；`dist\` 放当前发布包，`deliverables\` 历史包只增不删。**用户明确说「不打包/不发 Release」时按当轮指令执行**。
+2. **交付**：发版 bump 版本（全部位置）+ 出包；`dist\` 放全部发布包（历史 + 当前），只增不删。**用户明确说「不打包/不发 Release」时按当轮指令执行**。
 3. **本机安全约束**：禁 `reg.exe` / `Add-Type` / `cmd.exe`；注册表读取用 Rust API；结束进程用 `Stop-Process -Name barline -Force`；不自行启动 exe、不截屏替代用户验收。
 4. **文档纪律**：验收通过后同步 `progress.md` + 受影响的 PRD / README / ARCHITECTURE。
 5. **验收纪律**：用户真人验收为准，工程师自测只是第一层；不要用「测试通过」代替「行为正确」。
@@ -204,8 +204,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 4.3 发布包现状
 
-- **`dist\`（v1.16.0 起）**：`曲栏Barline_v1.16.0.exe`（安装版）、`Barline_v1.16.0_portable.exe`（便携版）、`Barline_v1.16.0_setup.exe` + `.sha256`（自动更新资产），以及各自的 `.sha256`。
-- **`deliverables\`（历史归档）**：v1.1.10 起的 51 个 `曲栏Barline_vX.Y.Z.exe`，**只增不删**；当前最新为 `v1.15.0`。
+- **`dist\`（唯一发布目录）**：当前 `v1.16.0` 的安装版 / 便携版 / `Barline_v1.16.0_setup.exe` + `.sha256`，以及 v1.1.10 起的历史包与发布说明，**只增不删**。
 - `v1.14.0`–`v1.14.2` 是图标功能的中间构建物，**不是有效发布包**。
 - ⚠️ `v1.0.0`、`v1.1.0`–`v1.1.9` 已不在磁盘（早前清理误删，目录在 `.gitignore` 内无法恢复）。
 - exe 哈希不可复现，不作身份凭证；交付身份写「源码全文件 + 字节数 + 资源版本」。
@@ -225,6 +224,6 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 1. 先读本文件；`git status` / `git log --oneline -8` 确认干净与进度。
 2. 检查 `gh auth status` 与 `git remote -v`；推送优先 SSH。
 3. 按用户新任务分组推进；每组「实现 → 补测试 → 跑 `-Task test` + `-Task clippy` → 更新文档 → 单提交 → 停下给验收步骤」，用户说「没问题」再做下一组。
-4. 工程师不启动 exe、不动 `deliverables\` / `dist\`、不 commit；提交、出包、发布归主理人。
+4. 工程师不启动 exe、不动 `dist\`、不 commit；提交、出包、发布归主理人。
 5. 用户报「没反应 / 卡顿」类问题：**先读日志**（§4.2）+ 设计对照实验，别先改代码。
 6. 收尾：全量 `test` + `clippy`，同步文档，按需提交推送、升版本、出包、发 Release。
