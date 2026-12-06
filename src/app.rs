@@ -1899,6 +1899,23 @@ impl App {
     /// 由页面发来。枚举跑在媒体线程，UI 线程零参与；`other =>` 仍然只 log_debug，
     /// 所以新 action **必须**在这里真的加一条分支（否则请求会静默消失）。
     fn run_settings_action(&mut self, action: &str) {
+        // G1：自绘标题栏的三个窗口按钮。它们只操作设置窗口本身，
+        // 与小组件、配置都没有关系，所以放在所有业务动作之前。
+        match action {
+            "windowMinimize" => {
+                self.settings.minimize();
+                return;
+            }
+            "windowMaximizeToggle" => {
+                self.settings.toggle_maximize();
+                return;
+            }
+            "windowClose" => {
+                self.on_settings_close_request();
+                return;
+            }
+            _ => {}
+        }
         // 歌词目录逐行「更改…」：browseLyricsDir:<idx>
         if let Some(idx) = action
             .strip_prefix("browseLyricsDir:")
@@ -4555,6 +4572,31 @@ mod tests {
         assert!(
             obody.contains("self.last_section.unwrap_or(FIRST_SECTION)"),
             "打开设置必须优先用 last_section，缺省才回第一个分区"
+        );
+    }
+
+    /// **G1 接线锁**：自绘标题栏的三个按钮必须在 `run_settings_action` 里有分支。
+    ///
+    /// 这类动作一旦漏接，点击就是「静默消失」——页面上看不出异常，
+    /// 只有用户发现最小化/关闭没反应。needle 用 `concat!` 拆开，防自喂。
+    #[test]
+    fn settings_window_controls_are_wired() {
+        let src = include_str!("app.rs");
+        for needle in [
+            concat!("\"windowMini", "mize\""),
+            concat!("\"windowMaximize", "Toggle\""),
+            concat!("\"window", "Close\""),
+        ] {
+            assert!(src.contains(needle), "设置页窗口控制缺少分支：{needle}");
+        }
+        let at = src
+            .find("fn run_settings_action(")
+            .expect("找不到 run_settings_action");
+        let body = &src[at..(at + 1200).min(src.len())];
+        assert!(
+            body.contains("self.settings.minimize()")
+                && body.contains("self.settings.toggle_maximize()"),
+            "窗口控制动作必须真的调到 SettingsService 的入口"
         );
     }
 

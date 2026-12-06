@@ -11,29 +11,38 @@
    ============================================================ */
 :root {
   --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
-  --accent: #0078D4;
+  --accent: #0067C0;
   --bg: #F3F3F3;
+  --rail: #F3F3F3;
   --card: #FFFFFF;
   --border: #E5E5E5;
+  --border-strong: #D6D6D6;
   --text: #1A1A1A;
-  --text-2: #5D5D5D;
+  --text-2: #5C5C5C;
+  --text-3: #8A8A8A;
   --nav-sel: #FFFFFF;
-  --nav-hover: #EAEAEA;
-  --track: #E5E5E5;
+  --nav-hover: rgba(0,0,0,.045);
+  --track: #C9C9C9;
   --ctl: #FFFFFF;
   --ctl-border: #D6D6D6;
-  --shadow: 0 1px 2px rgba(0,0,0,.04);
+  --shadow: 0 1px 2px rgba(0,0,0,.06);
+  --radius-card: 12px;
+  --radius-ctl: 8px;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #202020;
+    --rail: #202020;
     --card: #2B2B2B;
     --border: #3A3A3A;
+    --border-strong: #4A4A4A;
     --text: #F0F0F0;
     --text-2: #A8A8A8;
+    --text-3: #8F8F8F;
     --nav-sel: #333333;
-    --nav-hover: #2A2A2A;
-    --track: #3A3A3A;
+    --nav-hover: rgba(255,255,255,.055);
+    --track: #4A4A4A;
     --ctl: #323232;
     --ctl-border: #4A4A4A;
     --shadow: none;
@@ -42,68 +51,143 @@
 * { box-sizing: border-box; }
 html, body {
   margin: 0; padding: 0; height: 100%;
-  font-family: var(--font); font-size: 14px; line-height: 20px;
+  font-family: var(--font); font-size: 13.5px; line-height: 1.5;
   color: var(--text); background: var(--bg);
   -webkit-font-smoothing: antialiased;
-  user-select: none;
+  user-select: none; overflow: hidden;
 }
-.app { display: flex; height: 100%; }
+.app { display: flex; flex-direction: column; height: 100%; }
 
-/* ---------------- 左侧导航 ---------------- */
-nav {
-  width: 260px; flex: 0 0 260px; padding: 12px 8px;
-  display: flex; flex-direction: column; gap: 2px;
-  border-right: 1px solid var(--border);
+/* ---------------- 自绘标题栏（40px） ----------------
+   原生标题栏由 WM_NCCALCSIZE 去掉，这一行才是窗口外壳：
+   左侧图标 + 产品名 + 版本，右侧最小化 / 最大化 / 关闭。
+   拖动交给 `-webkit-app-region: drag`（WebView2 内置），按钮区必须 no-drag。 */
+.titlebar {
+  flex: none; display: flex; align-items: center; height: 40px;
+  background: var(--rail); border-bottom: 1px solid var(--border);
+  -webkit-app-region: drag;
 }
+.titlebar-brand {
+  display: flex; align-items: center; gap: var(--s2);
+  height: 100%; min-width: 0; padding: 0 var(--s3);
+}
+.titlebar-logo { width: 18px; height: 18px; display: block; flex: none; }
+.titlebar-name { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.titlebar-version {
+  font-size: 11.5px; color: var(--text-3); white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.titlebar-drag { flex: 1; height: 100%; }
+.win-controls { display: flex; height: 100%; -webkit-app-region: no-drag; }
+.win-btn {
+  width: 46px; height: 100%; padding: 0; border: 0;
+  display: grid; place-items: center;
+  background: transparent; color: var(--text-2); cursor: default;
+  transition: background-color .12s ease, color .12s ease;
+}
+.win-btn:hover { background: var(--nav-hover); color: var(--text); }
+.win-btn:active { background: rgba(0,0,0,.08); }
+.win-btn-close:hover, .win-btn-close:active { background: #C42B1C; color: #fff; }
+.win-btn svg[hidden] { display: none; }
+
+/* ---------------- 左栏 + 内容区 ----------------
+   186px 固定左栏（BarWright 同款）。两页共用同一条左栏：
+   功能页 = 歌词 / 音量 / 媒体筛选；设置页 = 外观 / 快捷键 / 通用 / 关于。 */
+.shell { display: grid; grid-template-columns: 186px minmax(0, 1fr); flex: 1; min-height: 0; }
+nav.rail {
+  display: flex; flex-direction: column; min-height: 0;
+  padding: var(--s3) var(--s2) var(--s2);
+  background: var(--rail); border-right: 1px solid var(--border);
+}
+.rail-page { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 2px; }
+.rail-page[hidden] { display: none; }
 nav .brand {
-  display: flex; align-items: center; gap: 10px;
-  padding: 10px 12px 16px; font-size: 15px; font-weight: 600;
+  display: flex; align-items: center; gap: var(--s2);
+  padding: var(--s1) var(--s2) var(--s4);
 }
-nav .brand .logo {
-  width: 24px; height: 24px; flex: 0 0 24px; display: block;
-  color: var(--text);
+nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
+.brand-text { min-width: 0; }
+.brand-name {
+  font-size: 13px; font-weight: 600; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
 }
-nav button {
-  position: relative; display: flex; align-items: center; gap: 10px;
-  width: 100%; padding: 9px 12px; border: 0; border-radius: 6px;
-  background: transparent; color: var(--text);
+.brand-sub {
+  font-size: 11px; color: var(--text-3); white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav button {
+  position: relative; display: flex; align-items: center; gap: var(--s2);
+  width: 100%; height: 32px; padding: 0 var(--s2);
+  border: 0; border-radius: var(--radius-ctl);
+  background: transparent; color: var(--text-2);
   font-family: var(--font); font-size: 13px; text-align: left; cursor: pointer;
+  transition: background-color .12s ease, color .12s ease;
 }
-nav button:hover { background: var(--nav-hover); }
-nav button.active { background: var(--nav-sel); box-shadow: var(--shadow); font-weight: 600; }
-nav button.active::before {
-  content: ""; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
-  width: 3px; height: 16px; border-radius: 2px; background: var(--accent);
+.nav button:hover { background: var(--nav-hover); color: var(--text); }
+.nav button.active {
+  background: var(--nav-sel); color: var(--text);
+  font-weight: 600; box-shadow: var(--shadow);
 }
-nav button .ico { width: 16px; text-align: center; opacity: .85; font-size: 14px; }
+.nav button.active::before {
+  content: ""; position: absolute; left: 0; top: 8px; bottom: 8px;
+  width: 2px; border-radius: 2px; background: var(--accent);
+}
+.nav button .ico {
+  width: 16px; text-align: center; opacity: .85; font-size: 14px; flex: none;
+}
+.nav button.active .ico { opacity: 1; color: var(--accent); }
+.rail-top { display: flex; flex-direction: column; gap: var(--s2); margin-bottom: var(--s2); }
+.rail-foot { margin-top: auto; padding: var(--s2) 0 0; }
+.settings-entry {
+  display: flex; align-items: center; gap: var(--s2);
+  width: 100%; height: 32px; padding: 0 var(--s2);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-ctl);
+  background: var(--card); color: var(--text-2);
+  font-family: var(--font); font-size: 13px; text-align: left; cursor: pointer;
+  transition: background-color .12s ease, color .12s ease;
+}
+.settings-entry:hover { background: var(--nav-hover); color: var(--text); }
+.settings-entry .ico { width: 16px; text-align: center; font-size: 14px; flex: none; }
 
 /* ---------------- 右侧内容 ---------------- */
-main { flex: 1; overflow-y: auto; padding: 24px 32px 48px; }
+main { min-width: 0; overflow-y: auto; overflow-x: hidden; padding: var(--s5) var(--s6) var(--s6); }
 main::-webkit-scrollbar { width: 12px; }
-main::-webkit-scrollbar-thumb { background: var(--border); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; }
+main::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; }
 section { display: none; max-width: 720px; }
 section.active { display: block; }
-h1 { font-size: 24px; line-height: 32px; font-weight: 600; margin: 0 0 4px; }
-.sub { color: var(--text-2); font-size: 13px; margin: 0 0 20px; }
+h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 4px; }
+.sub { color: var(--text-3); font-size: 13px; margin: 0 0 var(--s5); }
 
-.card {
-  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
-  padding: 16px; margin-bottom: 12px; box-shadow: var(--shadow);
+/* 节 / 组 / 行：组标题在卡片**外面**（与卡片里的行标题拉开层级），
+   卡片 12px 圆角、行 12/16 内边距——与 BarWright 同款版式。 */
+.group + .group { margin-top: 22px; }
+.group-head { margin: 0 calc(var(--s4) + 1px) var(--s2); }
+.group-title {
+  margin: 0; font-size: 14.5px; font-weight: 650;
+  letter-spacing: .01em; color: var(--text);
 }
-.card > h2 { font-size: 14px; font-weight: 600; margin: 0 0 12px; }
+.card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius-card); overflow: hidden; box-shadow: var(--shadow);
+}
+.card > .list { padding: var(--s3) var(--s4); }
+.card > .desc { padding: 0 var(--s4) var(--s3); }
+.card > .list + .row { border-top: 1px solid var(--border); }
 .row {
   display: flex; align-items: center; justify-content: space-between;
-  gap: 16px; padding: 10px 0; min-height: 40px;
+  gap: var(--s4); padding: var(--s3) var(--s4); min-height: 48px;
 }
 .row + .row { border-top: 1px solid var(--border); }
-.row .label { font-size: 13px; }
-.row .desc { font-size: 12px; color: var(--text-2); margin-top: 2px; }
-.row .right { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.row.end { justify-content: flex-end; }
+.row .label { font-size: 13.5px; font-weight: 500; }
+.row .desc { font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
+.row .right { display: flex; align-items: center; gap: var(--s2); flex: 0 0 auto; }
 
 /* v1.1.22：「显示歌词」关闭时，依赖歌词的整块降透明度（含标题与描述文字）。
    交互由 JS 写 disabled 属性拦住，这里只负责视觉；主开关本身不加 dimmed。 */
-.row, .card { transition: opacity .12s ease; }
-.row.dimmed, .card.dimmed { opacity: .45; }
+.group, .row, .card { transition: opacity .12s ease; }
+.group.dimmed, .row.dimmed, .card.dimmed { opacity: .45; }
 
 /* v1.11.0 / D2：黑名单「检测到的应用」里的灰态行。
    此前 JS 给行加了 .item.dimmed（index.html 的 renderDetected），但这里只写了
@@ -183,6 +267,8 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
 .row .desc.link { color: var(--accent); cursor: pointer; }
 .row .desc.link:hover { text-decoration: underline; }
 .about-line { display: flex; gap: 8px; font-size: 13px; padding: 6px 0; }
+.card > .about-line { padding: 6px var(--s4); }
+.card > .about-line + .about-line { border-top: 1px solid var(--border); }
 .about-line .k { color: var(--text-2); min-width: 88px; }
 
 #toast {
@@ -195,49 +281,106 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
 </style>
 </head>
 <body>
+<!-- 品牌图标几何：与小组件 / 托盘 / exe 资源**同一份几何**（src/render/icon_geom.rs）。
+     96 单位设计盒；白色满幅圆角底 + 紫→红平滑彩虹渐变。标题栏与左栏都引用这一份，
+     改这里必须同步 icon_geom.rs —— 单测会比对几何与色标。 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="barline-logo" viewBox="0 0 96 96" data-icon="barline-note">
+      <defs>
+        <linearGradient id="barline-rainbow" gradientUnits="userSpaceOnUse"
+                        x1="4.934" y1="48" x2="91.066" y2="48">
+          <stop offset="0" stop-color="#8B5CF6"/>
+          <stop offset="0.166667" stop-color="#3B82F6"/>
+          <stop offset="0.333333" stop-color="#06B6D4"/>
+          <stop offset="0.5" stop-color="#22C55E"/>
+          <stop offset="0.666667" stop-color="#FACC15"/>
+          <stop offset="0.833333" stop-color="#F97316"/>
+          <stop offset="1" stop-color="#EF4444"/>
+        </linearGradient>
+      </defs>
+      <rect x="0.5" y="0.5" width="95" height="95" rx="20.9" fill="#FFFFFF"
+            stroke="#E5E7EB" stroke-width="1" vector-effect="non-scaling-stroke"/>
+      <g fill="url(#barline-rainbow)">
+        <ellipse cx="18.615" cy="68.11" rx="15.51" ry="11.564" transform="rotate(-45 18.615 68.11)"/>
+        <ellipse cx="67.594" cy="59.04" rx="15.51" ry="11.564" transform="rotate(-45 67.594 59.04)"/>
+        <rect x="29.272" y="13.514" width="3.628" height="54.596" rx="1.814"/>
+        <rect x="77.797" y="0.487" width="3.628" height="58.553" rx="1.814"/>
+        <path d="M29.726 13.879 L81.426 0 L81.426 13.923 L29.726 27.802 Z"/>
+        <rect x="4.934" y="90.6" width="86.132" height="5.4" rx="2.7"/>
+      </g>
+    </symbol>
+  </defs>
+</svg>
 <div class="app">
-  <nav>
-    <div class="brand">
-      <!-- 品牌图标：与小组件 / 托盘 / exe 资源**同一份几何**（src/render/icon_geom.rs）。
-           坐标系 = 96 单位设计盒；白色满幅圆角底 + 紫→红平滑彩虹渐变。
-           渐变端点贴着音符墨迹左右缘（x1/x2 与 gradient_span 一致），
-           改这里必须同步 icon_geom.rs —— 有一条单测会比对几何与色标。 -->
-      <svg class="logo" viewBox="0 0 96 96" role="img" aria-label="曲栏" data-icon="barline-note">
-        <defs>
-          <linearGradient id="barline-rainbow" gradientUnits="userSpaceOnUse"
-                          x1="4.934" y1="48" x2="91.066" y2="48">
-            <stop offset="0" stop-color="#8B5CF6"/>
-            <stop offset="0.166667" stop-color="#3B82F6"/>
-            <stop offset="0.333333" stop-color="#06B6D4"/>
-            <stop offset="0.5" stop-color="#22C55E"/>
-            <stop offset="0.666667" stop-color="#FACC15"/>
-            <stop offset="0.833333" stop-color="#F97316"/>
-            <stop offset="1" stop-color="#EF4444"/>
-          </linearGradient>
-        </defs>
-        <rect x="0.5" y="0.5" width="95" height="95" rx="20.9" fill="#FFFFFF"
-              stroke="#E5E7EB" stroke-width="1" vector-effect="non-scaling-stroke"/>
-        <g fill="url(#barline-rainbow)">
-          <ellipse cx="18.615" cy="68.11" rx="15.51" ry="11.564" transform="rotate(-45 18.615 68.11)"/>
-          <ellipse cx="67.594" cy="59.04" rx="15.51" ry="11.564" transform="rotate(-45 67.594 59.04)"/>
-          <rect x="29.272" y="13.514" width="3.628" height="54.596" rx="1.814"/>
-          <rect x="77.797" y="0.487" width="3.628" height="58.553" rx="1.814"/>
-          <path d="M29.726 13.879 L81.426 0 L81.426 13.923 L29.726 27.802 Z"/>
-          <rect x="4.934" y="90.6" width="86.132" height="5.4" rx="2.7"/>
-        </g>
-      </svg>
-      <span data-i18n="app.name">曲栏</span>
+  <header class="titlebar">
+    <div class="titlebar-brand">
+      <svg class="titlebar-logo" viewBox="0 0 96 96"><use href="#barline-logo"/></svg>
+      <span class="titlebar-name" data-i18n="app.name">曲栏</span>
+      <span class="titlebar-version" id="titlebar-version">—</span>
     </div>
-    <button data-group="group-appearance" class="active"><span class="ico">◐</span><span data-i18n="nav.appearance">外观</span></button>
-    <button data-group="group-lyrics"><span class="ico">♪</span><span data-i18n="nav.lyrics">歌词</span></button>
-    <button data-group="group-volume"><span class="ico">🔊</span><span data-i18n="nav.volume">音量</span></button>
-    <button data-group="group-blacklist"><span class="ico">⊘</span><span data-i18n="nav.blacklist">媒体筛选</span></button>
-    <button data-group="group-hotkeys"><span class="ico">⌨</span><span data-i18n="nav.hotkeys">快捷键</span></button>
-    <button data-group="group-general"><span class="ico">⚙</span><span data-i18n="nav.general">通用</span></button>
-    <button data-group="group-about"><span class="ico">ⓘ</span><span data-i18n="nav.about">关于</span></button>
-  </nav>
+    <div class="titlebar-drag"></div>
+    <div class="win-controls">
+      <button type="button" class="win-btn" id="win-min" aria-label="最小化">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+             stroke-width="1.3" stroke-linecap="round"><path d="M3.5 8h9"/></svg>
+      </button>
+      <button type="button" class="win-btn" id="win-max" aria-label="最大化">
+        <svg class="ico-max" width="16" height="16" viewBox="0 0 16 16" fill="none"
+             stroke="currentColor" stroke-width="1.3"><rect x="3.5" y="3.5" width="9" height="9" rx="1"/></svg>
+        <svg class="ico-restore" width="16" height="16" viewBox="0 0 16 16" fill="none"
+             stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" hidden>
+          <rect x="3.5" y="5.5" width="7" height="7" rx="1"/>
+          <path d="M6 5.5V3.5h6.5V10h-2"/>
+        </svg>
+      </button>
+      <button type="button" class="win-btn win-btn-close" id="win-close" aria-label="关闭">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+             stroke-width="1.3" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      </button>
+    </div>
+  </header>
 
-  <main>
+  <div class="shell">
+    <nav class="rail" aria-label="曲栏导航">
+      <div class="rail-page" id="nav-main">
+        <div class="brand">
+          <svg class="logo" viewBox="0 0 96 96" role="img" aria-label="曲栏">
+            <use href="#barline-logo"/>
+          </svg>
+          <div class="brand-text">
+            <div class="brand-name" data-i18n="app.name">曲栏</div>
+            <div class="brand-sub" id="brand-version">—</div>
+          </div>
+        </div>
+        <div class="nav">
+          <button type="button" data-group="group-lyrics"><span class="ico">♪</span><span data-i18n="nav.lyrics">歌词</span></button>
+          <button type="button" data-group="group-volume"><span class="ico">🔊</span><span data-i18n="nav.volume">音量</span></button>
+          <button type="button" data-group="group-blacklist"><span class="ico">⊘</span><span data-i18n="nav.blacklist">媒体筛选</span></button>
+        </div>
+        <div class="rail-foot">
+          <button type="button" class="settings-entry" id="open-settings-page">
+            <span class="ico">⚙</span><span data-i18n="nav.settings">设置</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="rail-page" id="nav-settings" hidden>
+        <div class="rail-top">
+          <button type="button" class="settings-entry" id="back-to-main">
+            <span class="ico">‹</span><span data-i18n="nav.back">返回</span>
+          </button>
+        </div>
+        <div class="nav">
+          <button type="button" data-group="group-appearance" class="active"><span class="ico">◐</span><span data-i18n="nav.appearance">外观</span></button>
+          <button type="button" data-group="group-hotkeys"><span class="ico">⌨</span><span data-i18n="nav.hotkeys">快捷键</span></button>
+          <button type="button" data-group="group-general"><span class="ico">⚙</span><span data-i18n="nav.general">通用</span></button>
+          <button type="button" data-group="group-about"><span class="ico">ⓘ</span><span data-i18n="nav.about">关于</span></button>
+        </div>
+      </div>
+    </nav>
+
+    <main>
     <!-- ==================== 外观 ==================== -->
     <section id="group-appearance" class="active">
       <h1 data-i18n="nav.appearance">外观</h1>
@@ -313,30 +456,34 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-local-first"><span class="track"></span><span class="knob"></span></label></div>
         </div>
       </div>
-      <div class="card" id="lyrics-dirs-card" data-dep="lyrics">
-        <h2 data-i18n="lyrics.dirs">本地歌词目录</h2>
-        <div class="list" id="dirs"></div>
-        <div class="row" style="margin-top:8px">
-          <div class="desc" data-i18n="lyrics.dirs.desc">扫描这些目录里的 .lrc 文件（含子目录）。</div>
-          <button class="btn" id="dir-add" data-i18n="lyrics.dirs.add">添加</button>
+      <div class="group" data-dep="lyrics">
+        <div class="group-head"><h2 class="group-title" data-i18n="lyrics.dirs">本地歌词目录</h2></div>
+        <div class="card" id="lyrics-dirs-card">
+          <div class="list" id="dirs"></div>
+          <div class="row">
+            <div class="desc" data-i18n="lyrics.dirs.desc">扫描这些目录里的 .lrc 文件（含子目录）。</div>
+            <button class="btn" id="dir-add" data-i18n="lyrics.dirs.add">添加</button>
+          </div>
         </div>
       </div>
       <!-- v1.8.0 / R2：歌词磁盘缓存（只读卡片；路径与占用都由 Rust 下发，JS 不拼路径） -->
-      <div class="card" id="lyrics-cache-card" data-dep="lyrics">
-        <h2 data-i18n="lyrics.cache">歌词磁盘缓存</h2>
-        <div class="row">
-          <div><div class="label" data-i18n="lyrics.cache.path">缓存位置</div>
-            <div class="desc link" id="lyrics-cache-dir" title="">—</div></div>
-          <div class="right">
-            <button class="btn danger" id="lyrics-cache-clear" data-i18n="lyrics.cache.clear">清空缓存</button>
-            <button class="btn" id="lyrics-cache-open" data-i18n="lyrics.cache.open.hint">点击打开文件夹</button>
+      <div class="group" data-dep="lyrics">
+        <div class="group-head"><h2 class="group-title" data-i18n="lyrics.cache">歌词磁盘缓存</h2></div>
+        <div class="card" id="lyrics-cache-card">
+          <div class="row">
+            <div><div class="label" data-i18n="lyrics.cache.path">缓存位置</div>
+              <div class="desc link" id="lyrics-cache-dir" title="">—</div></div>
+            <div class="right">
+              <button class="btn danger" id="lyrics-cache-clear" data-i18n="lyrics.cache.clear">清空缓存</button>
+              <button class="btn" id="lyrics-cache-open" data-i18n="lyrics.cache.open.hint">点击打开文件夹</button>
+            </div>
           </div>
-        </div>
-        <div class="row">
-          <!-- ⚠ #lyrics-cache-usage 刻意**不带** data-i18n：render() 会把所有
-               [data-i18n] 元素重写成 t(key)，带上去就会把动态占用文本打回模板串 -->
-          <div><div class="label" id="lyrics-cache-usage">—</div>
-            <div class="desc" data-i18n="lyrics.cache.desc">命中的歌词按歌曲缓存在这里，命中就不再联网。单条 30 天过期，总量超过 5 MB 时自动删最旧的。这个文件夹可以安全删除——删掉后下次播放会重新查找并缓存；配置文件与已经保存到本地歌词目录的 .lrc 都不受影响。</div></div>
+          <div class="row">
+            <!-- ⚠ #lyrics-cache-usage 刻意**不带** data-i18n：render() 会把所有
+                 [data-i18n] 元素重写成 t(key)，带上去就会把动态占用文本打回模板串 -->
+            <div><div class="label" id="lyrics-cache-usage">—</div>
+              <div class="desc" data-i18n="lyrics.cache.desc">命中的歌词按歌曲缓存在这里，命中就不再联网。单条 30 天过期，总量超过 5 MB 时自动删最旧的。这个文件夹可以安全删除——删掉后下次播放会重新查找并缓存；配置文件与已经保存到本地歌词目录的 .lrc 都不受影响。</div></div>
+          </div>
         </div>
       </div>
     </section>
@@ -400,19 +547,21 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
         <div class="desc" id="filter-mode-desc"></div>
       </div>
 
-      <div class="card" id="filter-card">
-        <h2 id="filter-title">黑名单</h2>
-        <div class="list" id="filter-items"></div>
-        <div class="row" style="margin-top:8px">
-          <div class="desc" data-i18n="filter.hint.match">只按进程名匹配，大小写不敏感；可不带 .exe；填完整路径只取文件名。从「检测到的应用」里加入最稳。</div>
-          <div class="right">
-            <input type="text" id="filter-input" list="blacklist-candidates" data-i18n-placeholder="filter.placeholder">
-            <datalist id="blacklist-candidates"></datalist>
-            <button class="btn primary" id="filter-add" data-i18n="filter.add">添加</button>
-            <button class="btn danger" id="filter-clear" data-i18n="filter.clear">清空</button>
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" id="filter-title">黑名单</h2></div>
+        <div class="card" id="filter-card">
+          <div class="list" id="filter-items"></div>
+          <div class="row">
+            <div class="desc" data-i18n="filter.hint.match">只按进程名匹配，大小写不敏感；可不带 .exe；填完整路径只取文件名。从「检测到的应用」里加入最稳。</div>
+            <div class="right">
+              <input type="text" id="filter-input" list="blacklist-candidates" data-i18n-placeholder="filter.placeholder">
+              <datalist id="blacklist-candidates"></datalist>
+              <button class="btn primary" id="filter-add" data-i18n="filter.add">添加</button>
+              <button class="btn danger" id="filter-clear" data-i18n="filter.clear">清空</button>
+            </div>
           </div>
+          <div class="desc" data-i18n="blacklist.hint.browser">提示：浏览器的进程名通常是 msedge.exe、chrome.exe，不是 edge.exe。</div>
         </div>
-        <div class="desc" data-i18n="blacklist.hint.browser">提示：浏览器的进程名通常是 msedge.exe、chrome.exe，不是 edge.exe。</div>
       </div>
 
       <div class="card" id="detected-card">
@@ -439,12 +588,14 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
           <div class="right"><label class="switch"><input type="checkbox" id="hotkeys-enabled"><span class="track"></span><span class="knob"></span></label></div>
         </div>
       </div>
-      <div class="card">
-        <h2 data-i18n="hotkeys.list">按键绑定</h2>
-        <div id="hotkey-rows"></div>
-        <div class="row" style="margin-top:8px">
-          <div class="desc" data-i18n="hotkeys.hint">冲突项会标红，但仍可保留（系统层面不生效）。</div>
-          <button class="btn" id="hotkeys-reset" data-i18n="hotkeys.reset">全部恢复默认</button>
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="hotkeys.list">按键绑定</h2></div>
+        <div class="card">
+          <div id="hotkey-rows"></div>
+          <div class="row">
+            <div class="desc" data-i18n="hotkeys.hint">冲突项会标红，但仍可保留（系统层面不生效）。</div>
+            <button class="btn" id="hotkeys-reset" data-i18n="hotkeys.reset">全部恢复默认</button>
+          </div>
         </div>
       </div>
     </section>
@@ -500,7 +651,8 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
         <div class="about-line"><span class="k" data-i18n="about.thanks">致谢</span><span>Windows API · Direct2D · WebView2 · lrclib</span></div>
       </div>
     </section>
-  </main>
+    </main>
+  </div>
 </div>
 <div id="toast"></div>
 
@@ -513,6 +665,7 @@ const I18N = {
     "app.name": "曲栏",
     "nav.appearance": "外观", "nav.lyrics": "歌词", "nav.volume": "音量",
     "nav.hotkeys": "快捷键", "nav.general": "通用", "nav.about": "关于",
+    "nav.settings": "设置", "nav.back": "返回",
     "appearance.sub": "小组件的背景、缩放与显示位置。",
     "appearance.bg.hover": "悬停背景", "appearance.bg.hover.desc": "鼠标悬停时的底色；选「半透明」时用下方滑条调节深浅。",
     "appearance.bg.hover.alpha": "悬停不透明度",
@@ -592,6 +745,7 @@ const I18N = {
     "app.name": "Barline",
     "nav.appearance": "Appearance", "nav.lyrics": "Lyrics", "nav.volume": "Volume",
     "nav.hotkeys": "Hotkeys", "nav.general": "General", "nav.about": "About",
+    "nav.settings": "Settings", "nav.back": "Back",
     "appearance.sub": "Background, scaling and where the widget shows up.",
     "appearance.bg.hover": "Hover background", "appearance.bg.hover.desc": "Background while hovering; pick Translucent and adjust with the slider below.",
     "appearance.bg.hover.alpha": "Hover opacity",
@@ -950,11 +1104,31 @@ function renderCandidates() {
 }
 
 /* ---------------- 导航 ---------------- */
+/* 左栏两页：功能页 = 歌词 / 音量 / 媒体筛选；设置页 = 外观 / 快捷键 / 通用 / 关于。
+   两页共用同一条左栏，切换只换左栏里显示哪一组按钮。 */
+const PAGE_OF = {
+  "group-lyrics": "main",
+  "group-volume": "main",
+  "group-blacklist": "main",
+  "group-appearance": "settings",
+  "group-hotkeys": "settings",
+  "group-general": "settings",
+  "group-about": "settings"
+};
+
+/* 只切左栏页，不动分区（首次 state 没有 openSection 时用它做兜底同步）。 */
+function showRailPage(page) {
+  const main = document.getElementById("nav-main");
+  const settings = document.getElementById("nav-settings");
+  if (main) main.hidden = page !== "main";
+  if (settings) settings.hidden = page !== "settings";
+}
+
 /* 分区激活的唯一入口（v1.9.0 / G7）：nav 点击与 openSection 一次性直达
    共用同一条路径——保证「托盘设置直达黑名单分区」后列表不空
    （分区激活 → 首次枚举，同一个 detectedLoaded 守卫）。 */
 function activateNav(group) {
-  document.querySelectorAll("nav button").forEach((b) => b.classList.remove("active"));
+  document.querySelectorAll("nav button[data-group]").forEach((b) => b.classList.remove("active"));
   document.querySelectorAll("section").forEach((s) => s.classList.remove("active"));
   const btn = document.querySelector('nav button[data-group="' + group + '"]');
   if (btn) btn.classList.add("active");
@@ -965,10 +1139,12 @@ function activateNav(group) {
   // 于是侧栏正常、右侧整片空白。这里回退到第一个分区：宁可停在默认页，
   // 也不给用户一个空窗口。`firstGroup !== group` 防自递归（首项也找不到时不再套）。
   if (!btn || !sec) {
-    const first = document.querySelector("nav button");
+    const first = document.querySelector("nav button[data-group]");
     const firstGroup = first && first.dataset.group;
     if (firstGroup && firstGroup !== group) return activateNav(firstGroup);
   }
+  // G1：左栏跟着分区切页（外观/快捷键/通用/关于 在设置页，其余在功能页）。
+  showRailPage(PAGE_OF[group] === "settings" ? "settings" : "main");
   // v1.12.0 / G1b：把当前分区告诉 Rust，关窗再开时恢复到这一页。
   // 只在内存里记（不写 config）——进程重启后回到第一个分区。
   // 未知分区会被 Rust 侧 accept_section() 丢弃，这里不必先校验。
@@ -982,9 +1158,19 @@ function activateNav(group) {
   firstState = false;
 }
 
-document.querySelectorAll("nav button").forEach((btn) => {
+document.querySelectorAll("nav button[data-group]").forEach((btn) => {
   btn.addEventListener("click", () => activateNav(btn.dataset.group));
 });
+
+/* 「设置」入口 → 设置页第一项；「返回」→ 功能页第一项。 */
+const openSettingsPage = document.getElementById("open-settings-page");
+if (openSettingsPage) {
+  openSettingsPage.addEventListener("click", () => activateNav("group-appearance"));
+}
+const backToMain = document.getElementById("back-to-main");
+if (backToMain) {
+  backToMain.addEventListener("click", () => activateNav("group-lyrics"));
+}
 
 /* ---------------- 快捷键文本化 ---------------- */
 function bindingText(b) {
@@ -1079,7 +1265,9 @@ function render() {
     ? `${effective}（${t("storage.pending")}：${configured}）`
     : effective;
 
-  // 关于
+  // 关于 / 标题栏 / 左栏品牌区：版本号三处同源
+  document.getElementById("titlebar-version").textContent = "v" + state.version;
+  document.getElementById("brand-version").textContent = "v" + state.version;
   document.getElementById("about-version").textContent = state.version;
 }
 
@@ -1324,6 +1512,28 @@ document.getElementById("lyrics-cache-clear").addEventListener("click", () => {
 });
 document.getElementById("detected-refresh").addEventListener("click", requestDetect);
 
+/* ---------------- 自绘标题栏的窗口按钮（G1） ----------------
+   三个按钮都只发 action，真正的最小化/最大化/关闭由 Rust 的 SettingsService 执行；
+   最大化图标的状态由 Rust 在 WM_SIZE 后推 windowState 切换。 */
+function setMaximized(maximized) {
+  const btn = document.getElementById("win-max");
+  if (!btn) return;
+  const maxIco = btn.querySelector(".ico-max");
+  const restoreIco = btn.querySelector(".ico-restore");
+  if (maxIco) {
+    if (maximized) maxIco.setAttribute("hidden", "");
+    else maxIco.removeAttribute("hidden");
+  }
+  if (restoreIco) {
+    if (maximized) restoreIco.removeAttribute("hidden");
+    else restoreIco.setAttribute("hidden", "");
+  }
+  btn.setAttribute("aria-label", maximized ? "还原" : "最大化");
+}
+document.getElementById("win-min").addEventListener("click", () => post({ type: "action", payload: "windowMinimize" }));
+document.getElementById("win-max").addEventListener("click", () => post({ type: "action", payload: "windowMaximizeToggle" }));
+document.getElementById("win-close").addEventListener("click", () => post({ type: "action", payload: "windowClose" }));
+
 /* ---------------- 消息接收 ---------------- */
 if (window.chrome && chrome.webview) {
   chrome.webview.addEventListener("message", (e) => {
@@ -1340,7 +1550,8 @@ if (window.chrome && chrome.webview) {
         activateNav(state.openSection);
       } else if (firstState) {
         firstState = false;
-        const active = document.querySelector("nav button.active");
+        const active = document.querySelector("nav button[data-group].active");
+        if (active && active.dataset.group) showRailPage(PAGE_OF[active.dataset.group]);
         if (active && active.dataset.group === "group-lyrics") requestCacheStats();
       }
     } else if (msg.type === "cacheStats") {
@@ -1362,6 +1573,8 @@ if (window.chrome && chrome.webview) {
       // 退路，否则按钮永远灰着，用户只能关窗重开设置。
       const btn = document.getElementById("detected-refresh");
       if (btn) btn.disabled = false;
+    } else if (msg.type === "windowState") {
+      setMaximized(!!(msg.payload && msg.payload.maximized));
     } else if (msg.type === "toast") {
       toast(msg.payload.text);
     }

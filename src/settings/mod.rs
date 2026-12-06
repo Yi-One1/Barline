@@ -20,10 +20,14 @@ pub mod webview;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW, IsIconic,
-    IsWindow, LoadIconW, RegisterClassW, SetWindowLongPtrW, ShowWindow, GWLP_USERDATA, SW_RESTORE,
-    SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_SIZE, WNDCLASSW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW, GetWindowRect,
+    IsIconic, IsWindow, IsZoomed, LoadIconW, RegisterClassW, SetWindowLongPtrW, ShowWindow,
+    GWLP_USERDATA, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCLIENT, HTLEFT, HTRIGHT, HTTOP,
+    HTTOPLEFT, HTTOPRIGHT, MINMAXINFO, NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
+    SM_CYSIZEFRAME, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_CLOSE, WM_DESTROY, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WNDCLASSW,
     WS_OVERLAPPEDWINDOW,
 };
 
@@ -73,12 +77,64 @@ const DWMSBT_MAINWINDOW: u32 = 2;
 /// `DWMWCP_ROUND`。
 const DWMWCP_ROUND: u32 = 2;
 
+/// 默认窗口尺寸（逻辑像素，96 DPI 基准）。
+const DEFAULT_SIZE: (i32, i32) = (880, 620);
+/// 最小窗口尺寸（逻辑像素）——低于这个尺寸，左栏 + 内容区就挤不下了。
+pub const MIN_SIZE: (i32, i32) = (720, 520);
+/// 缩放边框最窄 4 物理像素（高 DPI 下按系统边框走）。
+const MIN_RESIZE_BORDER: i32 = 4;
+
+/// 逻辑像素 → 物理像素（`ptMinTrackSize` 与命中测试都用物理像素）。
+fn scale_for_dpi(v: i32, dpi: u32) -> i32 {
+    if dpi == 0 {
+        v
+    } else {
+        (v as i64 * dpi as i64 / 96) as i32
+    }
+}
+
+/// 可拖拽缩放边框的宽度（物理像素）。
+fn resize_border(dpi: u32) -> i32 {
+    let dpi = if dpi == 0 { 96 } else { dpi };
+    // SAFETY: 两个 system-metric 查询都是纯读取。
+    let frame = unsafe { GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) };
+    let pad = unsafe { GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) };
+    (frame + pad).max(MIN_RESIZE_BORDER)
+}
+
+/// 命中测试（纯函数，便于单测）：返回 `HT*` 常量。
+///
+/// 去掉非客户区后，系统的缩放边框也跟着没了；这里按边带把四边与四角
+/// 重新映射回 `HTLEFT` 等，鼠标才能拖动窗口边缘缩放。最大化时整窗不可缩放。
+pub fn hit_test(x: i32, y: i32, rect: RECT, border: i32, maximized: bool) -> u32 {
+    if maximized {
+        return HTCLIENT;
+    }
+    let left = x < rect.left + border;
+    let right = x >= rect.right - border;
+    let top = y < rect.top + border;
+    let bottom = y >= rect.bottom - border;
+    match (left, right, top, bottom) {
+        (true, _, true, _) => HTTOPLEFT,
+        (_, true, true, _) => HTTOPRIGHT,
+        (true, _, _, true) => HTBOTTOMLEFT,
+        (_, true, _, true) => HTBOTTOMRIGHT,
+        (true, _, _, _) => HTLEFT,
+        (_, true, _, _) => HTRIGHT,
+        (_, _, true, _) => HTTOP,
+        (_, _, _, true) => HTBOTTOM,
+        _ => HTCLIENT,
+    }
+}
+
 /// 设置页服务。
 pub struct SettingsService {
     hwnd: Option<HWND>,
     slot: webview::Slot,
     /// 最近一次推给页面的状态（窗口重建后补推）
     last_state: Option<String>,
+    /// 最近一次通知给页面的最大化状态（避免每次 `WM_SIZE` 都推）。
+    last_maximized: Option<bool>,
 }
 
 impl SettingsService {
@@ -87,6 +143,7 @@ impl SettingsService {
             hwnd: None,
             slot: webview::slot(),
             last_state: None,
+            last_maximized: None,
         }
     }
 
@@ -155,7 +212,7 @@ impl SettingsService {
             RegisterClassW(&wc);
         }
 
-        let (w, h) = (880, 640);
+        let (w, h) = DEFAULT_SIZE;
         let (x, y) = centered(w, h);
         // SAFETY: 类已注册；父窗口 None = 顶层窗口；尺寸与位置都是有限值。
         let hwnd = unsafe {
@@ -222,6 +279,28 @@ impl SettingsService {
         crate::log_info!("设置窗口已关闭，WebView2 已释放");
     }
 
+    /// 最小化（自绘标题栏的「—」按钮）。
+    pub fn minimize(&self) {
+        if let Some(h) = self.hwnd {
+            // SAFETY: h 是有效的设置窗口。
+            unsafe {
+                let _ = ShowWindow(h, SW_MINIMIZE);
+            }
+        }
+    }
+
+    /// 最大化 / 还原（自绘标题栏的方框按钮）。
+    pub fn toggle_maximize(&self) {
+        if let Some(h) = self.hwnd {
+            // SAFETY: h 有效；IsZoomed 只返回真假。
+            let zoomed = unsafe { IsZoomed(h).as_bool() };
+            // SAFETY: 同上。
+            unsafe {
+                let _ = ShowWindow(h, if zoomed { SW_RESTORE } else { SW_MAXIMIZE });
+            }
+        }
+    }
+
     /// 推一条 JSON 给页面（没开就记下来，下次打开补推）。
     pub fn push(&mut self, json: &str) {
         self.last_state = Some(json.to_string());
@@ -258,13 +337,25 @@ impl SettingsService {
     /// `WM_SIZE(SIZE_MINIMIZED)`，`GetClientRect` 拿到的是 `0×0`——直接传给
     /// `set_bounds` 会让 WebView2 白做一次"缩到零再长回来"的布局。还原时
     /// 系统会再派发一条带真实尺寸的 `WM_SIZE`，所以这里直接跳过没有副作用。
-    pub fn resize(&self, hwnd: HWND) {
+    pub fn resize(&mut self, hwnd: HWND) {
         let mut rc = RECT::default();
         // SAFETY: hwnd 有效；rc 是本地栈结构体。
         unsafe {
             let _ = GetClientRect(hwnd, &mut rc);
         }
         let (w, h) = (rc.right - rc.left, rc.bottom - rc.top);
+
+        // 最大化状态变化 → 通知页面切换「最大化 / 还原」图标。
+        // 只在 WebView2 已就绪时记录，否则会把 false 记下来、页面永远收不到。
+        let maximized = unsafe { IsZoomed(hwnd).as_bool() };
+        if self.last_maximized != Some(maximized) && self.slot.borrow().is_some() {
+            self.last_maximized = Some(maximized);
+            let json = crate::settings::bridge::window_state_json(maximized);
+            if let Some(wv) = self.slot.borrow().as_ref() {
+                wv.post(&json);
+            }
+        }
+
         if w <= 0 || h <= 0 {
             // 最小化 / 尚未完成布局：不把 0×0 传给 WebView2
             return;
@@ -276,6 +367,9 @@ impl SettingsService {
 
     /// WebView2 就绪：设 bounds + 聚焦 + 补推状态。
     pub fn on_webview_ready(&mut self) {
+        // WebView2 刚就绪：强迫下一次 resize 重新推一次最大化状态
+        // （此前槽为空，`resize` 里的状态变化被跳过了）。
+        self.last_maximized = None;
         if let Some(h) = self.hwnd {
             self.resize(h);
             if let Some(wv) = self.slot.borrow().as_ref() {
@@ -306,6 +400,63 @@ unsafe extern "system" fn settings_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
+        WM_GETMINMAXINFO => {
+            let mmi = lparam.0 as *mut MINMAXINFO;
+            if !mmi.is_null() {
+                // SAFETY: HWND 有效；DPI 查询只读。
+                let dpi = unsafe { GetDpiForWindow(hwnd) };
+                let dpi = if dpi == 0 { 96 } else { dpi };
+                // SAFETY: mmi 指向系统提供的 MINMAXINFO，调用期间有效。
+                unsafe {
+                    (*mmi).ptMinTrackSize.x = scale_for_dpi(MIN_SIZE.0, dpi);
+                    (*mmi).ptMinTrackSize.y = scale_for_dpi(MIN_SIZE.1, dpi);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_NCCALCSIZE => {
+            // 去掉原生标题栏：客户端覆盖整个窗口矩形。最大化时按系统边框向内缩，
+            // 否则内容会盖住任务栏、窗口边缘也会被裁掉。
+            // SAFETY: IsZoomed / GetDpiForWindow 都是只读查询。
+            let maximized = unsafe { IsZoomed(hwnd).as_bool() };
+            if wparam.0 != 0 && maximized {
+                // SAFETY: 同上。
+                let dpi = unsafe { GetDpiForWindow(hwnd) };
+                let dpi = if dpi == 0 { 96 } else { dpi };
+                // SAFETY: 两个 system-metric 查询都是纯读取。
+                let pad_x = unsafe { GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi) }
+                    + unsafe { GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) };
+                let pad_y = unsafe { GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) }
+                    + unsafe { GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi) };
+                let params = lparam.0 as *mut NCCALCSIZE_PARAMS;
+                if !params.is_null() {
+                    // SAFETY: params 指向系统提供的 NCCALCSIZE_PARAMS。
+                    unsafe {
+                        let r = &mut (*params).rgrc[0];
+                        r.left += pad_x;
+                        r.right -= pad_x;
+                        r.top += pad_y;
+                        r.bottom -= pad_y;
+                    }
+                }
+            }
+            // 返回 0：客户端区域已由本分支决定（不再走 DefWindowProc 的默认边框）。
+            LRESULT(0)
+        }
+        WM_NCHITTEST => {
+            let mut rect = RECT::default();
+            // SAFETY: hwnd 有效；rect 是本地栈结构体。
+            unsafe {
+                let _ = GetWindowRect(hwnd, &mut rect);
+            }
+            // lParam 的低 16 位 / 高 16 位是屏幕坐标（有符号）。
+            let x = (lparam.0 & 0xFFFF) as u16 as i16 as i32;
+            let y = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
+            // SAFETY: 两个查询都是只读。
+            let dpi = unsafe { GetDpiForWindow(hwnd) };
+            let maximized = unsafe { IsZoomed(hwnd).as_bool() };
+            LRESULT(hit_test(x, y, rect, resize_border(dpi), maximized) as isize)
+        }
         WM_SIZE => {
             let app = app_ptr(hwnd);
             if !app.is_null() {
@@ -470,5 +621,69 @@ mod tests {
             branch.contains(concat!("self.", "push(&state_json)")),
             "复用分支必须补推最新 state，否则页面显示的是旧配置"
         );
+    }
+
+    /// **G1**：最小尺寸固定 720×520 逻辑像素，物理像素随 DPI 换算。
+    #[test]
+    fn min_size_scales_with_dpi() {
+        assert_eq!(MIN_SIZE, (720, 520));
+        assert_eq!(scale_for_dpi(720, 96), 720);
+        assert_eq!(scale_for_dpi(720, 120), 900);
+        assert_eq!(scale_for_dpi(520, 144), 780);
+        assert_eq!(scale_for_dpi(520, 0), 520, "未知 DPI 按 96 处理");
+    }
+
+    /// **G1**：去掉非客户区后，四边 / 四角必须重新映射成可缩放区域。
+    #[test]
+    fn hit_test_maps_edges_and_corners_to_resize_codes() {
+        let rect = RECT {
+            left: 100,
+            top: 50,
+            right: 900,
+            bottom: 650,
+        };
+        let b = 8;
+        assert_eq!(hit_test(102, 52, rect, b, false), HTTOPLEFT);
+        assert_eq!(hit_test(898, 52, rect, b, false), HTTOPRIGHT);
+        assert_eq!(hit_test(102, 648, rect, b, false), HTBOTTOMLEFT);
+        assert_eq!(hit_test(898, 648, rect, b, false), HTBOTTOMRIGHT);
+        assert_eq!(hit_test(101, 300, rect, b, false), HTLEFT);
+        assert_eq!(hit_test(899, 300, rect, b, false), HTRIGHT);
+        assert_eq!(hit_test(500, 51, rect, b, false), HTTOP);
+        assert_eq!(hit_test(500, 649, rect, b, false), HTBOTTOM);
+        assert_eq!(hit_test(500, 300, rect, b, false), HTCLIENT);
+        // 最大化时整窗不可拖边，否则会与系统最大化动画打架
+        assert_eq!(hit_test(102, 52, rect, b, true), HTCLIENT);
+    }
+
+    /// **G1 源码锁**：三个窗口外壳消息与默认尺寸必须在 WndProc 里接上。
+    ///
+    /// 用 `concat!` 拆开 needle，避免测试自己的字符串把断言喂饱。
+    #[test]
+    fn chrome_messages_and_default_size_are_wired() {
+        let src = include_str!("mod.rs");
+        for needle in [
+            concat!("WM_NCCAL", "CSIZE"),
+            concat!("WM_NCHIT", "TEST"),
+            concat!("WM_GETMIN", "MAXINFO"),
+        ] {
+            assert!(src.contains(needle), "窗口外壳缺少 {needle}");
+        }
+        assert!(
+            src.contains(concat!("let (w, h) = DEFAULT_", "SIZE;")),
+            "默认尺寸必须走 DEFAULT_SIZE（880×620）"
+        );
+    }
+
+    /// **G1 源码锁**：自绘标题栏的三个按钮必须有对应入口。
+    #[test]
+    fn window_controls_have_entry_points() {
+        let src = include_str!("mod.rs");
+        for needle in [
+            concat!("pub fn mini", "mize"),
+            concat!("pub fn toggle_", "maximize"),
+        ] {
+            assert!(src.contains(needle), "缺少窗口控制入口 {needle}");
+        }
     }
 }

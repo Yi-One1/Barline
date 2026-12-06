@@ -236,6 +236,14 @@ pub fn toast_json(level: &str, text: &str) -> String {
     json!({ "type": "toast", "payload": { "level": level, "text": text } }).to_string()
 }
 
+/// 组装 `windowState` 消息（G1）：自绘标题栏据此切换「最大化 / 还原」图标。
+///
+/// 只在**状态真的变化**时由 `SettingsService::resize` 推送，避免拖动窗口边框时
+/// 每次 `WM_SIZE` 都往页面灌一条消息。
+pub fn window_state_json(maximized: bool) -> String {
+    json!({ "type": "windowState", "payload": { "maximized": maximized } }).to_string()
+}
+
 /// 组装 `detectFailed` 消息（v1.11.0 / D5）。
 ///
 /// 只干一件事：让「检测到的应用」的刷新按钮从置灰恢复。**不**复用 `mediaApps`
@@ -1150,5 +1158,15 @@ mod tests {
                 "{why}：BadPath 不许改动配置（否则 UI 静默、配置却变了）"
             );
         }
+    }
+
+    /// **G1**：窗口最大化状态的桥接消息形状。
+    #[test]
+    fn window_state_json_shape() {
+        let v: Value = serde_json::from_str(&window_state_json(true)).expect("合法 JSON");
+        assert_eq!(v["type"], "windowState");
+        assert_eq!(v["payload"]["maximized"], true);
+        let v: Value = serde_json::from_str(&window_state_json(false)).expect("合法 JSON");
+        assert_eq!(v["payload"]["maximized"], false);
     }
 }

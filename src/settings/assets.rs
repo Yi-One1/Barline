@@ -642,4 +642,106 @@ mod tests {
         // ④ P0-03：不新增 CSS——全页仍只有 1 个 <style> 块
         assert_eq!(INDEX_HTML.matches("<style").count(), 1, "不许新增 <style> 规则");
     }
+
+    /// **G1**：自绘标题栏 + 两页左栏 + BarWright 卡片版式。
+    ///
+    /// 这次改版把原生标题栏换成 40px 自绘外壳、把 7 个分区收进两页左栏。
+    /// 断言必须同时盯住「新结构在」与「窗口动作/Rust 分支对得上」：
+    /// 少接一个 action，点击就是静默消失，页面上看不出来。
+    #[test]
+    fn custom_titlebar_and_two_page_rail_exist() {
+        assert!(INDEX_HTML.contains("class=\"titlebar\""), "缺少 40px 自绘标题栏");
+        for id in [
+            "titlebar-version",
+            "brand-version",
+            "win-min",
+            "win-max",
+            "win-close",
+            "nav-main",
+            "nav-settings",
+            "open-settings-page",
+            "back-to-main",
+        ] {
+            assert!(INDEX_HTML.contains(&format!("id=\"{id}\"")), "缺少 #{id}");
+        }
+        // 三个窗口控制 action（字符串必须与 Rust 的 run_settings_action 一致）
+        for action in ["windowMinimize", "windowMaximizeToggle", "windowClose"] {
+            assert!(
+                INDEX_HTML.contains(&format!("\"{action}\"")),
+                "缺少窗口动作 {action}"
+            );
+        }
+        assert!(
+            INDEX_HTML.contains("-webkit-app-region: drag"),
+            "标题栏必须可拖动"
+        );
+        assert!(
+            INDEX_HTML.contains("-webkit-app-region: no-drag"),
+            "窗口按钮必须排除拖动"
+        );
+        assert!(
+            INDEX_HTML.contains("\"windowState\""),
+            "缺少最大化状态消息处理"
+        );
+
+        // 左栏两页：功能页 3 项、设置页 4 项
+        let main_at = INDEX_HTML.find("id=\"nav-main\"").expect("缺少功能页左栏");
+        let set_at = INDEX_HTML
+            .find("id=\"nav-settings\"")
+            .expect("缺少设置页左栏");
+        assert!(main_at < set_at, "功能页左栏必须在设置页之前");
+        let main = &INDEX_HTML[main_at..set_at];
+        for group in ["group-lyrics", "group-volume", "group-blacklist"] {
+            assert!(
+                main.contains(&format!("data-group=\"{group}\"")),
+                "功能页缺少 {group}"
+            );
+        }
+        let settings = &INDEX_HTML[set_at..];
+        for group in [
+            "group-appearance",
+            "group-hotkeys",
+            "group-general",
+            "group-about",
+        ] {
+            assert!(
+                settings.contains(&format!("data-group=\"{group}\"")),
+                "设置页缺少 {group}"
+            );
+        }
+
+        // 版式：40px 标题栏 / 186px 左栏 / 12px 卡片 / 行 12/16 / 组标题在卡片外
+        assert!(INDEX_HTML.contains("height: 40px"), "标题栏应为 40px");
+        assert!(
+            INDEX_HTML.contains("grid-template-columns: 186px"),
+            "左栏应为 186px"
+        );
+        assert!(
+            INDEX_HTML.contains("--radius-card: 12px"),
+            "卡片圆角应为 12px"
+        );
+        assert!(
+            INDEX_HTML.contains("padding: var(--s3) var(--s4)"),
+            "行内边距应为 12/16"
+        );
+        assert!(
+            INDEX_HTML.contains("group-head") && INDEX_HTML.contains("group-title"),
+            "组标题必须在卡片外（group-head）"
+        );
+
+        // 双语设置入口 / 返回
+        for (key, zh, en) in [
+            ("nav.settings", "设置", "Settings"),
+            ("nav.back", "返回", "Back"),
+        ] {
+            assert!(
+                INDEX_HTML.contains(&format!("\"{key}\": \"{zh}")),
+                "zh 缺词条 {key}"
+            );
+            assert!(
+                INDEX_HTML.contains(&format!("\"{key}\": \"{en}")),
+                "en 缺词条 {key}"
+            );
+        }
+    }
 }
