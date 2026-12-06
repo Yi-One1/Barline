@@ -19,6 +19,14 @@ if not errorlevel 1 (
   taskkill /F /IM barline.exe >nul 2>&1
   rem Give the process / single-instance mutex a moment to disappear.
   timeout /t 2 /nobreak >nul
+  tasklist /fi "imagename eq barline.exe" 2>nul | find /i "barline.exe" >nul
+  if not errorlevel 1 (
+    echo [WARN] barline.exe is still running - it may be elevated.
+    echo        Quit it from the tray, then double-click me again.
+    echo.
+    pause
+    exit /b 1
+  )
 )
 
 echo [2/4] Building latest code ...
