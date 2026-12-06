@@ -285,10 +285,7 @@ h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01e
 /* 节 / 组 / 行：组标题在卡片**外面**（与卡片里的行标题拉开层级），
    卡片 12px 圆角、行 12/16 内边距——与 BarWright 同款版式。
    间距只认「相邻两个顶层块」，避免裸卡片与 group 混排时出现 0 / 22px 两种间距。 */
-.group + .group,
-section > .card + .card,
-section > .card + .group,
-section > .group + .card { margin-top: 20px; }
+.group + .group { margin-top: 20px; }
 .group-head { margin: 0 calc(var(--s4) + 1px) var(--s2); }
 .group-title {
   margin: 0; font-size: 14.5px; font-weight: 650;
@@ -317,6 +314,8 @@ section > .group + .card { margin-top: 20px; }
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--s3); padding: 0 var(--s4) var(--s3);
 }
+/* 主题卡的首个块：组标题已在卡片外，内部不需要再留一行标签。 */
+.card > .theme-grid:first-child { padding-top: var(--s3); }
 .theme-tile {
   --pv-bg: #F3F3F3; --pv-card: #FFFFFF; --pv-dot: #0067C0;
   display: flex; flex-direction: column; gap: var(--s2);
@@ -601,12 +600,10 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
       </button>
       <h1 data-i18n="nav.appearance">外观</h1>
       <p class="sub" data-i18n="appearance.sub">窗口主题，以及小组件的背景、缩放与显示位置。</p>
-      <div class="card">
-        <div class="row">
-          <div><div class="label" id="theme-label" data-i18n="appearance.theme">窗口主题</div>
-            <div class="desc" data-i18n="appearance.theme.desc">只影响设置窗口；任务栏小组件仍跟随壁纸。</div></div>
-        </div>
-        <div class="theme-grid" role="group" aria-labelledby="theme-label">
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" id="theme-section-label" data-i18n="appearance.group.theme" data-i18n-title="appearance.theme.desc">主题</h2></div>
+        <div class="card">
+        <div class="theme-grid" role="group" aria-labelledby="theme-section-label">
           <button type="button" class="theme-tile" data-theme-choice="follow" aria-pressed="true">
             <span class="theme-preview" aria-hidden="true"></span>
             <span class="theme-name" data-i18n="appearance.theme.follow">跟随系统</span>
@@ -625,8 +622,7 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
           </button>
         </div>
         <div class="row">
-          <div><div class="label" id="accent-label" data-i18n="appearance.accent">强调色</div>
-            <div class="desc" data-i18n="appearance.accent.desc">仅「自定义」主题可改。</div></div>
+          <div class="label" id="accent-label" data-i18n="appearance.accent">强调色</div>
           <div class="right">
             <div class="accent-picker" id="accent-picker" role="group" aria-labelledby="accent-label" aria-disabled="true">
               <button type="button" class="accent-swatch" data-accent="orange" data-i18n-aria="appearance.accent.orange" data-i18n-title="appearance.accent.orange" aria-pressed="true" disabled></button>
@@ -638,10 +634,12 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
           </div>
         </div>
       </div>
-      <div class="card">
+      </div>
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="appearance.group.widget">小组件背景</h2></div>
+        <div class="card">
         <div class="row">
-          <div><div class="label" data-i18n="appearance.bg.idle">常规背景</div>
-            <div class="desc" data-i18n="appearance.bg.idle.desc">不悬停时的底色；选「半透明」时用下方滑条调节深浅。</div></div>
+          <div class="label" data-i18n="appearance.bg.idle">常规背景</div>
           <div class="right"><select id="bg-idle-mode">
             <option value="transparent" data-i18n="appearance.bg.transparent">透明</option>
             <option value="translucent" data-i18n="appearance.bg.translucent">半透明</option>
@@ -653,8 +651,7 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
           <div class="right"><input type="range" id="bg-idle-alpha" class="slider" min="1" max="100" step="1"></div>
         </div>
         <div class="row">
-          <div><div class="label" data-i18n="appearance.bg.hover">悬停背景</div>
-            <div class="desc" data-i18n="appearance.bg.hover.desc">鼠标悬停时的底色；选「半透明」时用下方滑条调节深浅。</div></div>
+          <div class="label" data-i18n="appearance.bg.hover">悬停背景</div>
           <div class="right"><select id="bg-mode">
             <option value="transparent" data-i18n="appearance.bg.transparent">透明</option>
             <option value="translucent" data-i18n="appearance.bg.translucent">半透明</option>
@@ -666,10 +663,10 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
           <div class="right"><input type="range" id="bg-hover-alpha" class="slider" min="1" max="100" step="1"></div>
         </div>
         <div class="row">
-          <div><div class="label" data-i18n="appearance.monitor">显示显示器</div>
-            <div class="desc" data-i18n="appearance.monitor.desc">多显示器时小组件贴在哪块屏的任务栏上。</div></div>
+          <div class="label" data-i18n="appearance.monitor">显示显示器</div>
           <div class="right"><select id="monitor"><option value="0" data-i18n="appearance.monitor.primary">主显示器</option></select></div>
         </div>
+      </div>
       </div>
     </section>
 
@@ -681,51 +678,52 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
       </button>
       <h1 data-i18n="nav.lyrics">歌词</h1>
       <p class="sub" data-i18n="lyrics.sub">优先使用已缓存的歌词，其次本地 .lrc 与在线歌词；顺序可在下方切换。</p>
-      <div class="card">
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="lyrics.group.display">歌词显示</h2></div>
+        <div class="card">
         <div class="row">
           <div><div class="label" data-i18n="lyrics.enabled">显示歌词</div>
-            <div class="desc" data-i18n="lyrics.enabled.desc">关闭后小组件不再显示歌词行，只保留歌名、歌手与播放控制。</div></div>
+            <div class="desc" data-i18n="lyrics.enabled.desc">关闭后不再显示歌词行，歌名与播放控制保留。</div></div>
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-enabled"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row" data-dep="lyrics">
-          <div><div class="label" data-i18n="lyrics.sweep">逐字扫光</div>
-            <div class="desc" data-i18n="lyrics.sweep.desc">卡拉OK 效果；关闭后整行同色。</div></div>
+          <div class="label" data-i18n="lyrics.sweep">逐字扫光</div>
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-sweep"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row" data-dep="lyrics">
           <div><div class="label" data-i18n="lyrics.scroll">长歌词滚动</div>
-            <div class="desc" data-i18n="lyrics.scroll.desc">歌词超宽时按演唱进度匀速滚动，唱完前提前滚到尾；关闭后行首截断。</div></div>
+            <div class="desc" data-i18n="lyrics.scroll.desc">超宽时跟随演唱滚动；关闭则行首截断。</div></div>
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-scroll"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row" data-dep="lyrics">
           <div><div class="label" data-i18n="lyrics.online">在线歌词</div>
-            <div class="desc" data-i18n="lyrics.online.desc">无本地文件时依次向 lrclib.net、网易云音乐查询。</div></div>
+            <div class="desc" data-i18n="lyrics.online.desc">无本地文件时先查 lrclib，再查网易云音乐。</div></div>
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-online"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row" data-dep="lyrics">
           <div><div class="label" data-i18n="lyrics.writeback">歌词保存到本地</div>
-            <div class="desc" data-i18n="lyrics.writeback.desc">只要拿到歌词时它不在本地歌词目录里（在线查到、内存或磁盘缓存命中），就会保存一份到「本地歌词目录」第一个目录下的 Barline 子文件夹，文件名是「歌名 - 歌手.lrc」。只新建，绝不覆盖已有文件（手工改过的 .lrc 安全）。查询顺序为「磁盘缓存优先」时，手工改 .lrc 需等缓存过期或清理缓存才生效；切到「本地歌词文件优先」可立即生效。</div></div>
+            <div class="desc" data-i18n="lyrics.writeback.desc">只新建、不覆盖已有文件；保存到第一个本地歌词目录的 Barline 子文件夹。</div></div>
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-writeback"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row" data-dep="lyrics">
           <div><div class="label" data-i18n="lyrics.local_first">本地歌词文件优先</div>
-            <div class="desc" data-i18n="lyrics.local_first.desc">「关」（默认）：优先用磁盘缓存，重启也命中、最省事，但手工改的 .lrc 最长 30 天不生效，要等缓存过期或清理缓存。「开」：每次切歌先扫描本地歌词目录，再读内存缓存——手工改的 .lrc 立刻生效，正在播放的这一首也生效；代价是每次切歌多一次目录遍历（目录越大越慢）。</div></div>
+            <div class="desc" data-i18n="lyrics.local_first.desc">开：手工改的 .lrc 立即生效；代价是每次切歌多扫描一次目录。</div></div>
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-local-first"><span class="track"></span><span class="knob"></span></label></div>
+        </div>
         </div>
       </div>
       <div class="group" data-dep="lyrics">
-        <div class="group-head"><h2 class="group-title" data-i18n="lyrics.dirs">本地歌词目录</h2></div>
+        <div class="group-head"><h2 class="group-title" data-i18n="lyrics.dirs" data-i18n-title="lyrics.dirs.desc">本地歌词目录</h2></div>
         <div class="card" id="lyrics-dirs-card">
           <div class="list" id="dirs"></div>
-          <div class="row">
-            <div class="desc" data-i18n="lyrics.dirs.desc">扫描这些目录里的 .lrc 文件（含子目录）。</div>
+          <div class="row end">
             <button class="btn" id="dir-add" data-i18n="lyrics.dirs.add">添加</button>
           </div>
         </div>
       </div>
       <!-- v1.8.0 / R2：歌词磁盘缓存（只读卡片；路径与占用都由 Rust 下发，JS 不拼路径） -->
       <div class="group" data-dep="lyrics">
-        <div class="group-head"><h2 class="group-title" data-i18n="lyrics.cache">歌词磁盘缓存</h2></div>
+        <div class="group-head"><h2 class="group-title" data-i18n="lyrics.cache" data-i18n-title="lyrics.cache.detail">歌词磁盘缓存</h2></div>
         <div class="card" id="lyrics-cache-card">
           <div class="row">
             <div><div class="label" data-i18n="lyrics.cache.path">缓存位置</div>
@@ -739,7 +737,7 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
             <!-- ⚠ #lyrics-cache-usage 刻意**不带** data-i18n：render() 会把所有
                  [data-i18n] 元素重写成 t(key)，带上去就会把动态占用文本打回模板串 -->
             <div><div class="label" id="lyrics-cache-usage">—</div>
-              <div class="desc" data-i18n="lyrics.cache.desc">命中的歌词按歌曲缓存在这里，命中就不再联网。单条 30 天过期，总量超过 5 MB 时自动删最旧的。这个文件夹可以安全删除——删掉后下次播放会重新查找并缓存；配置文件与已经保存到本地歌词目录的 .lrc 都不受影响。</div></div>
+              <div class="desc" data-i18n="lyrics.cache.desc">可安全删除；不影响配置文件与本地 .lrc。</div></div>
           </div>
         </div>
       </div>
@@ -753,7 +751,9 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
       </button>
       <h1 data-i18n="nav.volume">音量</h1>
       <p class="sub" data-i18n="volume.sub">滚轮在小组件上滚动即可调音量。</p>
-      <div class="card">
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="volume.group">滚轮与步进</h2></div>
+        <div class="card">
         <div class="row">
           <div><div class="label" data-i18n="volume.wheel">滚轮调节</div>
             <div class="desc" data-i18n="volume.wheel.desc">仅指针悬停在小组件上时生效。</div></div>
@@ -761,7 +761,7 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
         </div>
         <div class="row">
           <div><div class="label" data-i18n="volume.scope">调节范围</div>
-            <div class="desc" data-i18n="volume.scope.desc">「当前播放器」暂不可用（缺陷待修，后续版本恢复），当前固定为系统主音量。</div></div>
+            <div class="desc" data-i18n="volume.scope.desc">「当前播放器」暂不可用，固定为系统主音量。</div></div>
           <div class="right"><select id="volume-scope" disabled>
             <option value="system" data-i18n="volume.scope.system">系统主音量</option>
           </select></div>
@@ -779,6 +779,7 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
             <option value="600">0.6s</option><option value="1200">1.2s</option>
             <option value="2000">2.0s</option>
           </select></div>
+        </div>
         </div>
       </div>
     </section>
@@ -801,15 +802,17 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
       <h1 data-i18n="nav.blacklist">媒体筛选</h1>
       <p class="sub" data-i18n="filter.sub">一次只用一种筛选方式。另一份名单会原样保留，但不参与判定。</p>
 
-      <div class="card" id="filter-mode-card">
-        <div class="row">
-          <div class="label" data-i18n="filter.mode">筛选方式</div>
-          <div class="right">
-            <button class="btn" id="filter-mode-blacklist" data-i18n="filter.mode.blacklist">黑名单</button>
-            <button class="btn" id="filter-mode-whitelist" data-i18n="filter.mode.whitelist">白名单</button>
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="filter.group.mode">筛选方式</h2></div>
+        <div class="card" id="filter-mode-card">
+          <div class="row end">
+            <div class="right">
+              <button class="btn" id="filter-mode-blacklist" data-i18n="filter.mode.blacklist">黑名单</button>
+              <button class="btn" id="filter-mode-whitelist" data-i18n="filter.mode.whitelist">白名单</button>
+            </div>
           </div>
+          <div class="desc" id="filter-mode-desc"></div>
         </div>
-        <div class="desc" id="filter-mode-desc"></div>
       </div>
 
       <div class="group">
@@ -817,7 +820,7 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
         <div class="card" id="filter-card">
           <div class="list" id="filter-items"></div>
           <div class="row">
-            <div class="desc" data-i18n="filter.hint.match">只按进程名匹配，大小写不敏感；可不带 .exe；填完整路径只取文件名。从「检测到的应用」里加入最稳。</div>
+            <div class="desc" data-i18n="filter.hint.match">只按进程名匹配，大小写不敏感，可不带 .exe。</div>
             <div class="right">
               <input type="text" id="filter-input" list="blacklist-candidates" data-i18n-placeholder="filter.placeholder">
               <datalist id="blacklist-candidates"></datalist>
@@ -829,17 +832,18 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
         </div>
       </div>
 
-      <div class="card" id="detected-card">
-        <!-- 检测卡头 = 卡片首行 .row（PRD 复核 §2-3）：左标题，右「上次检测 + 刷新」 -->
-        <div class="row">
-          <div class="label" data-i18n="blacklist.detected.title">检测到的应用</div>
-          <div class="right">
-            <span class="desc" id="detected-at">尚未检测</span>
-            <button class="btn" id="detected-refresh" data-i18n="blacklist.detected.refresh">刷新</button>
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="blacklist.detected.title">检测到的应用</h2></div>
+        <div class="card" id="detected-card">
+          <div class="row end">
+            <div class="right">
+              <span class="desc" id="detected-at">尚未检测</span>
+              <button class="btn" id="detected-refresh" data-i18n="blacklist.detected.refresh">刷新</button>
+            </div>
           </div>
+          <div class="list" id="detected-items"></div>
+          <div class="desc" data-i18n="blacklist.detected.note">只列出有媒体会话的应用；其他请在上方手动输入。</div>
         </div>
-        <div class="list" id="detected-items"></div>
-        <div class="desc" data-i18n="blacklist.detected.note">只能列出正在播放或最近有媒体会话的应用；当前没在播的应用请在上方手动输入进程名。按钮作用于当前选中的那份名单。</div>
       </div>
     </section>
 
@@ -851,10 +855,13 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
       </button>
       <h1 data-i18n="nav.hotkeys">快捷键</h1>
       <p class="sub" data-i18n="hotkeys.sub">在任意前台应用下生效；点「更改」后按下组合键即可改绑。</p>
-      <div class="card">
-        <div class="row">
-          <div><div class="label" data-i18n="hotkeys.enabled">启用全局快捷键</div></div>
-          <div class="right"><label class="switch"><input type="checkbox" id="hotkeys-enabled"><span class="track"></span><span class="knob"></span></label></div>
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="hotkeys.group">全局快捷键</h2></div>
+        <div class="card">
+          <div class="row">
+            <div class="label" data-i18n="hotkeys.enabled">启用全局快捷键</div>
+            <div class="right"><label class="switch"><input type="checkbox" id="hotkeys-enabled"><span class="track"></span><span class="knob"></span></label></div>
+          </div>
         </div>
       </div>
       <div class="group">
@@ -862,7 +869,7 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
         <div class="card">
           <div id="hotkey-rows"></div>
           <div class="row">
-            <div class="desc" data-i18n="hotkeys.hint">冲突项会标红，但仍可保留（系统层面不生效）。</div>
+            <div class="desc" data-i18n="hotkeys.hint">冲突项会标红，但不会生效。</div>
             <button class="btn" id="hotkeys-reset" data-i18n="hotkeys.reset">全部恢复默认</button>
           </div>
         </div>
@@ -877,14 +884,15 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
       </button>
       <h1 data-i18n="nav.general">通用</h1>
       <p class="sub" data-i18n="general.sub">开机自启动、语言与显示开关。</p>
-      <div class="card">
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="general.group">启动与显示</h2></div>
+        <div class="card">
         <div class="row">
-          <div><div class="label" data-i18n="general.autostart">开机自启动</div>
-            <div class="desc" data-i18n="general.autostart.desc">写入当前用户注册表，不需要管理员权限。</div></div>
+          <div class="label" data-i18n="general.autostart">开机自启动</div>
           <div class="right"><label class="switch"><input type="checkbox" id="autostart"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row">
-          <div><div class="label" data-i18n="general.language">界面语言</div></div>
+          <div class="label" data-i18n="general.language">界面语言</div>
           <div class="right"><select id="language">
             <option value="system" data-i18n="general.lang.system">跟随系统</option>
             <option value="zh">中文</option>
@@ -892,23 +900,23 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
           </select></div>
         </div>
         <div class="row">
-          <div><div class="label" data-i18n="general.widget">显示小组件</div>
-            <div class="desc" data-i18n="general.widget.desc">与托盘菜单里的「显示/隐藏小组件」同步。</div></div>
+          <div class="label" data-i18n="general.widget">显示小组件</div>
           <div class="right"><label class="switch"><input type="checkbox" id="widget-visible"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row">
           <div><div class="label" data-i18n="general.dblclick">双击打开设置</div>
-            <div class="desc" data-i18n="general.dblclick.desc">双击小组件的空白处、歌曲信息或歌词区域即可打开本窗口；播放按钮、封面和进度条不受影响。</div></div>
+            <div class="desc" data-i18n="general.dblclick.desc">双击空白、歌曲信息或歌词区域打开本窗口。</div></div>
           <div class="right"><label class="switch"><input type="checkbox" id="double-click-settings"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row">
           <div><div class="label" data-i18n="storage.dir">数据目录</div>
-            <div class="desc" data-i18n="storage.dir.desc">歌词缓存与应用文件的存放位置；更改后重启生效，可自选是否迁移文件、是否删除原目录（配置文件固定不动）；点击路径可打开目录。</div>
+            <div class="desc" data-i18n="storage.dir.desc">更改后重启生效；点路径打开目录。</div>
             <div class="desc link" id="storage-dir" style="user-select:text">—</div></div>
           <div class="right">
             <button class="btn" id="storage-browse" data-i18n="storage.browse">更改…</button>
             <button class="btn" id="storage-reset" data-i18n="storage.reset">恢复默认</button>
           </div>
+        </div>
         </div>
       </div>
     </section>
@@ -1015,47 +1023,51 @@ const I18N = {
     "appearance.sub": "窗口主题，以及小组件的背景、缩放与显示位置。",
     "appearance.theme": "窗口主题",
     "appearance.theme.desc": "只影响设置窗口；任务栏小组件仍跟随壁纸。",
+    "appearance.group.theme": "主题",
+    "appearance.group.widget": "小组件背景",
     "appearance.theme.follow": "跟随系统",
     "appearance.theme.light": "浅色",
     "appearance.theme.dark": "深色",
     "appearance.theme.custom": "自定义",
     "appearance.accent": "强调色",
-    "appearance.accent.desc": "仅「自定义」主题可改。",
     "appearance.accent.orange": "橙色",
     "appearance.accent.pink": "粉色",
     "appearance.accent.green": "绿色",
     "appearance.accent.blue": "蓝色",
     "appearance.accent.purple": "紫色",
-    "appearance.bg.hover": "悬停背景", "appearance.bg.hover.desc": "鼠标悬停时的底色；选「半透明」时用下方滑条调节深浅。",
+    "appearance.bg.hover": "悬停背景",
     "appearance.bg.hover.alpha": "悬停不透明度",
-    "appearance.bg.idle": "常规背景", "appearance.bg.idle.desc": "不悬停时的底色；选「半透明」时用下方滑条调节深浅。",
+    "appearance.bg.idle": "常规背景",
     "appearance.bg.idle.alpha": "常规不透明度",
     "appearance.bg.translucent": "半透明", "appearance.bg.transparent": "透明",
-    "appearance.monitor": "显示显示器", "appearance.monitor.desc": "多显示器时小组件贴在哪块屏的任务栏上。",
+    "appearance.monitor": "显示显示器",
     "appearance.monitor.primary": "主显示器",
     "lyrics.sub": "优先使用已缓存的歌词，其次本地 .lrc 与在线歌词；顺序可在下方切换。",
-    "lyrics.enabled": "显示歌词", "lyrics.enabled.desc": "关闭后小组件不再显示歌词行，只保留歌名、歌手与播放控制。",
-    "lyrics.sweep": "逐字扫光", "lyrics.sweep.desc": "卡拉OK 效果；关闭后整行同色。",
-    "lyrics.scroll": "长歌词滚动", "lyrics.scroll.desc": "歌词超宽时按演唱进度匀速滚动，唱完前提前滚到尾；关闭后行首截断。",
-    "storage.dir": "数据目录", "storage.dir.desc": "歌词缓存与应用文件的存放位置；更改后重启生效，可自选是否迁移文件、是否删除原目录（配置文件固定不动）；点击路径可打开目录。",
+    "lyrics.enabled": "显示歌词", "lyrics.enabled.desc": "关闭后不再显示歌词行，歌名与播放控制保留。",
+    "lyrics.group.display": "歌词显示",
+    "lyrics.sweep": "逐字扫光",
+    "lyrics.scroll": "长歌词滚动", "lyrics.scroll.desc": "超宽时跟随演唱滚动；关闭则行首截断。",
+    "storage.dir": "数据目录", "storage.dir.desc": "更改后重启生效；点路径打开目录。",
     "storage.browse": "更改", "storage.reset": "恢复默认", "storage.pending": "重启后生效",
-    "lyrics.online": "在线歌词", "lyrics.online.desc": "无本地文件时依次向 lrclib.net、网易云音乐查询。",
-    "lyrics.writeback": "歌词保存到本地", "lyrics.writeback.desc": "只要拿到歌词时它不在本地歌词目录里（在线查到、内存或磁盘缓存命中），就会保存一份到「本地歌词目录」第一个目录下的 Barline 子文件夹，文件名是「歌名 - 歌手.lrc」。只新建，绝不覆盖已有文件（手工改过的 .lrc 安全）。查询顺序为「磁盘缓存优先」时，手工改 .lrc 需等缓存过期或清理缓存才生效；切到「本地歌词文件优先」可立即生效。",
-    "lyrics.local_first": "本地歌词文件优先", "lyrics.local_first.desc": "「关」（默认）：优先用磁盘缓存，重启也命中、最省事，但手工改的 .lrc 最长 30 天不生效，要等缓存过期或清理缓存。「开」：每次切歌先扫描本地歌词目录，再读内存缓存——手工改的 .lrc 立刻生效，正在播放的这一首也生效；代价是每次切歌多一次目录遍历（目录越大越慢）。",
+    "lyrics.online": "在线歌词", "lyrics.online.desc": "无本地文件时先查 lrclib，再查网易云音乐。",
+    "lyrics.writeback": "歌词保存到本地", "lyrics.writeback.desc": "只新建、不覆盖已有文件；保存到第一个本地歌词目录的 Barline 子文件夹。",
+    "lyrics.local_first": "本地歌词文件优先", "lyrics.local_first.desc": "开：手工改的 .lrc 立即生效；代价是每次切歌多扫描一次目录。",
     "lyrics.cache": "歌词磁盘缓存", "lyrics.cache.path": "缓存位置", "lyrics.cache.open.hint": "点击打开文件夹",
     "lyrics.cache.clear": "清空缓存",
     "lyrics.cache.clear.confirm": "清空歌词缓存？已缓存的歌词和「查不到」的记录都会删除，之后播放会重新联网查找。你自己保存的 .lrc 文件不受影响。",
     "lyrics.cache.usage": "{files} 个文件 · {size}", "lyrics.cache.usage.more": "{files}+ 个文件 · {size}",
     "lyrics.cache.scanning": "统计中…",
-    "lyrics.cache.desc": "命中的歌词按歌曲缓存在这里，命中就不再联网。单条 30 天过期，总量超过 5 MB 时自动删最旧的。这个文件夹可以安全删除——删掉后下次播放会重新查找并缓存；配置文件与已经保存到本地歌词目录的 .lrc 都不受影响。",
+    "lyrics.cache.desc": "可安全删除；不影响配置文件与本地 .lrc。",
+    "lyrics.cache.detail": "命中的歌词按歌曲缓存在这里，命中就不再联网。单条 30 天过期，总量超过 5 MB 时自动删最旧的。这个文件夹可以安全删除——删掉后下次播放会重新查找并缓存；配置文件与已经保存到本地歌词目录的 .lrc 都不受影响。",
     "lyrics.dirs": "本地歌词目录", "lyrics.dirs.add": "添加", "lyrics.dirs.change": "更改", "lyrics.dirs.desc": "扫描这些目录里的 .lrc 文件（含子目录）；点击路径可打开目录。", "lyrics.dirs.empty": "还没有添加目录",
     "nav.blacklist": "媒体筛选",
     "filter.sub": "一次只用一种筛选方式：选哪一档，就只有那一份名单参与判定。另一份会原样保留，切回来还在。",
     "filter.mode": "筛选方式",
+    "filter.group.mode": "筛选方式",
     "filter.mode.blacklist": "黑名单", "filter.mode.whitelist": "白名单",
     "filter.mode.desc.blacklist": "黑名单里的应用不被接管：不显示信息、封面与进度，不查歌词，不响应播控。名单为空时，所有应用都会被接管。",
     "filter.mode.desc.whitelist": "只接管白名单里的应用。名单为空 = 未启用（所有应用都会被接管）；一旦加入条目，名单外的应用会立刻被忽略。",
-    "filter.hint.match": "只按进程名匹配，大小写不敏感；可不带 .exe；填完整路径只取文件名。从「检测到的应用」里加入最稳。",
+    "filter.hint.match": "只按进程名匹配，大小写不敏感，可不带 .exe。",
     "filter.title.blacklist": "黑名单（{n}）", "filter.title.blacklist.empty": "黑名单",
     "filter.title.whitelist": "白名单（{n}）", "filter.title.whitelist.empty": "白名单",
     "filter.empty.blacklist": "黑名单为空 —— 所有应用都会被接管。",
@@ -1070,19 +1082,21 @@ const I18N = {
     "blacklist.hint.browser": "提示：浏览器的进程名通常是 msedge.exe、chrome.exe，不是 edge.exe。",
     "blacklist.detected.title": "检测到的应用", "blacklist.detected.at": "上次检测：", "blacklist.detected.never": "尚未检测",
     "blacklist.detected.refresh": "刷新", "blacklist.detected.empty": "未检测到正在播放的应用。",
-    "blacklist.detected.note": "只能列出正在播放或最近有媒体会话的应用；当前没在播的应用请在上方手动输入进程名。按钮作用于当前选中的那份名单。",
+    "blacklist.detected.note": "只列出有媒体会话的应用；其他请在上方手动输入。",
     "blacklist.detected.unparsed": "无法解析进程名",
     "blacklist.detected.unparsed.title": "请在上方手动输入进程名",
     "blacklist.detected.unverified": "进程名未能验证（可能不是真实文件名，但加入后仍会按此匹配）",
     "blacklist.detected.unknown": "未知应用",
     "volume.sub": "滚轮在小组件上滚动即可调音量。",
+    "volume.group": "滚轮与步进",
     "volume.wheel": "滚轮调节", "volume.wheel.desc": "仅指针悬停在小组件上时生效。",
-    "volume.scope": "调节范围", "volume.scope.desc": "「当前播放器」暂不可用（缺陷待修，后续版本恢复），当前固定为系统主音量。",
+    "volume.scope": "调节范围", "volume.scope.desc": "「当前播放器」暂不可用，固定为系统主音量。",
     "volume.scope.system": "系统主音量",
     "volume.step": "每次步进", "volume.hud": "提示停留",
     "hotkeys.sub": "在任意前台应用下生效；点「更改」后按下组合键即可改绑。",
     "hotkeys.enabled": "启用全局快捷键", "hotkeys.list": "按键绑定",
-    "hotkeys.hint": "冲突项会标红，但仍可保留（系统层面不生效）。",
+    "hotkeys.group": "全局快捷键",
+    "hotkeys.hint": "冲突项会标红，但不会生效。",
     "hotkeys.reset": "全部恢复默认",
     "hotkeys.record": "更改", "hotkeys.recording": "请按组合键…",
     "hotkeys.reset_one": "恢复默认",
@@ -1090,11 +1104,12 @@ const I18N = {
     "hk.play_pause": "播放 / 暂停", "hk.prev": "上一首", "hk.next": "下一首",
     "hk.toggle_lyrics": "歌词开关", "hk.mute": "静音", "hk.toggle_widget": "显示 / 隐藏小组件",
     "general.sub": "开机自启动、语言与显示开关。",
-    "general.autostart": "开机自启动", "general.autostart.desc": "写入当前用户注册表，不需要管理员权限。",
+    "general.group": "启动与显示",
+    "general.autostart": "开机自启动",
     "general.language": "界面语言", "general.lang.system": "跟随系统",
-    "general.widget": "显示小组件", "general.widget.desc": "与托盘菜单里的「显示/隐藏小组件」同步。",
+    "general.widget": "显示小组件",
     "general.dblclick": "双击打开设置",
-    "general.dblclick.desc": "双击小组件的空白处、歌曲信息或歌词区域即可打开本窗口；播放按钮、封面和进度条不受影响。",
+    "general.dblclick.desc": "双击空白、歌曲信息或歌词区域打开本窗口。",
     "about.sub": "曲栏 Barline —— Windows 11 任务栏媒体播控小组件。",
     "about.product": "产品", "about.product.name": "曲栏 Barline",
     "about.version": "版本", "about.author": "作者",
@@ -1142,47 +1157,51 @@ const I18N = {
     "appearance.sub": "Window theme, plus the widget's background, scaling and position.",
     "appearance.theme": "Window theme",
     "appearance.theme.desc": "Affects the settings window only; the taskbar widget still follows the wallpaper.",
+    "appearance.group.theme": "Theme",
+    "appearance.group.widget": "Widget background",
     "appearance.theme.follow": "System",
     "appearance.theme.light": "Light",
     "appearance.theme.dark": "Dark",
     "appearance.theme.custom": "Custom",
     "appearance.accent": "Accent color",
-    "appearance.accent.desc": "Available when the Custom theme is selected.",
     "appearance.accent.orange": "Orange",
     "appearance.accent.pink": "Pink",
     "appearance.accent.green": "Green",
     "appearance.accent.blue": "Blue",
     "appearance.accent.purple": "Purple",
-    "appearance.bg.hover": "Hover background", "appearance.bg.hover.desc": "Background while hovering; pick Translucent and adjust with the slider below.",
+    "appearance.bg.hover": "Hover background",
     "appearance.bg.hover.alpha": "Hover opacity",
-    "appearance.bg.idle": "Idle background", "appearance.bg.idle.desc": "Background when not hovering; pick Translucent and adjust with the slider below.",
+    "appearance.bg.idle": "Idle background",
     "appearance.bg.idle.alpha": "Idle opacity",
     "appearance.bg.translucent": "Translucent", "appearance.bg.transparent": "Transparent",
-    "appearance.monitor": "Monitor", "appearance.monitor.desc": "Which taskbar the widget attaches to.",
+    "appearance.monitor": "Monitor",
     "appearance.monitor.primary": "Primary",
     "lyrics.sub": "Cached lyrics first, then local .lrc files and online sources; the order is adjustable below.",
     "lyrics.enabled": "Show lyrics", "lyrics.enabled.desc": "Turning this off hides the lyric line; title, artist and playback controls stay.",
-    "lyrics.sweep": "Karaoke sweep", "lyrics.sweep.desc": "Per-character highlight. Off = uniform color.",
-    "lyrics.scroll": "Scroll long lines", "lyrics.scroll.desc": "Scroll overflowing lyrics in step with singing, finishing just before the line ends. Off = cut at the right edge.",
-    "storage.dir": "Data folder", "storage.dir.desc": "Where lyric cache and app files live. Applies after restart; you choose whether to migrate files and delete the old folder (config stays put). Click the path to open it.",
+    "lyrics.group.display": "Lyrics display",
+    "lyrics.sweep": "Karaoke sweep",
+    "lyrics.scroll": "Scroll long lines", "lyrics.scroll.desc": "Scrolls overflowing lyrics with the singing; off = cut at the start.",
+    "storage.dir": "Data folder", "storage.dir.desc": "Applies after restart; click the path to open it.",
     "storage.browse": "Change", "storage.reset": "Reset", "storage.pending": "applies after restart",
-    "lyrics.online": "Online lyrics", "lyrics.online.desc": "Queries lrclib.net, then NetEase Cloud Music, when no local file exists.",
-    "lyrics.writeback": "Save lyrics locally", "lyrics.writeback.desc": "Whenever lyrics are obtained and are not already in your local lyric folders (fetched online, or from the memory/disk cache), a copy is saved into the Barline subfolder of the first local lyric folder, named \"Title - Artist.lrc\". New files only — existing files are never overwritten (your manual edits are safe). With disk-cache-first order, manual .lrc edits apply only after the cache expires or is cleared; switch to local-first to apply them immediately.",
-    "lyrics.local_first": "Prefer local lyric files", "lyrics.local_first.desc": "Off (default): disk cache first — fastest and survives restarts, but manual .lrc edits only take effect after the 30-day cache expires or is cleared. On: scan local lyric folders before the memory cache on every track change, so manual .lrc edits apply immediately — including the track currently playing — at the cost of one extra folder scan per track.",
+    "lyrics.online": "Online lyrics", "lyrics.online.desc": "When no local file exists, tries lrclib, then NetEase Cloud Music.",
+    "lyrics.writeback": "Save lyrics locally", "lyrics.writeback.desc": "New files only — never overwrites; saved to the Barline subfolder of your first local lyric folder.",
+    "lyrics.local_first": "Prefer local lyric files", "lyrics.local_first.desc": "On: manual .lrc edits apply immediately; the cost is one extra folder scan per track change.",
     "lyrics.cache": "Lyric disk cache", "lyrics.cache.path": "Cache folder", "lyrics.cache.open.hint": "Click to open the folder",
     "lyrics.cache.clear": "Clear cache",
     "lyrics.cache.clear.confirm": "Clear the lyric cache? Cached lyrics and \"not found\" records will be deleted; playback will look them up online again. Your own .lrc files are not affected.",
     "lyrics.cache.usage": "{files} files · {size}", "lyrics.cache.usage.more": "{files}+ files · {size}",
     "lyrics.cache.scanning": "Counting…",
-    "lyrics.cache.desc": "Matched lyrics are cached here per track, so a hit needs no network. Entries expire after 30 days, and the oldest are pruned beyond 5 MB. This folder is safe to delete — the next play simply looks up and caches again; your config and the .lrc files saved into your local lyric folder are unaffected.",
+    "lyrics.cache.desc": "Safe to delete; config and local .lrc files are unaffected.",
+    "lyrics.cache.detail": "Matched lyrics are cached here per track, so a hit needs no network. Entries expire after 30 days, and the oldest are pruned beyond 5 MB. This folder is safe to delete — the next play simply looks up and caches again; your config and the .lrc files saved into your local lyric folder are unaffected.",
     "lyrics.dirs": "Local lyric folders", "lyrics.dirs.add": "Add", "lyrics.dirs.change": "Change", "lyrics.dirs.desc": "Scan these folders for .lrc files (recursively); click a path to open it.", "lyrics.dirs.empty": "No folders yet",
     "nav.blacklist": "Media filter",
     "filter.sub": "One filter at a time: whichever side is selected is the only list that counts. The other list is kept as-is and comes back when you switch.",
     "filter.mode": "Filter mode",
+    "filter.group.mode": "Filter mode",
     "filter.mode.blacklist": "Blacklist", "filter.mode.whitelist": "Whitelist",
     "filter.mode.desc.blacklist": "Apps on the blacklist are ignored: no info, cover or progress, no lyrics, no playback control. When the list is empty, every app is picked up.",
     "filter.mode.desc.whitelist": "Only apps on the whitelist are picked up. An empty list means the feature is off (every app is picked up); once you add an entry, everything else is ignored right away.",
-    "filter.hint.match": "Matched by process name only, case-insensitive. The .exe suffix is optional; a full path keeps just the file name. Adding from \"Detected apps\" is the most reliable way.",
+    "filter.hint.match": "Matched by process name only, case-insensitive; the .exe suffix is optional.",
     "filter.title.blacklist": "Blacklist ({n})", "filter.title.blacklist.empty": "Blacklist",
     "filter.title.whitelist": "Whitelist ({n})", "filter.title.whitelist.empty": "Whitelist",
     "filter.empty.blacklist": "The blacklist is empty — every app is picked up.",
@@ -1197,19 +1216,21 @@ const I18N = {
     "blacklist.hint.browser": "Note: browsers are usually msedge.exe or chrome.exe — not edge.exe.",
     "blacklist.detected.title": "Detected apps", "blacklist.detected.at": "Last checked: ", "blacklist.detected.never": "Not checked yet",
     "blacklist.detected.refresh": "Refresh", "blacklist.detected.empty": "No playing apps detected.",
-    "blacklist.detected.note": "Only apps that are playing or recently had a media session can be listed. For others, type the process name above. Buttons apply to the list currently selected.",
+    "blacklist.detected.note": "Only apps with a media session are listed; type the others manually above.",
     "blacklist.detected.unparsed": "Cannot resolve process name",
     "blacklist.detected.unparsed.title": "Type the process name above",
     "blacklist.detected.unverified": "Process name unverified (may not be a real file name, but it will still be matched)",
     "blacklist.detected.unknown": "Unknown app",
     "volume.sub": "Scroll on the widget to change volume.",
+    "volume.group": "Wheel & step",
     "volume.wheel": "Wheel control", "volume.wheel.desc": "Only while the pointer is over the widget.",
-    "volume.scope": "Scope", "volume.scope.desc": "Player-only scope is unavailable for now (bug pending fix); fixed to system volume.",
+    "volume.scope": "Scope", "volume.scope.desc": "Player-only scope is unavailable for now; fixed to system volume.",
     "volume.scope.system": "System",
     "volume.step": "Step", "volume.hud": "HUD duration",
     "hotkeys.sub": "Works in any foreground app. Click Change, then press the combo.",
     "hotkeys.enabled": "Enable global hotkeys", "hotkeys.list": "Bindings",
-    "hotkeys.hint": "Conflicts are highlighted but can be kept (they won't fire).",
+    "hotkeys.group": "Global hotkeys",
+    "hotkeys.hint": "Conflicts are highlighted but won't fire.",
     "hotkeys.reset": "Restore defaults",
     "hotkeys.record": "Change", "hotkeys.recording": "Press keys…",
     "hotkeys.reset_one": "Restore default",
@@ -1217,11 +1238,12 @@ const I18N = {
     "hk.play_pause": "Play / Pause", "hk.prev": "Previous", "hk.next": "Next",
     "hk.toggle_lyrics": "Toggle lyrics", "hk.mute": "Mute", "hk.toggle_widget": "Show / hide widget",
     "general.sub": "Autostart, language and visibility.",
-    "general.autostart": "Start with Windows", "general.autostart.desc": "HKCU only, no admin required.",
+    "general.group": "Startup & display",
+    "general.autostart": "Start with Windows",
     "general.language": "Language", "general.lang.system": "System",
-    "general.widget": "Show widget", "general.widget.desc": "Synced with the tray menu item.",
+    "general.widget": "Show widget",
     "general.dblclick": "Double-click to open settings",
-    "general.dblclick.desc": "Double-click the empty area, the track info or the lyrics to open this window. Playback buttons, cover art and the progress bar are unaffected.",
+    "general.dblclick.desc": "Double-click empty space, track info or lyrics to open this window.",
     "about.sub": "Barline — a Windows 11 taskbar media widget.",
     "about.product": "Product", "about.product.name": "Barline",
     "about.version": "Version", "about.author": "Author",

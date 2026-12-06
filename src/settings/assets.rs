@@ -757,10 +757,14 @@ mod tests {
             let needle_en = format!("\"{key}\": \"{en}");
             assert!(INDEX_HTML.contains(&needle_en), "en 缺词条：{key}");
         }
-        // hint.match 的末句必须采用 PRD P0-06 版（指路「检测到的应用」）
+        // v1.18.0 / G2：说明已精简为一行（悬停与默认行为不再常驻小字）
         assert!(
-            INDEX_HTML.contains("从「检测到的应用」里加入最稳"),
-            "filter.hint.match 缺 PRD 版末句"
+            INDEX_HTML.contains("可不带 .exe"),
+            "filter.hint.match 缺少关键操作信息"
+        );
+        assert!(
+            !INDEX_HTML.contains("填完整路径"),
+            "filter.hint.match 已精简，不许回退成长说明"
         );
         // ③ placeholder 属性与 JS 循环补齐
         assert!(
@@ -1106,11 +1110,23 @@ mod tests {
             INDEX_HTML.contains("group-head") && INDEX_HTML.contains("group-title"),
             "组标题必须在卡片外（group-head）"
         );
-        // 用户 2026-12-06 验收反馈：裸卡片与 group 混排时间距一会 0 一会 22px。
-        // 相邻顶层块必须有统一间距。
+        // 用户 2026-12-07 反馈：右侧每张卡片都要有组标题。
+        // 现在所有卡片都包在 .group 里，结构上不允许再出现裸卡片。
+        let cards = INDEX_HTML.matches("<div class=\"card").count();
+        let groups = INDEX_HTML.matches("<div class=\"group\"").count();
+        let heads = INDEX_HTML.matches("<div class=\"group-head\">").count();
+        assert!(cards > 0, "页面里没有任何卡片");
+        assert_eq!(
+            cards, groups,
+            "有 {cards} 张卡片但只有 {groups} 个分组：每张卡片都必须包在 .group 里"
+        );
+        assert_eq!(
+            groups, heads,
+            "有 {groups} 个分组但只有 {heads} 个组标题：每个分组都必须有标题"
+        );
         assert!(
-            INDEX_HTML.contains("section > .card + .group"),
-            "裸卡片与 group 之间必须有统一间距"
+            INDEX_HTML.contains(".group + .group"),
+            "分组之间必须有统一间距"
         );
 
         // 双语设置入口 / 返回
