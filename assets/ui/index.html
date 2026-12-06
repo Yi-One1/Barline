@@ -115,6 +115,22 @@ html, body {
 }
 .app { display: flex; flex-direction: column; height: 100%; }
 
+/* G4：Win11 键盘焦点与减少动效（全局一次定义，组件不再各写一套） */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.win-btn:focus-visible { outline-offset: -2px; }
+select:focus-visible,
+input[type="text"]:focus-visible { outline: none; }
+.switch input:focus-visible { outline: none; }
+.switch input:focus-visible ~ .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* ---------------- 自绘标题栏（40px） ----------------
    原生标题栏由 WM_NCCALCSIZE 去掉，这一行才是窗口外壳：
    左侧图标 + 产品名 + 版本，右侧最小化 / 最大化 / 关闭。
@@ -310,7 +326,7 @@ h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01e
 .row.end { justify-content: flex-end; }
 .row .label { font-size: 13.5px; font-weight: 500; }
 .row .desc { font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
-.row .right { display: flex; align-items: center; gap: var(--s2); flex: 0 0 auto; }
+.row .right { display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); flex: 0 0 auto; min-width: 168px; }
 
 /* ---------------- 窗口主题卡（v1.16.0 / G2） ----------------
    4 档主题 + 5 个强调色。主题只改本窗口，不碰小组件。 */
@@ -386,31 +402,34 @@ h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01e
 select, input[type="text"] {
   font-family: var(--font); font-size: 13px; color: var(--text);
   background: var(--ctl); border: 1px solid var(--ctl-border);
-  border-radius: 4px; padding: 6px 10px; min-width: 132px; outline: none;
+  border-radius: 4px; min-width: 132px; outline: none;
 }
+select { height: 28px; padding: 0 10px; }
+input[type="text"] { padding: 6px 10px; }
 select:focus, input[type="text"]:focus { border-color: var(--accent); }
 
 /* v1.1.12：不透明度滑条（Fluent 观感，强调色填充） */
-input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex: 0 0 auto; }
+input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex: 0 0 auto; }
 
-/* ToggleSwitch：44×20，滑块 12px，开态用强调色（PRD §7 要求 Fluent 观感） */
-.switch { position: relative; width: 44px; height: 20px; flex: 0 0 auto; }
+/* ToggleSwitch：Win11 规格 40×23，滑块 15px，开态用强调色 */
+.switch { position: relative; width: 40px; height: 23px; flex: 0 0 auto; }
 .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .switch .track {
-  position: absolute; inset: 0; border-radius: 10px; background: var(--track);
+  position: absolute; inset: 0; border-radius: 11.5px; background: var(--track);
   border: 1px solid var(--ctl-border); transition: background .12s ease;
 }
 .switch .knob {
-  position: absolute; top: 4px; left: 4px; width: 12px; height: 12px; border-radius: 50%;
+  position: absolute; top: 4px; left: 4px; width: 15px; height: 15px; border-radius: 50%;
   background: var(--text-2); transition: transform .12s ease, background .12s ease;
 }
 .switch input:checked ~ .track { background: var(--accent); border-color: var(--accent); }
-.switch input:checked ~ .knob { transform: translateX(24px); background: #fff; }
+.switch input:checked ~ .knob { transform: translateX(17px); background: #fff; }
 .switch input:disabled ~ .track { opacity: .5; }
 .switch input:disabled { cursor: default; }
 
 .btn {
-  font-family: var(--font); font-size: 13px; padding: 6px 14px;
+  font-family: var(--font); font-size: 13px; height: 30px; padding: 0 12px;
+  display: inline-flex; align-items: center; justify-content: center;
   border-radius: 4px; border: 1px solid var(--ctl-border);
   background: var(--ctl); color: var(--text); cursor: pointer;
 }
@@ -420,7 +439,7 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
 .btn.danger { color: #C42B1C; }
 .btn:disabled { opacity: .5; cursor: default; }
 /* G5：「关于」里仓库 / 问题反馈 / 检查更新用的小号按钮 */
-.btn.compact { height: 26px; padding: 0 10px; font-size: 12px; }
+.btn.compact { height: 24px; padding: 0 10px; font-size: 12px; }
 /* v1.2.3：快捷键每行的「恢复默认」小图标按钮（↺）。只加新类，不动 .btn 本体。 */
 .btn.icon {
   padding: 3px 8px; min-width: 28px; line-height: 16px;

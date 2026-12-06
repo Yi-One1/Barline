@@ -390,8 +390,16 @@ mod tests {
             "旧的 pause 文案还在，说明没有换成实时日志"
         );
         let ps = include_str!("../../scripts/preview-log.ps1");
-        assert!(ps.contains("Get-Content -LiteralPath $log -Tail 20 -Wait"));
         assert!(ps.contains("storage.data_dir"));
+        // G4：程序退出（含被下一次启动关闭）后脚本必须返回，让旧 cmd 窗口自动关闭。
+        assert!(
+            !ps.contains("-Wait"),
+            "日志脚本不能再用阻塞式 -Wait，否则程序退出后旧窗口会一直挂着"
+        );
+        assert!(
+            ps.contains("Get-BarlineProcess") && ps.contains("barline.exe 已退出"),
+            "日志脚本必须轮询 barline 进程并在退出后返回"
+        );
 
         // G6：预览模式要附着到父控制台；cmd 关闭时收到 CTRL_CLOSE_EVENT，进程随之退出。
         let main_rs = include_str!("../../src/main.rs");
@@ -1171,6 +1179,44 @@ mod tests {
         assert!(
             INDEX_HTML.contains(".ico svg"),
             "图标必须通过 .ico svg 统一尺寸与颜色"
+        );
+    }
+
+    /// G4：Win11 桌面规范的硬指标，防止后续改样式时退化。
+    #[test]
+    fn windows_11_control_specs_are_locked() {
+        assert!(
+            INDEX_HTML.contains(":focus-visible")
+                && INDEX_HTML.contains("outline: 2px solid var(--accent)"),
+            "全局键盘焦点必须用 2px 强调色描边"
+        );
+        assert!(
+            INDEX_HTML.contains("prefers-reduced-motion"),
+            "必须尊重系统的减少动效设置"
+        );
+        assert!(
+            INDEX_HTML.contains(".switch { position: relative; width: 40px; height: 23px;"),
+            "开关尺寸必须是 Win11 规格 40×23"
+        );
+        assert!(
+            INDEX_HTML.contains("translateX(17px)"),
+            "开关滑块行程必须与 40×23 尺寸匹配"
+        );
+        assert!(
+            INDEX_HTML.contains("input.slider { width: 168px"),
+            "滑条宽度必须是 168px"
+        );
+        assert!(
+            INDEX_HTML.contains("min-width: 168px"),
+            "行右侧控件区最小宽度必须是 168px"
+        );
+        assert!(
+            INDEX_HTML.contains("select { height: 28px"),
+            "下拉框高度必须是 28px"
+        );
+        assert!(
+            INDEX_HTML.contains("height: 30px; padding: 0 12px"),
+            "常规按钮高度必须是 30px"
         );
     }
 }
