@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-06 · 当前 **v1.17.0**（设置窗口重做 + 安装版 + 自动更新校验改进）· 测试 **756 passed + 1 ignored（共 757）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-07 · 当前 **v1.17.0**（设置窗口重做 + 安装版 + 自动更新校验改进）· 测试 **757 passed + 1 ignored（共 758）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/QuLan-Barline.git` · 分支 **main** |
 | 当前版本 | **v1.17.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc` 4 处 + `installer/barline.nsi` 默认值，必须同步） |
-| 质量 | 测试 **757 个**（756 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
+| 质量 | 测试 **758 个**（757 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → `target\nsis\Barline_v<版本>_setup.exe` + `.sha256`；发布包放 `dist\` |
@@ -177,12 +177,11 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 3.3 下一轮候选（按需立项，均不阻塞）
 
-1. **D-6 两份进度实现合并**：`State::progress_fraction()` 与 `painter.rs` 内联 `frac` 是同一公式两份副本；属行为重构（会改像素），不能混进清理轮。
-2. **G7 遗留 P3**：D2 空身份会话不显示灰态行；D6 `BlacklistOutcome::BadPath` 无专测；D5 媒体线程死亡时刷新按钮不复位。
-3. **卡顿续查**：`tick.probe`（每秒 `SHAppBarMessage`）偶发 24ms；`detect_capture` 的每秒 `OpenProcess` 可按 PID 缓存镜像名。
-4. **`note_state_jump()` seam 抽取**（测试工程债，可选）：当前靠源码静态断言 + 反向验证守着。
-5. **持续「报时长不报位置」播放器守卫**：连续 N 次 `(0,D)` 视为不报位置；当前日志 0 命中，等真机撞上再加。
-6. **仓库卫生**：`.gitattributes` 声明 `*.ps1 text eol=crlf working-tree-encoding=UTF-8-BOM`，但 `scripts/build.ps1` 现存 LF+BOM；修法改成 `*.ps1 -text`，别用 `git add --renormalize`。
+1. **G7 遗留 P3 · D2**：前端灰态行（`.dimmed` + 按钮禁用）已实现；但「完全没有 AUMID 的会话」仍在枚举阶段被丢弃（`smtc.rs::enumerate_apps` 的 `if !aumid.is_empty()`），是否要显示成灰态行属产品口径，待定。
+   - D6 `BlacklistOutcome::BadPath` 已有三条路径专测、D5 刷新按钮复位已有 `detectFailed` 接线锁测试，两项均已关闭。
+2. **卡顿续查**：`tick.probe`（每秒 `SHAppBarMessage`）偶发 24ms；`detect_capture` 的每秒 `OpenProcess` 可按 PID 缓存镜像名。
+3. **`note_state_jump()` seam 抽取**（测试工程债，可选）：当前靠源码静态断言 + 反向验证守着。
+4. **持续「报时长不报位置」播放器守卫**：连续 N 次 `(0,D)` 视为不报位置；当前日志 0 命中，等真机撞上再加。
 
 ### 3.4 已裁决不再议
 

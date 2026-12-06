@@ -218,6 +218,127 @@ mod tests {
         assert!(raw.starts_with(&[0xEF, 0xBB, 0xBF]), "barline.nsi 缺少 UTF-8 BOM");
     }
 
+    /// 取 `[package]` 段的 `version`（不碰依赖里的 `version = ...`）。
+    fn package_version(toml: &str) -> Option<String> {
+        let mut in_package = false;
+        for line in toml.lines() {
+            let t = line.trim();
+            if t.starts_with('[') {
+                in_package = t == "[package]";
+                continue;
+            }
+            if in_package {
+                if let Some(rest) = t.strip_prefix("version") {
+                    return Some(
+                        rest.trim()
+                            .trim_start_matches('=')
+                            .trim()
+                            .trim_matches('"')
+                            .to_string(),
+                    );
+                }
+            }
+        }
+        None
+    }
+
+    /// 取 `Cargo.lock` 里 `barline` 包的 `version`。
+    fn lock_barline_version(lock: &str) -> Option<String> {
+        for block in lock.split("[[package]]").skip(1) {
+            let name = block
+                .lines()
+                .find_map(|l| l.trim().strip_prefix("name = "))
+                .map(|v| v.trim().trim_matches('"'));
+            if name == Some("barline") {
+                return block
+                    .lines()
+                    .find_map(|l| l.trim().strip_prefix("version = "))
+                    .map(|v| v.trim().trim_matches('"').to_string());
+            }
+        }
+        None
+    }
+
+    /// 把 `x.y.z` 拆成三个数字（版本号必须严格三段）。
+    fn semver_triplet(version: &str) -> (u64, u64, u64) {
+        let mut parts = version.split('.');
+        let major = parts.next().and_then(|s| s.parse().ok()).expect("版本缺少 MAJOR");
+        let minor = parts.next().and_then(|s| s.parse().ok()).expect("版本缺少 MINOR");
+        let patch = parts.next().and_then(|s| s.parse().ok()).expect("版本缺少 PATCH");
+        assert!(parts.next().is_none(), "版本号必须是 x.y.z 三段：{version}");
+        (major, minor, patch)
+    }
+
+    /// 取 `barline.rc` 里行首的数值字段（如 `FILEVERSION     1,17,0,0`）。
+    ///
+    /// 只认行首，避免命中注释里的 `// FILEVERSION / PRODUCTVERSION ...`。
+    fn rc_number_field<'a>(rc: &'a str, key: &str) -> Option<&'a str> {
+        rc.lines()
+            .find_map(|l| l.trim().strip_prefix(key))
+            .map(|rest| rest.trim())
+    }
+
+    /// 取 `barline.rc` 里 `VALUE "Key", "value"` 的 value。
+    fn rc_string_field<'a>(rc: &'a str, key: &str) -> Option<&'a str> {
+        let needle = format!("\"{key}\",");
+        rc.lines()
+            .find(|l| l.contains(&needle))
+            .and_then(|l| l.split_once(&needle))
+            .map(|(_, rest)| rest.trim().trim_matches('"'))
+    }
+
+    /// 发布元数据版本同步契约：`Cargo.toml` / `Cargo.lock` / `barline.rc` /
+    /// `barline.nsi` 四处必须是同一个版本。
+    ///
+    /// 只改一处会出现「exe 属性 1.17.0、安装器还是 1.16.0」这类发布事故，
+    /// 而编译器完全不会提醒；这里用源码断言把它变成红灯。
+    #[test]
+    fn release_version_metadata_is_in_sync() {
+        let version = env!("CARGO_PKG_VERSION");
+
+        assert_eq!(
+            package_version(include_str!("../../Cargo.toml")).as_deref(),
+            Some(version),
+            "Cargo.toml 的 [package] version 与编译期版本不一致"
+        );
+        assert_eq!(
+            lock_barline_version(include_str!("../../Cargo.lock")).as_deref(),
+            Some(version),
+            "Cargo.lock 里 barline 包的 version 与 Cargo.toml 不一致"
+        );
+
+        let rc = include_str!("../../assets/barline.rc");
+        let (major, minor, patch) = semver_triplet(version);
+        let expected_file_version = format!("{major},{minor},{patch},0");
+        assert_eq!(
+            rc_number_field(rc, "FILEVERSION"),
+            Some(expected_file_version.as_str()),
+            "barline.rc 的 FILEVERSION 与 Cargo 版本不一致"
+        );
+        assert_eq!(
+            rc_string_field(rc, "FileVersion"),
+            Some(version),
+            "barline.rc 的 FileVersion 与 Cargo 版本不一致"
+        );
+        assert_eq!(
+            rc_string_field(rc, "ProductVersion"),
+            Some(version),
+            "barline.rc 的 ProductVersion 与 Cargo 版本不一致"
+        );
+
+        let nsi = include_str!("../../installer/barline.nsi");
+        let tokens: Vec<&str> = nsi.split_whitespace().collect();
+        let define = tokens
+            .windows(3)
+            .find(|w| w[0] == "!define" && w[1] == "VERSION")
+            .map(|w| w[2].trim_matches('"'))
+            .expect("barline.nsi 缺少 `!define VERSION`");
+        assert_eq!(
+            define, version,
+            "barline.nsi 的默认 VERSION 与 Cargo 版本不一致"
+        );
+    }
+
     /// v1.16.0 / G5 验收：预览 bat 要边构建边显示运行日志，而不是只停在构建输出。
     #[test]
     fn preview_bat_streams_runtime_log() {
