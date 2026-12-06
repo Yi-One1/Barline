@@ -1846,6 +1846,8 @@ impl App {
                 if !bridge::apply_set(&mut self.config, &path, &value) {
                     return Vec::new();
                 }
+                // v1.16.0（G5 验收）：把设置变更落到日志，预览 bat 实时查看操作。
+                crate::log_debug!("设置页：设置 {path} = {value}");
                 // v1.16.0（G2）：设置窗口主题变了 → 原生边框 / Mica 同步换明暗。
                 // 页面内部由 `data-theme` 即时切换，这里只补窗口外壳。
                 if path == "ui.theme" {
@@ -1921,6 +1923,7 @@ impl App {
             crate::log_debug!("设置页请求了不可恢复的分区：{section}");
             return Vec::new();
         }
+        crate::log_info!("设置页：恢复默认分区 {section}");
 
         let mut effects = vec![
             Effect::Relayout,
@@ -4027,6 +4030,7 @@ fn client_xy(lp: LPARAM) -> (f32, f32) {
 
 /// 用系统默认浏览器打开一个固定 https 链接（关于页的仓库 / 问题 / 发布页）。
 fn open_external(url: &str) {
+    crate::log_info!("关于页：打开 {url}");
     let w = to_wide(url);
     // SAFETY: w 以 NUL 结尾且在本调用期间存活。
     unsafe {
@@ -4201,6 +4205,10 @@ mod tests {
         }
         assert!(src.contains("https://github.com/Yi-One1/QuLan-Barline/releases/latest"));
         assert!(src.contains("fn open_external(url: &str)"));
+        // 预览 bat 跟着日志看操作：设置变更 / 恢复默认 / 外链都要落日志
+        assert!(src.contains("设置页：设置 {path} = {value}"));
+        assert!(src.contains("设置页：恢复默认分区 {section}"));
+        assert!(src.contains("关于页：打开 {url}"));
     }
 
     /// **v1.13.0 接线锁**：`media.mode` 必须走自己的入口，且入口内四件事都在。

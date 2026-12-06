@@ -438,13 +438,16 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
 /* 数据目录的 desc 双类名组合特异性更高，链接色需要显式加回来 */
 .row .desc.link { color: var(--accent-text); cursor: pointer; }
 .row .desc.link:hover { text-decoration: underline; }
-.about-line { display: flex; gap: 8px; font-size: 13px; padding: 6px 0; }
+.about-line { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 0; }
 .card > .about-line { padding: 6px var(--s4); }
 .card > .about-line + .about-line { border-top: 1px solid var(--border); }
 .about-line .k { color: var(--text-2); min-width: 88px; }
 .mono { font-variant-numeric: tabular-nums; }
-.about-value { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
-.about-status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.about-value { display: flex; flex: 1; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+/* G5 验收：行尾按钮贴卡片最右，不紧贴链接文字 */
+.about-value .btn { margin-left: auto; }
+.about-status { display: flex; flex: 1; align-items: center; gap: 8px; flex-wrap: wrap; }
+.about-status .btn { margin-left: auto; }
 .about-status-text.strong { color: var(--accent); font-weight: 600; }
 .about-notes { padding: 10px var(--s4) 12px; border-top: 1px solid var(--border); }
 .about-notes-title { margin-bottom: 4px; color: var(--text-2); font-size: 12px; }
@@ -957,11 +960,6 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
         </div>
       </div>
 
-      <div class="group">
-        <div class="group-head"><h2 class="group-title" data-i18n="about.thanks">致谢</h2></div>
-        <div class="card">
-          <div class="about-line"><span class="k" data-i18n="about.builtWith">构建于</span><span>Windows API · Direct2D · WebView2 · lrclib</span></div>
-        </div>
       </div>
     </section>
     </main>
@@ -1095,7 +1093,6 @@ const I18N = {
     "about.group.lyrics": "歌词来源",
     "about.lyrics.netease": "网易云音乐",
     "about.group.update": "更新", "about.update.status": "状态",
-    "about.thanks": "致谢", "about.builtWith": "构建于",
     "update.idle": "尚未检查。",
     "update.check": "检查更新",
     "update.checking": "正在检查…",
@@ -1217,7 +1214,6 @@ const I18N = {
     "about.group.lyrics": "Lyrics sources",
     "about.lyrics.netease": "NetEase Cloud Music",
     "about.group.update": "Updates", "about.update.status": "Status",
-    "about.thanks": "Thanks", "about.builtWith": "Built with",
     "update.idle": "Not checked yet.",
     "update.check": "Check for updates",
     "update.checking": "Checking…",

@@ -163,6 +163,35 @@ mod tests {
         );
         // 关于页仍然没有恢复默认按钮
         assert!(!INDEX_HTML.contains("data-reset=\"group-about\""));
+        // G5 验收：致谢整组删除
+        assert!(!INDEX_HTML.contains("about.thanks"));
+        assert!(!INDEX_HTML.contains("about.builtWith"));
+        // G5 验收：行内垂直居中 + 行尾按钮贴最右
+        assert!(INDEX_HTML.contains("align-items: center; gap: 8px; font-size: 13px"));
+        assert!(INDEX_HTML.contains(".about-value .btn { margin-left: auto; }"));
+        assert!(INDEX_HTML.contains(".about-status .btn { margin-left: auto; }"));
+    }
+
+    /// v1.16.0 / G5 验收：预览 bat 要边构建边显示运行日志，而不是只停在构建输出。
+    #[test]
+    fn preview_bat_streams_runtime_log() {
+        let bat = include_str!("../../1. 一键启动预览.bat");
+        assert!(
+            bat.contains("set \"BARLINE_LOG=debug\""),
+            "预览 bat 没把日志级别提到 debug"
+        );
+        assert!(
+            bat.contains("Get-Content -LiteralPath $log -Tail 20 -Wait"),
+            "预览 bat 没有实时跟踪日志"
+        );
+        assert!(
+            bat.contains("start \"\" \"%~dp0target\\release\\barline.exe\""),
+            "预览 bat 没有启动构建产物"
+        );
+        assert!(
+            !bat.contains("This window stays open so you can read the build output"),
+            "旧的 pause 文案还在，说明没有换成实时日志"
+        );
     }
 
     /// v1.9.0（G7）：七个分组（原六组 + `group-blacklist`）都必须存在。
