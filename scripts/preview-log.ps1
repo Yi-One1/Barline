@@ -22,12 +22,8 @@ if (-not (Test-Path -LiteralPath $log)) {
 
 Write-Host ('Log: ' + $log)
 if (Test-Path -LiteralPath $log) {
-    try {
-        Get-Content -LiteralPath $log -Tail 20 -Wait -ErrorAction Stop
-        Write-Host '[WARN] 日志跟随已结束（文件可能被轮转或删除）。'
-    } catch {
-        Write-Host ('[FAIL] 无法跟随日志：' + $_.Exception.Message)
-    }
+    Get-Content -LiteralPath $log -Tail 20 -Wait
 } else {
     Write-Host '[WARN] log not found - check whether barline.exe is running.'
+    Read-Host 'Press Enter to exit'
 }
