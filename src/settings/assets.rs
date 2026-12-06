@@ -65,17 +65,43 @@ mod tests {
         // 双语标签都在
         assert!(INDEX_HTML.contains("\"appearance.theme.follow\": \"跟随系统\""));
         assert!(INDEX_HTML.contains("\"appearance.theme.follow\": \"System\""));
-        // 圆点颜色与 BarWright 的强调色按钮逐字一致（用户 2026-12-06 验收指定）；
-        // 只锁按钮颜色，主题 tint（--accent / --bg 等）不受影响。
-        for rule in [
-            ".accent-swatch[data-accent=\"orange\"] { background: #ff8000; }",
-            ".accent-swatch[data-accent=\"pink\"] { background: #ff99ff; }",
-            ".accent-swatch[data-accent=\"green\"] { background: #00ff00; }",
-            ".accent-swatch[data-accent=\"blue\"] { background: #00ffff; }",
-            ".accent-swatch[data-accent=\"purple\"] { background: #b266ff; }",
+        // 圆点与色块共用同一组原始色（v1.18.0）：两处都只引用 --raw-*，
+        // 不许再各写一份十六进制，否则换色时会出现「一个橙一个红」。
+        for (accent, raw) in [
+            ("orange", "--raw-orange: #FF8000;"),
+            ("pink", "--raw-pink: #FF99FF;"),
+            ("green", "--raw-green: #00FF00;"),
+            ("blue", "--raw-blue: #00FFFF;"),
+            ("purple", "--raw-purple: #B266FF;"),
         ] {
-            assert!(INDEX_HTML.contains(rule), "缺少圆点配色规则：{rule}");
+            assert!(INDEX_HTML.contains(raw), "缺少原始色定义：{raw}");
+            let rule = format!(
+                ".accent-swatch[data-accent=\"{accent}\"] {{ background: var(--raw-{accent}); }}"
+            );
+            assert!(INDEX_HTML.contains(&rule), "色块没有引用原始色：{rule}");
         }
+    }
+
+    /// v1.18.0 / G1：「自定义」磁贴的预览圆点必须跟随当前强调色，
+    /// 与色块共用 `--raw-*`，不能再写死橙色。
+    #[test]
+    fn custom_theme_dot_follows_current_accent() {
+        // 初始 HTML 必须带属性，避免首帧闪一下默认蓝点
+        assert!(
+            INDEX_HTML.contains("class=\"theme-preview\" data-accent-dot=\"orange\""),
+            "「自定义」磁贴首帧缺少 data-accent-dot"
+        );
+        for accent in ["orange", "pink", "green", "blue", "purple"] {
+            let rule = format!(
+                ".theme-preview[data-accent-dot=\"{accent}\"] {{ --pv-dot: var(--raw-{accent}); }}"
+            );
+            assert!(INDEX_HTML.contains(&rule), "缺少圆点跟随规则：{rule}");
+        }
+        // 切强调色时必须同步属性，而不是只改色块
+        assert!(
+            INDEX_HTML.contains("preview.dataset.accentDot = accent"),
+            "applyUiTheme 没有把强调色写到磁贴预览上"
+        );
     }
 
     /// v1.16.0 / G3：设置页搜索。输入框只在设置页左栏；Ctrl+F 聚焦；

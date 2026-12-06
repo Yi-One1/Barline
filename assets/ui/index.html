@@ -14,6 +14,13 @@
 :root {
   color-scheme: light;
   --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  /* 五套强调色的原始色：色块与「自定义」磁贴预览圆点共用同一组，
+     避免两处各写一份十六进制、换主题时出现「一个橙一个红」。 */
+  --raw-orange: #FF8000;
+  --raw-pink: #FF99FF;
+  --raw-green: #00FF00;
+  --raw-blue: #00FFFF;
+  --raw-purple: #B266FF;
   --accent: #0067C0;
   --accent-text: var(--accent);
   --bg: #F3F3F3;
@@ -325,7 +332,13 @@ section > .group + .card { margin-top: 20px; }
   --pv-card: linear-gradient(90deg, #FFFFFF 0 50%, #2B2B2B 50%);
 }
 .theme-tile[data-theme-choice="dark"] { --pv-bg: #202020; --pv-card: #2B2B2B; --pv-dot: #4CC2FF; }
-.theme-tile[data-theme-choice="custom"] { --pv-bg: #FDF6EF; --pv-card: #FFFFFF; --pv-dot: #E8730C; }
+.theme-tile[data-theme-choice="custom"] { --pv-bg: #FDF6EF; --pv-card: #FFFFFF; }
+/* 「自定义」的圆点跟着当前强调色走，与色块共用同一组原始色。 */
+.theme-preview[data-accent-dot="orange"] { --pv-dot: var(--raw-orange); }
+.theme-preview[data-accent-dot="pink"] { --pv-dot: var(--raw-pink); }
+.theme-preview[data-accent-dot="green"] { --pv-dot: var(--raw-green); }
+.theme-preview[data-accent-dot="blue"] { --pv-dot: var(--raw-blue); }
+.theme-preview[data-accent-dot="purple"] { --pv-dot: var(--raw-purple); }
 .theme-preview {
   position: relative; height: 46px; border-radius: 7px; overflow: hidden;
   border: 1px solid var(--border); background: var(--pv-bg);
@@ -345,12 +358,12 @@ section > .group + .card { margin-top: 20px; }
   transition: transform .12s ease;
 }
 .accent-swatch:hover { transform: scale(1.08); }
-/* 圆点颜色与 BarWright 的强调色按钮逐字一致；主题 tint 仍用下方各自的 --accent。 */
-.accent-swatch[data-accent="orange"] { background: #ff8000; }
-.accent-swatch[data-accent="pink"] { background: #ff99ff; }
-.accent-swatch[data-accent="green"] { background: #00ff00; }
-.accent-swatch[data-accent="blue"] { background: #00ffff; }
-.accent-swatch[data-accent="purple"] { background: #b266ff; }
+/* 色块与「自定义」预览圆点共用 --raw-*，主题 tint 仍用各自的 --accent。 */
+.accent-swatch[data-accent="orange"] { background: var(--raw-orange); }
+.accent-swatch[data-accent="pink"] { background: var(--raw-pink); }
+.accent-swatch[data-accent="green"] { background: var(--raw-green); }
+.accent-swatch[data-accent="blue"] { background: var(--raw-blue); }
+.accent-swatch[data-accent="purple"] { background: var(--raw-purple); }
 .accent-swatch[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
 .accent-picker[aria-disabled="true"] .accent-swatch { opacity: .35; cursor: default; transform: none; }
 
@@ -607,7 +620,7 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
             <span class="theme-name" data-i18n="appearance.theme.dark">深色</span>
           </button>
           <button type="button" class="theme-tile" data-theme-choice="custom" aria-pressed="false">
-            <span class="theme-preview" aria-hidden="true"></span>
+            <span class="theme-preview" data-accent-dot="orange" aria-hidden="true"></span>
             <span class="theme-name" data-i18n="appearance.theme.custom">自定义</span>
           </button>
         </div>
@@ -1927,6 +1940,12 @@ function applyUiTheme(theme, accent) {
   const picker = document.getElementById("accent-picker");
   const enabled = theme === "custom";
   picker.setAttribute("aria-disabled", String(!enabled));
+  // 「自定义」磁贴的圆点跟随当前强调色（与色块共用 --raw-*）
+  document
+    .querySelectorAll('.theme-tile[data-theme-choice="custom"] .theme-preview')
+    .forEach((preview) => {
+      preview.dataset.accentDot = accent;
+    });
   picker.querySelectorAll(".accent-swatch").forEach((btn) => {
     btn.disabled = !enabled;
     btn.setAttribute("aria-pressed", String(btn.dataset.accent === accent));

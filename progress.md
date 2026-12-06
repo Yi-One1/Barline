@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-07 · 当前 **v1.17.1**（文档校准 + 前台进程名缓存）· 测试 **760 passed + 1 ignored（共 761）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-07 · 当前 **v1.17.1**（另有未发版的 UI 重做，见 §1.5）· 测试 **761 passed + 1 ignored（共 762）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/QuLan-Barline.git` · 分支 **main** |
 | 当前版本 | **v1.17.1**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc` 4 处 + `installer/barline.nsi` 默认值，必须同步） |
-| 质量 | 测试 **761 个**（760 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
+| 质量 | 测试 **762 个**（761 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → `target\nsis\曲栏Barline_v<版本>_setup.exe` + `.sha256`；发布包放 `dist\` |
@@ -90,6 +90,12 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
   - 自动更新用 `曲栏Barline_v1.17.1_setup.exe` + `.sha256`（与安装版同一文件）
 - **Release 资产**：GitHub 会过滤中文前缀，实际资产为 `Barline_v1.17.1.exe`、`Barline_v1.17.1_portable.exe`、`Barline_v1.17.1_setup.exe`、`Barline_v1.17.1_setup.exe.sha256`；Release 页 https://github.com/Yi-One1/QuLan-Barline/releases/tag/v1.17.1 。
 - **旧客户端兼容**：v1.16.x 只认 `.sha256`，所以本版必须带 `Barline_v1.17.1_setup.exe.sha256`；v1.17.0 起客户端优先读 GitHub digest。
+
+### 1.5 v1.18.0 UI 重做（进行中，未发版）
+
+用户提出 5 项界面问题，按组推进；每组全量测试 + clippy 通过后本地提交、用户验收。
+
+- **G1 主题色变量统一**（已完成）：新增 `--raw-*` 五套原始色，强调色块与「自定义」磁贴预览圆点共用；`applyUiTheme` 把当前强调色写到 `data-accent-dot`，圆点随粉/绿/蓝/紫切换；新增 `custom_theme_dot_follows_current_accent` 契约测试。
 
 ---
 
