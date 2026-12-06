@@ -1,12 +1,13 @@
-﻿; 曲栏 Barline 安装脚本（v1.16.0 / G6）
+﻿; 曲栏 Barline 安装脚本（v1.17.0 / G6）
 ;
 ; 由 scripts/build.ps1 -Task package 调用：
-;   makensis /DVERSION=1.16.0 barline.nsi
+;   makensis /DVERSION=1.17.0 barline.nsi
 ;
 ; 设计约束：
 ;   * per-user 安装到 %LOCALAPPDATA%\Programs\Barline，不需要管理员权限。
 ;   * 把安装目录写进 HKCU\Software\Barline\InstallDir —— 程序靠它判断
 ;     「安装版 / 便携版」，自动更新只对安装版生效。
+;   * 安装最后一步可选「创建桌面快捷方式」，默认勾选，名字为「曲栏Barline」。
 ;   * 静默安装（/S）成功后由 .onInstSuccess 拉起新版本，旧进程此时已退出。
 ;   * 安装前 taskkill 旧进程，避免覆盖正在运行的 exe 失败。
 
@@ -15,15 +16,21 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
 !include "MUI2.nsh"
+!include "nsDialogs.nsh"
+!include "LogicLib.nsh"
 
 !ifndef VERSION
-    !define VERSION "1.16.0"
+    !define VERSION "1.17.0"
 !endif
 
 !define PRODUCT "曲栏 Barline"
 !define PUBLISHER "Yi-One1"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Barline"
 !define INSTALL_KEY "Software\Barline"
+!define DESKTOP_LNK "曲栏Barline.lnk"
+
+Var DesktopShortcutCheckbox
+Var DesktopShortcutState
 
 Name "${PRODUCT}"
 BrandingText "${PRODUCT}"
@@ -46,6 +53,7 @@ VIAddVersionKey "LegalCopyright" "MIT License"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
+Page custom DesktopShortcutPage DesktopShortcutLeave
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -65,6 +73,26 @@ Function .onInstSuccess
     Exec '"$INSTDIR\barline.exe"'
 FunctionEnd
 
+Function DesktopShortcutPage
+    nsDialogs::Create 1018
+    Pop $0
+    ${If} $0 == error
+        Abort
+    ${EndIf}
+    ${NSD_CreateCheckBox} 0 0 100% 14u "创建桌面快捷方式"
+    Pop $DesktopShortcutCheckbox
+    ${NSD_SetState} $DesktopShortcutCheckbox ${BST_CHECKED}
+    nsDialogs::Show
+FunctionEnd
+
+Function DesktopShortcutLeave
+    ${NSD_GetState} $DesktopShortcutCheckbox $DesktopShortcutState
+FunctionEnd
+
+Function un.onInit
+    SetShellVarContext current
+FunctionEnd
+
 Section "Install"
     SetOutPath "$INSTDIR"
     File "..\target\release\barline.exe"
@@ -73,6 +101,10 @@ Section "Install"
     CreateDirectory "$SMPROGRAMS\${PRODUCT}"
     CreateShortcut "$SMPROGRAMS\${PRODUCT}\${PRODUCT}.lnk" "$INSTDIR\barline.exe"
     CreateShortcut "$SMPROGRAMS\${PRODUCT}\卸载 ${PRODUCT}.lnk" "$INSTDIR\uninstall.exe"
+
+    ; 交互安装默认勾选；静默安装跳过页面，不额外创建桌面快捷方式。
+    StrCmp $DesktopShortcutState ${BST_CHECKED} 0 +2
+        CreateShortcut "$DESKTOP\${DESKTOP_LNK}" "$INSTDIR\barline.exe"
 
     ; 安装版标记：自动更新据此决定是否允许替换。
     WriteRegStr HKCU "${INSTALL_KEY}" "InstallDir" "$INSTDIR"
@@ -94,6 +126,7 @@ Section "Uninstall"
     Delete "$INSTDIR\uninstall.exe"
     Delete "$SMPROGRAMS\${PRODUCT}\${PRODUCT}.lnk"
     Delete "$SMPROGRAMS\${PRODUCT}\卸载 ${PRODUCT}.lnk"
+    Delete "$DESKTOP\${DESKTOP_LNK}"
     RMDir "$SMPROGRAMS\${PRODUCT}"
     RMDir "$INSTDIR"
 

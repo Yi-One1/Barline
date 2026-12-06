@@ -2848,8 +2848,8 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **搜索**：`Ctrl+F` 聚焦设置页搜索框，只过滤分区（不拆卡片）；匹配分区标题 / 副标题 / 组标题 / 行标签与说明。
 - **恢复默认**：`resetSection` 按节恢复，并补齐自启注册表、DWM 明暗、热键重绑、托盘语言、小组件可见性等系统副作用；`atDefaults` 随 state 下发控制置灰。
 - **关于页与检查更新**：`openRepo` / `openIssues` / `openReleases` 三个固定外链；检查更新只在点击时请求 GitHub Releases API（10 秒超时、跳过 draft/prerelease）。
-- **自动更新**（`src/update.rs` + `update/{download,sha256}.rs`）：安装版判定 = 当前 exe 父目录等于 `HKCU\Software\Barline\InstallDir`；Release 资产名精确匹配 `Barline_v<版本>_setup.exe` 与 `.sha256`；WinHTTP 下载（允许跨主机 302）→ SHA-256 校验 → `/S` 静默安装并退出当前进程。版本号、URL、文件名三重校验，页面注入无法让程序下载任意文件。
-- **打包**：`installer/barline.nsi` + `scripts/build.ps1 -Task package`；NSIS per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，开始菜单快捷方式 + 卸载项，安装前 `taskkill` 旧进程。
+- **自动更新**（`src/update.rs` + `update/{download,sha256}.rs`）：安装版判定 = 当前 exe 父目录等于 `HKCU\Software\Barline\InstallDir`；Release 资产名精确匹配 `Barline_v<版本>_setup.exe`。校验优先使用 GitHub 资产元数据的 `digest`（`sha256:<hex>`），缺失时回退下载同名 `.sha256`。WinHTTP 下载（允许跨主机 302）→ SHA-256 校验 → `/S` 静默安装并退出当前进程。版本号、URL、文件名与哈希格式四重校验，页面注入无法让程序下载任意文件。
+- **打包**：`installer/barline.nsi` + `scripts/build.ps1 -Task package`；NSIS per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，开始菜单快捷方式 + 卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，`曲栏Barline.lnk`），安装前 `taskkill` 旧进程。
 - **预览退出联动**：`BARLINE_PREVIEW=1` 时 `main.rs` 在 `log::init()` 前 `AttachConsole(ATTACH_PARENT_PROCESS)`；关闭启动它的 cmd 窗口，曲栏随 `CTRL_CLOSE_EVENT` 一起退出。
 
 ---

@@ -1673,7 +1673,7 @@ function canAutoInstall() {
   return !!(
     latestRelease &&
     latestRelease.setupUrl &&
-    latestRelease.shaUrl &&
+    (latestRelease.digest || latestRelease.shaUrl) &&
     state &&
     state.installed
   );
@@ -1751,7 +1751,8 @@ async function checkForUpdates() {
         payload: {
           version: latestRelease.version,
           setupUrl: latestRelease.setupUrl,
-          shaUrl: latestRelease.shaUrl,
+          digest: latestRelease.digest || "",
+          shaUrl: latestRelease.shaUrl || "",
         },
       });
     } else {
@@ -1799,6 +1800,9 @@ async function checkForUpdates() {
           version,
           notes: rel.body || "",
           setupUrl: setup ? setup.browser_download_url : "",
+          // GitHub 资产元数据自带 digest（sha256:<hex>），优先用它校验
+          digest:
+            setup && typeof setup.digest === "string" ? setup.digest : "",
           shaUrl: sha ? sha.browser_download_url : "",
         };
       }

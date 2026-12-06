@@ -181,6 +181,10 @@ mod tests {
         assert!(INDEX_HTML.contains("\"Barline_v\" + version + \"_setup.exe\""));
         assert!(INDEX_HTML.contains("setupUrl"));
         assert!(INDEX_HTML.contains("shaUrl"));
+        // v1.17.0：优先用 GitHub 资产 digest，缺了才回退 .sha256
+        assert!(INDEX_HTML.contains("latestRelease.digest || latestRelease.shaUrl"));
+        assert!(INDEX_HTML.contains("digest: latestRelease.digest || \"\""));
+        assert!(INDEX_HTML.contains("setup.digest"));
         assert!(INDEX_HTML.contains("state.installed"));
         assert!(INDEX_HTML.contains("\"update.install\": \"立即更新\""));
         assert!(INDEX_HTML.contains("\"update.install\": \"Install update\""));
@@ -200,6 +204,13 @@ mod tests {
         assert!(nsi.contains("/IM barline.exe"));
         assert!(nsi.contains("IfSilent 0 +2"));
         assert!(nsi.contains("Exec '\"$INSTDIR\\barline.exe\"'"));
+        // v1.17.0：最后一步可选创建桌面快捷方式，默认勾选，名字为中英文名。
+        assert!(nsi.contains("创建桌面快捷方式"));
+        assert!(nsi.contains("!define DESKTOP_LNK \"曲栏Barline.lnk\""));
+        assert!(nsi.contains("${NSD_SetState} $DesktopShortcutCheckbox ${BST_CHECKED}"));
+        assert!(nsi.contains("CreateShortcut \"$DESKTOP\\${DESKTOP_LNK}\""));
+        assert!(nsi.contains("Delete \"$DESKTOP\\${DESKTOP_LNK}\""));
+        assert!(nsi.contains("SetShellVarContext current"));
         // NSIS 3 需要 UTF-8 BOM 才能正确读中文。
         let raw = include_bytes!("../../installer/barline.nsi");
         assert!(raw.starts_with(&[0xEF, 0xBB, 0xBF]), "barline.nsi 缺少 UTF-8 BOM");

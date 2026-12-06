@@ -1,11 +1,12 @@
-//! 安装版识别、更新包下载校验与静默安装（v1.16.0 / G6）。
+//! 安装版识别、更新包下载校验与静默安装（v1.16.0 / G6，v1.17.0 改用 GitHub digest）。
 //!
 //! # 边界
 //!
 //! * 只有**安装版**能自动替换：安装器把目录写进
 //!   `HKCU\Software\Barline\InstallDir`；当前 exe 的父目录与它相同才算安装版。
 //!   便携版只打开发布页，不自动安装。
-//! * 安装包必须带 `.sha256`；校验不过就放弃，绝不执行来源不明的东西。
+//! * 优先使用 GitHub Release 资产自带的 `digest`（`sha256:<hex>`）；
+//!   旧版本 / 接口缺字段时回退下载 `.sha256` 文件。两者都没有就放弃。
 //! * 安装包是 NSIS 构建的，静默参数 `/S`；安装成功由安装器重新拉起程序。
 //!
 //! 下载走 WinHTTP，哈希用自带的 SHA-256；两者都有独立单测。
@@ -38,6 +39,11 @@ const ASSET_PREFIX: &str = "https://github.com/Yi-One1/QuLan-Barline/releases/do
 pub struct InstallUpdateRequest {
     pub version: String,
     pub setup_url: String,
+    /// GitHub 资产元数据里的 `digest`，形如 `sha256:<64 位十六进制>`；旧版本可能为空。
+    #[serde(default)]
+    pub digest: String,
+    /// 回退用：`.sha256` 资产地址；有 digest 时可以为空。
+    #[serde(default)]
     pub sha_url: String,
 }
 
@@ -173,7 +179,11 @@ pub fn validate_request(req: &InstallUpdateRequest, current: &str) -> Result<(),
         return Err(format!("请求的版本 {} 不比当前 {} 新", req.version, current));
     }
     validate_url(&req.setup_url, &asset_name(&req.version))?;
-    validate_url(&req.sha_url, &sha_name(&req.version))?;
+    if req.digest.trim().is_empty() {
+        validate_url(&req.sha_url, &sha_name(&req.version))?;
+    } else {
+        parse_digest(&req.digest)?;
+    }
     Ok(())
 }
 
@@ -221,13 +231,16 @@ pub fn prepare(
 
     on_stage(Stage::Downloading);
     download::to_file(&req.setup_url, &setup)?;
-    download::to_file(&req.sha_url, &sha_file)?;
 
     on_stage(Stage::Verifying);
-    let expected = parse_sha256(
-        &std::fs::read_to_string(&sha_file)
-            .map_err(|e| format!("无法读取校验文件（{e}）"))?,
-    )?;
+    let (expected, source) = if req.digest.trim().is_empty() {
+        download::to_file(&req.sha_url, &sha_file)?;
+        let text = std::fs::read_to_string(&sha_file)
+            .map_err(|e| format!("无法读取校验文件（{e}）"))?;
+        (parse_sha256(&text)?, ".sha256")
+    } else {
+        (parse_digest(&req.digest)?, "GitHub digest")
+    };
     let actual = sha256::hex_digest_file(&setup)
         .map_err(|e| format!("无法读取安装包计算哈希（{e}）"))?;
     if !actual.eq_ignore_ascii_case(&expected) {
@@ -236,7 +249,7 @@ pub fn prepare(
             "更新安装包校验失败（SHA-256 不一致），已放弃安装",
         ));
     }
-    crate::log_info!("更新：SHA-256 校验通过（{actual}）");
+    crate::log_info!("更新：SHA-256 校验通过（来源={source}，{actual}）");
     Ok(setup)
 }
 
@@ -247,6 +260,22 @@ pub fn parse_sha256(text: &str) -> Result<String, String> {
         Ok(token.to_ascii_lowercase())
     } else {
         Err(String::from("校验文件格式不正确"))
+    }
+}
+
+/// 解析 GitHub 资产元数据里的 `digest`，形如 `sha256:<64 位十六进制>`。
+pub fn parse_digest(text: &str) -> Result<String, String> {
+    let text = text.trim();
+    let (kind, hex) = text
+        .split_once(':')
+        .ok_or_else(|| String::from("GitHub 哈希格式不正确（缺少 sha256: 前缀）"))?;
+    if !kind.eq_ignore_ascii_case("sha256") {
+        return Err(String::from("GitHub 哈希不是 SHA-256"));
+    }
+    if hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        Ok(hex.to_ascii_lowercase())
+    } else {
+        Err(String::from("GitHub 哈希格式不正确（不是 64 位十六进制）"))
     }
 }
 
@@ -298,18 +327,47 @@ mod tests {
     }
 
     #[test]
+    fn digest_parsing_accepts_github_sha256() {
+        let hex = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(parse_digest(&format!("sha256:{hex}")).unwrap(), hex);
+        assert_eq!(
+            parse_digest(&format!("SHA256:{}", hex.to_ascii_uppercase())).unwrap(),
+            hex
+        );
+        assert!(parse_digest(&format!("md5:{hex}")).is_err());
+        assert!(parse_digest("sha256:xyz").is_err());
+        assert!(parse_digest("").is_err());
+        assert!(parse_digest(hex).is_err(), "缺前缀必须拒绝");
+    }
+
+    #[test]
     fn request_urls_must_be_this_release() {
         let req = InstallUpdateRequest {
             version: String::from("1.16.0"),
             setup_url: String::from(
                 "https://github.com/Yi-One1/QuLan-Barline/releases/download/v1.16.0/Barline_v1.16.0_setup.exe",
             ),
+            digest: String::new(),
             sha_url: String::from(
                 "https://github.com/Yi-One1/QuLan-Barline/releases/download/v1.16.0/Barline_v1.16.0_setup.exe.sha256",
             ),
         };
         assert!(validate_request(&req, "1.15.0").is_ok());
         assert!(validate_request(&req, "1.16.0").is_err(), "同版本不能更新");
+
+        // 有 GitHub digest 时不再要求 .sha256 地址
+        let with_digest = InstallUpdateRequest {
+            digest: String::from(
+                "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ),
+            sha_url: String::new(),
+            ..req.clone()
+        };
+        assert!(validate_request(&with_digest, "1.15.0").is_ok());
+
+        let mut bad_digest = with_digest.clone();
+        bad_digest.digest = String::from("sha256:not-hex");
+        assert!(validate_request(&bad_digest, "1.15.0").is_err());
 
         let mut bad = req.clone();
         bad.setup_url = String::from("https://evil.example/Barline_v1.16.0_setup.exe");
