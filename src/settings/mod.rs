@@ -24,11 +24,11 @@ use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW, GetWindowRect,
     IsIconic, IsWindow, IsZoomed, LoadIconW, RegisterClassW, SetWindowLongPtrW, ShowWindow,
-    GWLP_USERDATA, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCLIENT, HTLEFT, HTRIGHT, HTTOP,
-    HTTOPLEFT, HTTOPRIGHT, MINMAXINFO, NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER, SM_CXSIZEFRAME,
-    SM_CYSIZEFRAME, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_CLOSE, WM_DESTROY, WM_GETMINMAXINFO, WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WNDCLASSW,
-    WS_OVERLAPPEDWINDOW,
+    GWLP_USERDATA, HTCAPTION, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCLIENT, HTLEFT, HTRIGHT,
+    HTTOP, HTTOPLEFT, HTTOPRIGHT, MINMAXINFO, NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER,
+    SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_GETMINMAXINFO, WM_NCCALCSIZE,
+    WM_NCHITTEST, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 
 use crate::event::AppEvent;
@@ -81,6 +81,13 @@ const DWMWCP_ROUND: u32 = 2;
 const DEFAULT_SIZE: (i32, i32) = (880, 620);
 /// 最小窗口尺寸（逻辑像素）——低于这个尺寸，左栏 + 内容区就挤不下了。
 pub const MIN_SIZE: (i32, i32) = (720, 520);
+/// 自绘标题栏高度（逻辑像素，与 CSS `.titlebar` 的 40px 保持一致）。
+pub const TITLEBAR_HEIGHT: i32 = 40;
+/// 标题栏右侧窗口按钮区宽度（3 × 46 逻辑像素）。
+///
+/// 这段必须返回 `HTCLIENT` 交给 WebView2，否则最小化 / 最大化 / 关闭按钮
+/// 会被当成标题栏，点了只会拖动窗口。
+pub const CAPTION_BUTTONS_WIDTH: i32 = 138;
 /// 缩放边框最窄 4 物理像素（高 DPI 下按系统边框走）。
 const MIN_RESIZE_BORDER: i32 = 4;
 
@@ -105,26 +112,45 @@ fn resize_border(dpi: u32) -> i32 {
 /// 命中测试（纯函数，便于单测）：返回 `HT*` 常量。
 ///
 /// 去掉非客户区后，系统的缩放边框也跟着没了；这里按边带把四边与四角
-/// 重新映射回 `HTLEFT` 等，鼠标才能拖动窗口边缘缩放。最大化时整窗不可缩放。
-pub fn hit_test(x: i32, y: i32, rect: RECT, border: i32, maximized: bool) -> u32 {
-    if maximized {
-        return HTCLIENT;
+/// 重新映射回 `HTLEFT` 等，鼠标才能拖动窗口边缘缩放。
+///
+/// 标题栏区域返回 `HTCAPTION`：**拖动与双击最大化都交给系统原生完成**
+/// （CSS `-webkit-app-region` 在 WebView2 + 自绘非客户区组合下不可靠）。
+/// 右侧按钮区（`caption_right` 宽度）必须留 `HTCLIENT`，否则窗口按钮收不到点击。
+/// 最大化时不再提供缩放边，但标题栏仍可拖动还原。
+pub fn hit_test(
+    x: i32,
+    y: i32,
+    rect: RECT,
+    border: i32,
+    maximized: bool,
+    titlebar: i32,
+    caption_right: i32,
+) -> u32 {
+    if !maximized {
+        let left = x < rect.left + border;
+        let right = x >= rect.right - border;
+        let top = y < rect.top + border;
+        let bottom = y >= rect.bottom - border;
+        let code = match (left, right, top, bottom) {
+            (true, _, true, _) => HTTOPLEFT,
+            (_, true, true, _) => HTTOPRIGHT,
+            (true, _, _, true) => HTBOTTOMLEFT,
+            (_, true, _, true) => HTBOTTOMRIGHT,
+            (true, _, _, _) => HTLEFT,
+            (_, true, _, _) => HTRIGHT,
+            (_, _, true, _) => HTTOP,
+            (_, _, _, true) => HTBOTTOM,
+            _ => HTCLIENT,
+        };
+        if code != HTCLIENT {
+            return code;
+        }
     }
-    let left = x < rect.left + border;
-    let right = x >= rect.right - border;
-    let top = y < rect.top + border;
-    let bottom = y >= rect.bottom - border;
-    match (left, right, top, bottom) {
-        (true, _, true, _) => HTTOPLEFT,
-        (_, true, true, _) => HTTOPRIGHT,
-        (true, _, _, true) => HTBOTTOMLEFT,
-        (_, true, _, true) => HTBOTTOMRIGHT,
-        (true, _, _, _) => HTLEFT,
-        (_, true, _, _) => HTRIGHT,
-        (_, _, true, _) => HTTOP,
-        (_, _, _, true) => HTBOTTOM,
-        _ => HTCLIENT,
+    if y < rect.top + titlebar && x < rect.right - caption_right {
+        return HTCAPTION;
     }
+    HTCLIENT
 }
 
 /// 设置页服务。
@@ -455,7 +481,11 @@ unsafe extern "system" fn settings_proc(
             // SAFETY: 两个查询都是只读。
             let dpi = unsafe { GetDpiForWindow(hwnd) };
             let maximized = unsafe { IsZoomed(hwnd).as_bool() };
-            LRESULT(hit_test(x, y, rect, resize_border(dpi), maximized) as isize)
+            // 标题栏返回 HTCAPTION：拖动 / 双击最大化由系统原生处理；
+            // 右侧 3×46px 按钮区留 HTCLIENT，保证 WebView2 能收到点击。
+            let titlebar = scale_for_dpi(TITLEBAR_HEIGHT, dpi);
+            let caption_right = scale_for_dpi(CAPTION_BUTTONS_WIDTH, dpi);
+            LRESULT(hit_test(x, y, rect, resize_border(dpi), maximized, titlebar, caption_right) as isize)
         }
         WM_SIZE => {
             let app = app_ptr(hwnd);
@@ -633,9 +663,10 @@ mod tests {
         assert_eq!(scale_for_dpi(520, 0), 520, "未知 DPI 按 96 处理");
     }
 
-    /// **G1**：去掉非客户区后，四边 / 四角必须重新映射成可缩放区域。
+    /// **G1**：去掉非客户区后，四边 / 四角必须重新映射成可缩放区域；
+    /// 标题栏必须返回 `HTCAPTION`（拖动 / 双击最大化），按钮区留给 WebView2。
     #[test]
-    fn hit_test_maps_edges_and_corners_to_resize_codes() {
+    fn hit_test_maps_edges_corners_and_caption() {
         let rect = RECT {
             left: 100,
             top: 50,
@@ -643,17 +674,26 @@ mod tests {
             bottom: 650,
         };
         let b = 8;
-        assert_eq!(hit_test(102, 52, rect, b, false), HTTOPLEFT);
-        assert_eq!(hit_test(898, 52, rect, b, false), HTTOPRIGHT);
-        assert_eq!(hit_test(102, 648, rect, b, false), HTBOTTOMLEFT);
-        assert_eq!(hit_test(898, 648, rect, b, false), HTBOTTOMRIGHT);
-        assert_eq!(hit_test(101, 300, rect, b, false), HTLEFT);
-        assert_eq!(hit_test(899, 300, rect, b, false), HTRIGHT);
-        assert_eq!(hit_test(500, 51, rect, b, false), HTTOP);
-        assert_eq!(hit_test(500, 649, rect, b, false), HTBOTTOM);
-        assert_eq!(hit_test(500, 300, rect, b, false), HTCLIENT);
-        // 最大化时整窗不可拖边，否则会与系统最大化动画打架
-        assert_eq!(hit_test(102, 52, rect, b, true), HTCLIENT);
+        let (titlebar, buttons) = (40, 138);
+        assert_eq!(hit_test(102, 52, rect, b, false, titlebar, buttons), HTTOPLEFT);
+        assert_eq!(hit_test(898, 52, rect, b, false, titlebar, buttons), HTTOPRIGHT);
+        assert_eq!(hit_test(102, 648, rect, b, false, titlebar, buttons), HTBOTTOMLEFT);
+        assert_eq!(hit_test(898, 648, rect, b, false, titlebar, buttons), HTBOTTOMRIGHT);
+        assert_eq!(hit_test(101, 300, rect, b, false, titlebar, buttons), HTLEFT);
+        assert_eq!(hit_test(899, 300, rect, b, false, titlebar, buttons), HTRIGHT);
+        assert_eq!(hit_test(500, 51, rect, b, false, titlebar, buttons), HTTOP);
+        assert_eq!(hit_test(500, 649, rect, b, false, titlebar, buttons), HTBOTTOM);
+
+        // 标题栏中部 → HTCAPTION（原生拖动 / 双击最大化）
+        assert_eq!(hit_test(500, 60, rect, b, false, titlebar, buttons), HTCAPTION);
+        // 标题栏右侧按钮区 → 必须留给 WebView2，否则窗口按钮点不动
+        assert_eq!(hit_test(800, 60, rect, b, false, titlebar, buttons), HTCLIENT);
+        // 标题栏以下 → 正常内容区
+        assert_eq!(hit_test(500, 300, rect, b, false, titlebar, buttons), HTCLIENT);
+
+        // 最大化：没有缩放边，但标题栏仍可拖动还原
+        assert_eq!(hit_test(102, 52, rect, b, true, titlebar, buttons), HTCAPTION);
+        assert_eq!(hit_test(800, 60, rect, b, true, titlebar, buttons), HTCLIENT);
     }
 
     /// **G1 源码锁**：三个窗口外壳消息与默认尺寸必须在 WndProc 里接上。
@@ -666,6 +706,7 @@ mod tests {
             concat!("WM_NCCAL", "CSIZE"),
             concat!("WM_NCHIT", "TEST"),
             concat!("WM_GETMIN", "MAXINFO"),
+            concat!("HTCAP", "TION"),
         ] {
             assert!(src.contains(needle), "窗口外壳缺少 {needle}");
         }

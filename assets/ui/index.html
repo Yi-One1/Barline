@@ -61,11 +61,11 @@ html, body {
 /* ---------------- 自绘标题栏（40px） ----------------
    原生标题栏由 WM_NCCALCSIZE 去掉，这一行才是窗口外壳：
    左侧图标 + 产品名 + 版本，右侧最小化 / 最大化 / 关闭。
-   拖动交给 `-webkit-app-region: drag`（WebView2 内置），按钮区必须 no-drag。 */
+   拖动 / 双击最大化由 Rust 的 WM_NCHITTEST 返回 HTCAPTION 交给系统原生处理
+   （WebView2 下 CSS 拖动区不可靠）；右侧按钮区返回 HTCLIENT。 */
 .titlebar {
   flex: none; display: flex; align-items: center; height: 40px;
   background: var(--rail); border-bottom: 1px solid var(--border);
-  -webkit-app-region: drag;
 }
 .titlebar-brand {
   display: flex; align-items: center; gap: var(--s2);
@@ -78,7 +78,7 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 .titlebar-drag { flex: 1; height: 100%; }
-.win-controls { display: flex; height: 100%; -webkit-app-region: no-drag; }
+.win-controls { display: flex; height: 100%; }
 .win-btn {
   width: 46px; height: 100%; padding: 0; border: 0;
   display: grid; place-items: center;
@@ -157,11 +157,15 @@ main::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius:
 section { display: none; max-width: 720px; }
 section.active { display: block; }
 h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 4px; }
-.sub { color: var(--text-3); font-size: 13px; margin: 0 0 var(--s5); }
+.sub { color: var(--text-3); font-size: 13px; margin: 0 0 20px; }
 
 /* 节 / 组 / 行：组标题在卡片**外面**（与卡片里的行标题拉开层级），
-   卡片 12px 圆角、行 12/16 内边距——与 BarWright 同款版式。 */
-.group + .group { margin-top: 22px; }
+   卡片 12px 圆角、行 12/16 内边距——与 BarWright 同款版式。
+   间距只认「相邻两个顶层块」，避免裸卡片与 group 混排时出现 0 / 22px 两种间距。 */
+.group + .group,
+section > .card + .card,
+section > .card + .group,
+section > .group + .card { margin-top: 20px; }
 .group-head { margin: 0 calc(var(--s4) + 1px) var(--s2); }
 .group-title {
   margin: 0; font-size: 14.5px; font-weight: 650;
@@ -301,7 +305,9 @@ input.slider { width: 140px; accent-color: var(--accent); cursor: pointer; flex:
       </defs>
       <rect x="0.5" y="0.5" width="95" height="95" rx="20.9" fill="#FFFFFF"
             stroke="#E5E7EB" stroke-width="1" vector-effect="non-scaling-stroke"/>
-      <g fill="url(#barline-rainbow)">
+      <!-- 音符整体缩到白底的 72%（四周各留 14%），与运行时 Placement::fit_icon 同口径。
+           几何坐标保持 96 设计盒原值，测试仍可直接比对；视觉内缩只靠这一行 transform。 -->
+      <g fill="url(#barline-rainbow)" transform="translate(13.44 13.44) scale(0.72)">
         <ellipse cx="18.615" cy="68.11" rx="15.51" ry="11.564" transform="rotate(-45 18.615 68.11)"/>
         <ellipse cx="67.594" cy="59.04" rx="15.51" ry="11.564" transform="rotate(-45 67.594 59.04)"/>
         <rect x="29.272" y="13.514" width="3.628" height="54.596" rx="1.814"/>

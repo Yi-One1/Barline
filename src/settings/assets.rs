@@ -672,12 +672,8 @@ mod tests {
             );
         }
         assert!(
-            INDEX_HTML.contains("-webkit-app-region: drag"),
-            "标题栏必须可拖动"
-        );
-        assert!(
-            INDEX_HTML.contains("-webkit-app-region: no-drag"),
-            "窗口按钮必须排除拖动"
+            !INDEX_HTML.contains("-webkit-app-region"),
+            "拖动改由 Rust 的 HTCAPTION 处理，HTML 不再依赖 app-region"
         );
         assert!(
             INDEX_HTML.contains("\"windowState\""),
@@ -727,6 +723,12 @@ mod tests {
         assert!(
             INDEX_HTML.contains("group-head") && INDEX_HTML.contains("group-title"),
             "组标题必须在卡片外（group-head）"
+        );
+        // 用户 2026-12-06 验收反馈：裸卡片与 group 混排时间距一会 0 一会 22px。
+        // 相邻顶层块必须有统一间距。
+        assert!(
+            INDEX_HTML.contains("section > .card + .group"),
+            "裸卡片与 group 之间必须有统一间距"
         );
 
         // 双语设置入口 / 返回

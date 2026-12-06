@@ -273,8 +273,9 @@ fn draw_cover(
 
         // 音符占位（不引入图标字体 / PNG）：**与图标态、托盘、exe 资源同一份几何**
         // （`render::icon_geom`），白底 + 彩虹渐变也由 `icon::draw` 统一铺。
-        // 占位面积取封面的 58%，四周留出渐变底色。
-        let side = c.w * 0.58;
+        // 图标铺满整个封面区域（用户 2026-12-06 反馈：只占 58% 会在四周留一圈
+        // 深色渐变底，看起来像图标没填满）。圆角外的少量渐变只留在四角。
+        let side = c.w.min(c.h);
         let note = crate::render::layout::RectF::new(
             c.x + (c.w - side) * 0.5,
             c.y + (c.h - side) * 0.5,
@@ -1363,6 +1364,21 @@ mod tests {
         assert!(s.ends_with("42%"), "s = {s}");
         let s = format_hud_volume(i18n::Lang::En, 1.0);
         assert!(s.ends_with("100%"), "s = {s}");
+    }
+
+    /// 用户 2026-12-06 验收反馈：播放器无封面时，占位图标只占 58%，
+    /// 四周露出一圈深色渐变底。占位图标必须铺满整个封面区域。
+    #[test]
+    fn cover_placeholder_icon_fills_the_cover() {
+        let src = include_str!("painter.rs");
+        assert!(
+            src.contains(concat!("let side = c.w.min", "(c.h);")),
+            "缺图占位图标必须铺满封面（取 min(w,h)）"
+        );
+        assert!(
+            !src.contains(concat!("c.w * 0.", "58")),
+            "不许再把占位图标缩到封面的 58%"
+        );
     }
 
     /// 跑马灯窗口驱动：行内进度线性映射滚动量，两端钳位，短行只显示行首。
