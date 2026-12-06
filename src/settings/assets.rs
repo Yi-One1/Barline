@@ -421,6 +421,12 @@ mod tests {
             !raw.starts_with(&[0xEF, 0xBB, 0xBF]),
             "bat 不能带 UTF-8 BOM"
         );
+        // cmd.exe 在中文 Windows 上按 GBK 解码 UTF-8 中文，某些字节对会被当成 & 或 |，
+        // 把 rem 行拆开执行。bat 里一律只用 ASCII，注释也写英文。
+        assert!(
+            raw.iter().all(|b| b.is_ascii()),
+            "bat 含非 ASCII 字符，cmd 会按 GBK 解码并可能执行乱码行"
+        );
     }
 
     /// v1.9.0（G7）：七个分组（原六组 + `group-blacklist`）都必须存在。

@@ -46,15 +46,15 @@ git rev-parse --short HEAD
 echo.
 
 echo [4/4] Starting barline.exe (debug log on) ...
-rem 预览模式：把日志级别提到 debug，设置变更 / 动作 / 媒体事件都会写进日志。
-rem BARLINE_PREVIEW=1 让程序附着到本控制台：关闭这个窗口时程序一起退出。
+rem Preview mode: raise the log level to debug so setting changes / actions / media events are logged.
+rem BARLINE_PREVIEW=1 attaches the app to this console: closing this window exits the app.
 set "BARLINE_LOG=debug"
 set "BARLINE_PREVIEW=1"
 start "" "%~dp0target\release\barline.exe"
 echo Started. If the widget does not show up, check the tray icon.
 echo.
 echo ---------------- live log (closing this window also closes Barline) ----------------
-rem 日志在「当前数据目录」；默认 %LOCALAPPDATA%\Barline，用户改过数据目录则读 config.json。
-rem 这里实时跟踪日志，所以本窗口能直接看到软件正在做什么，而不是只停在构建输出。
+rem The log lives in the current data dir (default %LOCALAPPDATA%\Barline; config.json can override it).
+rem Tail it here so this window shows what the app is doing, not just the build output.
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\preview-log.ps1
 exit /b 0
