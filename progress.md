@@ -150,7 +150,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 当前版本 | **v1.15.0**（`Cargo.toml` 1 处 + `assets/barline.rc` 4 处：`FILEVERSION`/`PRODUCTVERSION` 数字版 + `FileVersion`/`ProductVersion` 字符串，**共 5 处必须同步**） |
 | 质量 | 测试 **721**（720 passed + 1 ignored 联网用例）· clippy `--all-targets` **0 警告** · release 包 1,133,056 B（v1.15.0） |
 | 构建 | `powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Task check\|clippy\|test\|build`（**禁止裸 cargo**） |
-| 自测 | 根目录 **`启动曲栏.bat`**（增量构建 + 跑未打包 exe）；新包在 `deliverables/` |
+| 自测 | 根目录 **`1. 一键启动预览.bat`**（增量构建 + 跑未打包 exe）；新包在 `deliverables/` |
 | 交付包 | `deliverables/曲栏Barline_vX.Y.Z.exe`，**只增不删** |
 | 版本策略 | **严格 SemVer 2.0.0**：不兼容 → MAJOR；向下兼容的**新能力** → MINOR；向下兼容的**问题修正（含用户可感知的 bug 修复）** → PATCH。不掺自定义条款，详见 §2.6 |
 | 节奏 | 一次一组 → 全绿测试 → 单提交 → 出包 → **用户真人验收** → 才更新文档 → 下一组 |
@@ -252,7 +252,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 
 ### 第七轮（2026-11-13，存量分诊 + 用户 2 项）：G0 / G1 / G1b / 白名单分组
 
-团队 `gstack-v111-accept`（gstack 五人团映射：product-reviewer / investigator / qa-lead，实现由主理人承担）。流程按用户新拍板：**不出包 → `启动曲栏.bat` 预览 → 真人验收 → 最后一次性升版出包**；版本号遵循 SemVer 2.0.0。
+团队 `gstack-v111-accept`（gstack 五人团映射：product-reviewer / investigator / qa-lead，实现由主理人承担）。流程按用户新拍板：**不出包 → `1. 一键启动预览.bat` 预览 → 真人验收 → 最后一次性升版出包**；版本号遵循 SemVer 2.0.0。
 
 - **前置：17 项存量分诊**（`deliverables/gstack/triage-backlog-2026-11-13.md`，只读核查、零改码）。三条被代码事实推翻的旧文档表述：①「改语言全需重启」——设置页前端重渲染即时生效，滞后的是托盘与小组件（`App::lang` 只在 bootstrap 赋值一次）；②「按下态重绘无测试」——`interaction_needs_redraw` 早有五格真值表，缺的是接线证据；③「空态有外观」——`compute_visible()` 里 `NoSession → 隐藏`，无会话时整条小组件不存在（故「无播放显示图标」= 新增常驻显示状态，成本 L，单独立项不做）。
 - **G0 已验收批次收尾 → v1.11.0 ✅ 2026-11-13 真人验收通过**：清空歌词缓存（歌词线程内清内存 LRU + 磁盘正缓存 + 负缓存，只删目录顶层、不碰用户 `.lrc`）、改语言当窗生效（`general.language` → 更新 `App::lang` + `RefreshTrayMenu` + `Redraw`，该 Effect 此前零构造点）、D2 灰态行（JS 加 `item.dimmed` 而 CSS 只有 `.row.dimmed`，补 `.list .item.dimmed`）、D5 刷新按钮（`MediaService::send` 返回 `bool`，服务缺席与线程退出两条路统一收口 `detectFailed`）、D-6 进度公式合一（`progress_fraction()` 加 HUD 首分支，painter 改调它；守卫测试**切片到 `draw_progress` 函数体**，否则 `draw_seek_bubble` 的同类调用会掩盖回归——QA 用「写死 0.5」实测证明过旧写法是假绿）。测试 **636 → 642**；提交 `3a9196f`；包 `deliverables/曲栏_Barline_v1.11.0.exe` = 1,174,528 B。Release notes 已交付用户手动发布。
@@ -343,7 +343,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 - **主理人裁决（① 实现期）**：隐藏态保留 1s 低频枚举（覆盖「隐藏后又有正常播放器加入」）；UI 同帧隐藏保留（不破 G7「拉黑后不显示被拉黑内容」）；设置页「检测到的应用」不新增前端标注；QA 提的 P2-1/P2-2 必修，P2-3/P3 系列留档不修。
 
 ### 2.6 第七轮拍板（2026-11-13，逐条澄清后开工）
-- **流程**：不再每组出包。每组 = 写码 → 有效测试并跑 → 全绿 → 单提交 → **真人验收** → 更新文档（单独 `docs:` 提交）→ 下一组；全部完成后跑全量测试再出一次包。预览一律 `启动曲栏.bat` 起 `target/release`（**禁 debug**：D2D + 逐像素透明在 debug 下慢一个量级，会伪造/掩盖卡顿类问题）。
+- **流程**：不再每组出包。每组 = 写码 → 有效测试并跑 → 全绿 → 单提交 → **真人验收** → 更新文档（单独 `docs:` 提交）→ 下一组；全部完成后跑全量测试再出一次包。预览一律 `1. 一键启动预览.bat` 起 `target/release`（**禁 debug**：D2D + 逐像素透明在 debug 下慢一个量级，会伪造/掩盖卡顿类问题）。
 - **版本（2026-11-14 用户拍板，永久生效）**：**严格按 [SemVer 2.0.0](https://semver.org/lang/zh-CN/)**，一次发布只取最高位，**不掺杂自定义加严条款**。
   - **PATCH**（x.y.**Z**）：只有**向下兼容的问题修正**，以及文案、死码、日志、内部重构、测试。**修 bug 一律是 PATCH——即使修正后的行为用户能感知**。原 §2.6 那条「可感知行为修正 → MINOR」**已作废**：它偏离标准，会让同一类修复在不同轮次跳到不同位（G8-⑥ 就是因此先在 1.13.1 / 1.14.0 之间来回改过两次）。
   - **MINOR**（x.**Y**.0）：**向下兼容的功能性新增**——新增能力、新增可开关项、新增配置字段，且**默认行为不变**。
@@ -599,7 +599,7 @@ git push --force origin refs/tags/v1.12.0   # 若写了 | tail，退出码是 ta
 1. `git status` / `git log --oneline -8` 确认干净与进度（以本文档头部「最后更新」为准）。
 2. 团队按组重建：`TeamCreate` 建新团队（如 `software-barline-g8`），成员 = PM（`software-product-manager`）+ 架构师（`software-architect`）+ 工程师（`software-engineer`）+ QA（`software-qa-engineer`）四角色；派发 prompt **必须自包含**（工作目录、任务、§2.1 铁律、版本 bump 5 处、`build.ps1` 全链、单提交、汇报格式、`rg` 先验证可用）。开工前若设计文档隔了多轮代码变动，先做**对齐审计**再放工程师（G7 的做法）。
 3. 每项完成：主理人抽验 diff → 出包 `deliverables/曲栏Barline_vX.Y.Z.exe`（不删旧包）→ 播报「任务清单 + 进度」→ **停下等验收**。
-4. 工程师不启动 exe、不动 `deliverables/`、不 commit（提交与出包归主理人）；用户自测用 `启动曲栏.bat` 或包。
+4. 工程师不启动 exe、不动 `deliverables/`、不 commit（提交与出包归主理人）；用户自测用 `1. 一键启动预览.bat` 或包。
 5. 用户报「没反应/卡顿」类问题时：**先读日志**（§4.2）+ 设计对照实验，别先改代码；卡顿问题直接进 **§3.1 专档**。
 6. **当前状态以文档开头的「交接区（2026-11-16）」为准** —— 旧快照（2026-11-10 当时的 G8 状态）已作废；回滚后工作区 = v1.13.1，远端 main = `56a996d`。
 7. 收尾：全部完成后跑全量 `check/clippy/test`，同步文档，写一条记忆到 `.workbuddy/memory/`。
