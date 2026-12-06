@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-06 · 当前 **v1.15.0**（图标换新进行中，版本号待收尾时统一升）· G1 测试 **724 passed + 1 ignored**、clippy 0 警告 · 图标换新清单见下方「交接区（2026-12-06）」。
+> **最后更新**：2026-12-06 · 当前 **v1.15.0**（图标换新 G1/G2 已完成，版本号待收尾时统一升）· 测试 **725 passed + 1 ignored**、clippy 0 警告 · 图标换新清单见下方「交接区（2026-12-06）」。
 
 
 ---
@@ -22,8 +22,8 @@
 
 | 组 | 内容 | 状态 |
 |---|---|---|
-| G1 | 图标源与静态资产：`icon_geom`（白底/渐变/72% 内缩/栅格化）、`build.rs` 重生成双 ICO、设置页品牌 SVG、单测、README | ✅ 待真人验收 |
-| G2 | 运行时：Direct2D 白底 + 渐变绘制、小组件图标态 / 封面占位调用点、全量门禁 | 待 G1 验收后开始 |
+| G1 | 图标源与静态资产：`icon_geom`（白底/渐变/72% 内缩/栅格化）、`build.rs` 重生成双 ICO、设置页品牌 SVG、单测、README | ✅ 2026-12-06 用户验收「没问题」 |
+| G2 | 运行时：Direct2D 白底 + 渐变绘制、小组件图标态 / 封面占位调用点、全量门禁 | ✅ 已完成，待真人验收 |
 
 ### G1 实现要点
 
@@ -31,6 +31,15 @@
 - `build.rs`：深色/浅色两档 ICO 内容统一（保留资源 ID 2，托盘/标题栏选档逻辑不变）；新增 `BARLINE_ICON_PREVIEW_DIR` 环境变量，设置后生成多尺寸预览页（仅验收用，产物在 `target/icon-preview/`，不入库）。
 - `assets/ui/index.html`：品牌 SVG 改为 `viewBox="0 0 96 96"`，白底 `rect` + `linearGradient`，七个 `stop` 与 `GRADIENT_STOPS` 逐档一致；同源测试同步升级。
 - 测试：**724 passed / 0 failed / 1 ignored**（v1.15.0 基线 720 → +4：白底形状、72% 内缩、渐变端点、像素合成）。
+
+### G2 实现要点
+
+- `src/render/d2d.rs`：`Frame::linear_gradient(stops, start, end)` —— 支持多档、任意端点的线性渐变笔刷（不缓存，图标一帧最多建一次）。
+- `src/render/icon.rs`：`draw()` 去掉 `color` 参数；先铺白色圆角底（圆角 = 22% 短边），再用七档彩虹渐变笔刷画 6 个图元，端点取 `gradient_span`（贴着字形墨迹左右缘），与 ICO / SVG 完全同源。
+- `src/render/painter.rs`：小组件无播放图标态、封面缺图占位两个调用点都改为 `icon::draw(rt, frame, rect)`，不再传主题色 / 白色。
+- 测试：新增 1 条「运行时绘制必须铺白底 + 读彩虹色标 + 用渐变笔刷」的源码接线锁；**725 passed / 0 failed / 1 ignored**。
+- 门禁：`check` / `clippy`（release，`-D warnings`）/ `cargo clippy --all-targets -- -D warnings` 全部 0 警告。
+- **release 链接未完成**：本机已有 `barline.exe`（PID 32164）在运行，`target\release\barline.exe` 被占用，`-Task build` 报「拒绝访问」；按纪律未擅自结束用户进程。验收前请先从托盘退出旧实例，再跑 `1. 一键启动预览.bat`。
 
 
 ---

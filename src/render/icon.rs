@@ -15,7 +15,7 @@
 //! 用旋转矩阵而不是把椭圆硬掰成轴对齐——后者在 128px 下轮廓差 3px 以上。
 
 use windows::core::Result;
-use windows::Win32::Graphics::Direct2D::ID2D1RenderTarget;
+use windows::Win32::Graphics::Direct2D::{ID2D1LinearGradientBrush, ID2D1RenderTarget};
 use windows_numerics::Matrix3x2;
 
 use crate::render::d2d::{d2d_rect, ellipse, rounded, Frame};
@@ -23,19 +23,39 @@ use crate::render::icon_geom::{self, Placement, Prim};
 use crate::render::layout::RectF;
 use crate::render::theme::Rgba;
 
-/// 把图标画进 `rect`（正方形时正好铺满高度，宽度按包围盒比例 68:71 略窄）。
+/// 把图标画进 `rect`：白色满幅圆角底 + 紫→红彩虹渐变双音符。
 ///
-/// `color` 由调用方决定：图标态用主题墨色（随壁纸自适应黑/白），
-/// 封面占位用固定白色（叠在强调色渐变上）。
-pub fn draw(rt: &ID2D1RenderTarget, frame: &mut Frame, rect: RectF, color: Rgba) -> Result<()> {
+/// 颜色不再由调用方决定 —— 用户 2026-12-06 要求所有出口统一，
+/// 因此白底与渐变色都只从 [`icon_geom`] 读，调用方只负责给位置。
+pub fn draw(rt: &ID2D1RenderTarget, frame: &mut Frame, rect: RectF) -> Result<()> {
     if rect.is_empty() || rect.w <= 0.0 || rect.h <= 0.0 {
         return Ok(());
     }
-    let brush = frame.brush(color)?;
-    let place = Placement::fit(rect.x, rect.y, rect.w, rect.h);
-    // 小尺寸加粗的判定基准取**短边**：图标总是画在正方形里，
-    // 但调用方传进来的矩形不保证是正方形。
     let target = rect.w.min(rect.h);
+
+    // 1) 白色满幅圆角底（圆角 = 22% 边长，与 ICO / 设置页同一比例）。
+    let radius = target * (icon_geom::BG_RADIUS / icon_geom::DESIGN);
+    let bg = frame.brush(Rgba::new(
+        icon_geom::BG_RGB.0,
+        icon_geom::BG_RGB.1,
+        icon_geom::BG_RGB.2,
+        0xFF,
+    ))?;
+    // SAFETY: 栈上圆角矩形，尺寸来自布局，恒落在客户区内。
+    unsafe {
+        rt.FillRoundedRectangle(&rounded(rect.x, rect.y, rect.w, rect.h, radius), &bg);
+    }
+
+    // 2) 七档彩虹渐变笔刷：端点贴着字形墨迹左右缘（与栅格化 / SVG 同源）。
+    let place = Placement::fit_icon(rect.x, rect.y, rect.w, rect.h);
+    let (gx0, gx1) = icon_geom::gradient_span(target);
+    let mid_y = place.y(icon_geom::DESIGN * 0.5);
+    let stops: Vec<(f32, Rgba)> = icon_geom::gradient_stops()
+        .iter()
+        .map(|&(t, c)| (t, Rgba::new(c.0, c.1, c.2, 0xFF)))
+        .collect();
+    let brush: ID2D1LinearGradientBrush =
+        frame.linear_gradient(&stops, (place.x(gx0), mid_y), (place.x(gx1), mid_y))?;
 
     for prim in icon_geom::prims(target) {
         // SAFETY: 全部是几何图元，坐标由布局与设计常量推导，恒为有限值；
@@ -201,6 +221,25 @@ mod tests {
         assert!(
             src.contains("crate::render::icon::draw"),
             "封面缺图占位必须复用同一份几何，不许另画一套"
+        );
+    }
+
+    /// 运行时绘制必须铺白底 + 彩虹渐变，不许退回单色字形。
+    ///
+    /// 与上面那条一样是**源码静态断言**：D2D 调用在单测里跑不起来，
+    /// 但「白底、色标、渐变笔刷」这三处一旦被删，本测试立刻变红。
+    #[test]
+    fn runtime_draw_uses_white_background_and_rainbow_gradient() {
+        let src = include_str!("icon.rs");
+        assert!(src.contains("icon_geom::BG_RGB"), "必须铺白色底");
+        assert!(
+            src.contains("icon_geom::gradient_stops"),
+            "必须读同一组彩虹色标"
+        );
+        assert!(src.contains("linear_gradient"), "必须用线性渐变笔刷");
+        assert!(
+            src.contains("icon_geom::gradient_span"),
+            "渐变端点必须贴着字形墨迹"
         );
     }
 

@@ -243,6 +243,39 @@ impl Frame {
         let g = self.gradient(accent)?;
         g.cast::<ID2D1Brush>()
     }
+
+    /// 自定义多档线性渐变（不缓存；图标一帧最多建一次）。
+    ///
+    /// `stops` 是 `(位置 0..=1, 颜色)`，起点/终点用**目标像素坐标**。
+    /// 与封面那个两色渐变分开：彩虹图标要七档、且端点贴着字形墨迹。
+    pub fn linear_gradient(
+        &self,
+        stops: &[(f32, Rgba)],
+        start: (f32, f32),
+        end: (f32, f32),
+    ) -> Result<ID2D1LinearGradientBrush> {
+        let d2d_stops: Vec<D2D1_GRADIENT_STOP> = stops
+            .iter()
+            .map(|&(position, c)| D2D1_GRADIENT_STOP {
+                position,
+                color: color_f(c.r, c.g, c.b, c.a),
+            })
+            .collect();
+        let rt = self.rt.clone();
+        // SAFETY: d2d_stops 是本函数拥有的 Vec，生命周期覆盖调用；两个枚举值均合法。
+        let collection: ID2D1GradientStopCollection = unsafe {
+            rt.CreateGradientStopCollection(&d2d_stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?
+        };
+        let props = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES {
+            startPoint: Vector2 {
+                X: start.0,
+                Y: start.1,
+            },
+            endPoint: Vector2 { X: end.0, Y: end.1 },
+        };
+        // SAFETY: props 栈上；collection 是本函数刚创建的合法对象。
+        unsafe { rt.CreateLinearGradientBrush(&props, None, &collection) }
+    }
 }
 
 /// 双缓冲：两张 `Frame` 轮换。这样读取 A 的像素去做 `UpdateLayeredWindow` 时，

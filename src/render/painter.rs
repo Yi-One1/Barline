@@ -220,7 +220,7 @@ fn draw_icon_state(
         }
     }
 
-    crate::render::icon::draw(rt, frame, layout.icon, Rgba::from_rgb(theme.text, 0xFF))
+    crate::render::icon::draw(rt, frame, layout.icon)
 }
 
 // ------------------------------------------------------------------ 封面
@@ -272,9 +272,8 @@ fn draw_cover(
         }
 
         // 音符占位（不引入图标字体 / PNG）：**与图标态、托盘、exe 资源同一份几何**
-        // （`render::icon_geom`），这里只换颜色与尺寸 —— 这是「所有地方风格一致」
-        // 在代码层面的落点。占位面积取封面的 58%，四周留出渐变底色。
-        let fg = Rgba::new(0xFF, 0xFF, 0xFF, 0xC8);
+        // （`render::icon_geom`），白底 + 彩虹渐变也由 `icon::draw` 统一铺。
+        // 占位面积取封面的 58%，四周留出渐变底色。
         let side = c.w * 0.58;
         let note = crate::render::layout::RectF::new(
             c.x + (c.w - side) * 0.5,
@@ -282,7 +281,7 @@ fn draw_cover(
             side,
             side,
         );
-        crate::render::icon::draw(rt, frame, note, fg)?;
+        crate::render::icon::draw(rt, frame, note)?;
     }
 
     // ---- G4：封面悬停 = 恒暗蒙层 + 恒亮双箭头 ----
