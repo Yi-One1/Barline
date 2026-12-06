@@ -108,6 +108,8 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
   - 安装版 `曲栏Barline_v1.18.0.exe` = 582,522 B，SHA256 `68792C7EAD22E7227B9B4DD89317BC45EFB47137C37EBBC83C9C9038A7767B6F`
   - 便携版 `曲栏Barline_v1.18.0_portable.exe` = 1,292,800 B，SHA256 `26224D0F59476D4C4B8A520A33BBD2168C0EBB79A0401D93FCB824D84D43772D`
   - 自动更新用 `曲栏Barline_v1.18.0_setup.exe` + `.sha256`（与安装版同一文件）
+- **Release**：tag `v1.18.0` → `bb6c5ab`；资产经 GitHub 过滤中文前缀后为 `Barline_v1.18.0.exe`、`Barline_v1.18.0_portable.exe`、`Barline_v1.18.0_setup.exe`、`Barline_v1.18.0_setup.exe.sha256`；页面 https://github.com/Yi-One1/QuLan-Barline/releases/tag/v1.18.0 。
+  - 旧客户端兼容：v1.16.x 只认 `.sha256`，所以本版必须带 `Barline_v1.18.0_setup.exe.sha256`；v1.17.0 起客户端优先读 GitHub digest。
 
 ---
 
