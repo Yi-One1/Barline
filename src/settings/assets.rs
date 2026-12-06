@@ -448,38 +448,38 @@ mod tests {
     #[test]
     fn hover_bg_select_lists_transparent_first() {
         let start = INDEX_HTML
-            .find("id=\"bg-mode\"")
-            .expect("找不到 #bg-mode（悬停背景）下拉");
+            .find("data-seg=\"bg-mode\"")
+            .expect("找不到悬停背景分段控件");
         let block = &INDEX_HTML[start..];
-        let end = block.find("</select>").expect("找不到 #bg-mode 的 </select>");
-        let options = &block[..end];
+        let end = block.find("</div>").expect("找不到悬停背景控件结尾");
+        let buttons = &block[..end];
 
-        let transparent = options
-            .find("value=\"transparent\"")
-            .expect("悬停背景缺 value=\"transparent\" 选项");
-        let translucent = options
-            .find("value=\"translucent\"")
-            .expect("悬停背景缺 value=\"translucent\" 选项");
+        let transparent = buttons
+            .find("data-value=\"transparent\"")
+            .expect("悬停背景缺 transparent 选项");
+        let translucent = buttons
+            .find("data-value=\"translucent\"")
+            .expect("悬停背景缺 translucent 选项");
         assert!(
             transparent < translucent,
-            "悬停背景下拉顺序反了：应在「半透明」之前放「透明」"
+            "悬停背景顺序反了：应在「半透明」之前放「透明」"
         );
 
         // 常规背景本来就是这个次序，一起钉住，避免只改一边改出不一致
         let idle_start = INDEX_HTML
-            .find("id=\"bg-idle-mode\"")
-            .expect("找不到 #bg-idle-mode（常规背景）下拉");
+            .find("data-seg=\"bg-idle-mode\"")
+            .expect("找不到常规背景分段控件");
         let idle_block = &INDEX_HTML[idle_start..];
         let idle_end = idle_block
-            .find("</select>")
-            .expect("找不到 #bg-idle-mode 的 </select>");
-        let idle_options = &idle_block[..idle_end];
-        let idle_transparent = idle_options
-            .find("value=\"transparent\"")
-            .expect("常规背景缺 value=\"transparent\" 选项");
-        let idle_translucent = idle_options
-            .find("value=\"translucent\"")
-            .expect("常规背景缺 value=\"translucent\" 选项");
+            .find("</div>")
+            .expect("找不到常规背景控件结尾");
+        let idle_buttons = &idle_block[..idle_end];
+        let idle_transparent = idle_buttons
+            .find("data-value=\"transparent\"")
+            .expect("常规背景缺 transparent 选项");
+        let idle_translucent = idle_buttons
+            .find("data-value=\"translucent\"")
+            .expect("常规背景缺 translucent 选项");
         assert!(
             idle_transparent < idle_translucent,
             "常规背景下拉顺序反了：应在「半透明」之前放「透明」"
@@ -545,7 +545,11 @@ mod tests {
             );
         }
         // 反向确认没有把整块外观设置删坏：相邻的两个 row 必须还在
-        for keep in ["id=\"bg-mode\"", "id=\"bg-idle-mode\"", "id=\"monitor\""] {
+        for keep in [
+            "data-seg=\"bg-mode\"",
+            "data-seg=\"bg-idle-mode\"",
+            "id=\"monitor\"",
+        ] {
             assert!(INDEX_HTML.contains(keep), "误删了外观设置里的 {keep}");
         }
     }
@@ -791,8 +795,7 @@ mod tests {
     fn filter_mode_switch_ids_paths_and_keys_exist() {
         for id in [
             "filter-mode-card",
-            "filter-mode-blacklist",
-            "filter-mode-whitelist",
+            "filter-mode-seg",
             "filter-mode-desc",
             "filter-title",
             "filter-items",
@@ -802,9 +805,17 @@ mod tests {
         ] {
             assert!(INDEX_HTML.contains(&format!("id=\"{id}\"")), "缺少 #{id}");
         }
-        // 切换按钮必须真的发 media.mode（值要与 Rust `FilterMode` 的 snake_case 一致）
-        for v in ["\"media.mode\", \"blacklist\"", "\"media.mode\", \"whitelist\""] {
-            assert!(INDEX_HTML.contains(v), "切换按钮没有发 {v}");
+        // 分段控件的两档必须与 Rust `FilterMode` 的 snake_case 一致
+        for v in ["data-mode=\"blacklist\"", "data-mode=\"whitelist\""] {
+            assert!(INDEX_HTML.contains(v), "切换控件缺 {v}");
+        }
+        assert!(
+            INDEX_HTML.contains("set(\"media.mode\", btn.dataset.mode)"),
+            "切换控件没有发 media.mode"
+        );
+        // 旧的两个按钮不能再出现，避免新旧控件并存
+        for gone in ["id=\"filter-mode-blacklist\"", "id=\"filter-mode-whitelist\""] {
+            assert!(!INDEX_HTML.contains(gone), "旧切换按钮仍残留：{gone}");
         }
         for path in [
             "media.blacklist_add",
@@ -931,8 +942,8 @@ mod tests {
         );
         // 切换控件的高亮同样由模式推导
         assert!(
-            INDEX_HTML.contains("bl.className = white ? \"btn\" : \"btn primary\""),
-            "切换控件必须把当前项高亮（复用 .btn.primary，零新增 CSS 类）"
+            INDEX_HTML.contains("b.dataset.mode === (white ? \"whitelist\" : \"blacklist\")"),
+            "切换控件必须按当前模式设置 aria-checked"
         );
         // 添加/清空按模式拼路径
         assert!(
@@ -1217,6 +1228,61 @@ mod tests {
         assert!(
             INDEX_HTML.contains("height: 30px; padding: 0 12px"),
             "常规按钮高度必须是 30px"
+        );
+    }
+
+    /// G4 返工：歌词 / 媒体筛选的布局契约，防止独占按钮行与孤零零的操作列回来。
+    #[test]
+    fn win11_layout_actions_live_in_group_heads() {
+        assert!(
+            INDEX_HTML.contains(".group-head {") && INDEX_HTML.contains(".group-actions"),
+            "组标题必须支持右侧操作区"
+        );
+        let dirs_card = INDEX_HTML.find("id=\"lyrics-dirs-card\"").expect("缺目录卡片");
+        let dir_add = INDEX_HTML.find("id=\"dir-add\"").expect("缺添加目录按钮");
+        assert!(dir_add < dirs_card, "「添加」必须放在组标题右侧，不能独占卡片内一行");
+
+        let detected_card = INDEX_HTML.find("id=\"detected-card\"").expect("缺检测卡片");
+        let detected_refresh = INDEX_HTML
+            .find("id=\"detected-refresh\"")
+            .expect("缺刷新按钮");
+        assert!(
+            detected_refresh < detected_card,
+            "「刷新」必须和检测状态同排，不能独占一行"
+        );
+
+        // 少选项下拉框统一改为分段控件
+        for seg in ["bg-idle-mode", "bg-mode", "volume-step", "volume-hud", "language"] {
+            assert!(
+                INDEX_HTML.contains(&format!("data-seg=\"{seg}\"")),
+                "缺少分段控件 {seg}"
+            );
+            assert!(
+                !INDEX_HTML.contains(&format!("id=\"{seg}\"")),
+                "{seg} 仍是旧下拉框"
+            );
+        }
+        assert!(
+            !INDEX_HTML.contains("<select id=\"volume-scope\""),
+            "单选项下拉框应改为静态值"
+        );
+        assert!(
+            INDEX_HTML.contains("class=\"value\" id=\"volume-scope\""),
+            "音量范围应显示为静态值"
+        );
+
+        // 两行式字段：输入/路径占满左侧，操作按钮靠右
+        assert!(
+            INDEX_HTML.contains("class=\"field-main\""),
+            "缺两行式字段容器"
+        );
+        assert!(
+            INDEX_HTML.contains("class=\"path\" id=\"lyrics-cache-dir\""),
+            "缓存路径必须是独立一行的路径文本"
+        );
+        assert!(
+            INDEX_HTML.contains("id=\"filter-mode-seg\""),
+            "筛选方式必须是分段控件"
         );
     }
 }
