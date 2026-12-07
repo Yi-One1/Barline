@@ -2,14 +2,14 @@
 
 **Windows 10/11 任务栏媒体播控小组件**：一条贴着托盘区左侧的内嵌任务栏条带，逐像素透明，用 Rust + Direct2D 直接绘制——不注入 Explorer、不弹独立悬浮窗。
 
-**最新版本 [v1.18.0](https://github.com/Yi-One1/QuLan-Barline/releases/latest)** — 从 [Releases](https://github.com/Yi-One1/QuLan-Barline/releases) 下载：
+**最新版本 [v1.19.0](https://github.com/Yi-One1/QuLan-Barline/releases/latest)** — 从 [Releases](https://github.com/Yi-One1/QuLan-Barline/releases) 下载：
 
-- **安装版（推荐）** `Barline_v1.18.0.exe`（本地打包名 `曲栏Barline_v1.18.0.exe`，GitHub 发布时会过滤中文前缀）：per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，带开始菜单快捷方式、卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，名字为 `曲栏Barline`），支持在「设置 → 关于」里**检查更新并一键升级**。
-- **便携版** `Barline_v1.18.0_portable.exe`（本地名 `曲栏Barline_v1.18.0_portable.exe`；约 1.25 MB，零运行时依赖）：双击即用，不写注册表；发现新版本时只打开发布页，不自动替换。
+- **安装版（推荐）** `Barline_v1.19.0.exe`（本地打包名 `曲栏Barline_v1.19.0.exe`，GitHub 发布时会过滤中文前缀）：per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，带开始菜单快捷方式、卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，名字为 `曲栏Barline`），支持在「设置 → 关于」里**检查更新并一键升级**。
+- **便携版** `Barline_v1.19.0_portable.exe`（本地名 `曲栏Barline_v1.19.0_portable.exe`；约 1.25 MB，零运行时依赖）：双击即用，不写注册表；发现新版本时只打开发布页，不自动替换。
 
 > 自动更新只对安装版生效：安装版会把安装目录写到 `HKCU\Software\Barline\InstallDir`，程序据此判断是否需要下载安装包。校验优先使用 GitHub Release 资产自带的 **SHA-256 digest**；旧版本或接口缺字段时回退下载 `.sha256` 文件。
 
-> 界面截图：`assets/screenshots/` 里的实拍图来自 v1.15 及更早版本。v1.16.0 起设置窗口重做为「功能页 / 设置页」两页式，v1.18.0 又统一了左栏 SVG 图标、组标题、分段控件与 Win11 焦点态；这些版本的界面截图仍待更新。
+> 界面截图：`assets/screenshots/` 里的实拍图来自 v1.15 及更早版本，已明显过时（小组件图里还带着 v1.19.0 已删除的右上角 ×；设置图是旧的三页左栏）。v1.16.0 起窗口重做为「功能页 / 设置页」两页式，v1.18.0 统一了 SVG 图标、组标题与 Win11 控件规格，v1.19.0 又调整了通用页存储分组与标题栏更新胶囊——截图待重拍后更新。
 
 ## 功能
 
