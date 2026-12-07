@@ -62,12 +62,11 @@ pub struct Interaction {
     pub hover_alpha: f32,
     /// 当前按下的按钮（用于画按下态）
     pub pressed: Option<HitTarget>,
-    /// 当前指针悬停在哪个目标上（v1.5.0 / G3：关闭 × 的悬停反馈要用；
-    /// v1.5.1 起该反馈是极淡圆角底，不再是"变亮"）。
+    /// 当前指针悬停在哪个目标上（v1.5.0 起用于悬停反馈，G4 的光晕 / 缩放复用）。
     ///
     /// 只有**变化**时才置位（见 [`Interaction::on_move`]），painter 每帧只读。
-    /// 后续 G4 的光晕 / 缩放也复用这个字段，所以它是「悬停目标」的**唯一**出处，
-    /// 不要再开第二份状态。
+    /// 它是「悬停目标」的**唯一**出处，不要再开第二份状态。
+    /// （v1.19.0 / G4b：原第四个目标「关闭 ×」已删除，只剩播控三键与封面）
     pub hover_target: Option<HitTarget>,
     down: Option<DownState>,
     pending: Option<PendingClick>,
@@ -202,16 +201,16 @@ impl Interaction {
         }
 
         if self.seeking {
-            // 拖动期间 × 与三键一律是死区（`hit_test` 已屏蔽），悬停高亮必须
-            // 一起清掉——否则指针从 × 上滑过再按下进度条，× 会留着一个亮着的
-            // 壳子（看起来像"还能点"，但点不动）。QA-G3 第 3 条。
+            // 拖动期间三键一律是死区（`hit_test` 已屏蔽），悬停高亮必须
+            // 一起清掉——否则指针从按钮上滑过再按下进度条，按钮会留着一个亮着的
+            // 壳子（看起来像"还能点"，但点不动）。
             if self.hover_target.take().is_some() {
                 self.animating = true;
             }
             let frac = seek_fraction(layout, x);
             out.push(WidgetInput::SeekPreview(frac));
         } else {
-            // v1.5.0（G3）：维护「当前悬停目标」（关闭 × 的悬停变亮用，G4 复用）。
+            // v1.5.0（G3）：维护「当前悬停目标」（G4 的光晕 / 按下反馈复用）。
             // **只在变化时**置 `animating`——否则每帧移动都强制刷一帧，
             // 「空闲 CPU ≈ 0」这条约束就废了。
             let target = hit_test(layout, x, y, false);
@@ -255,7 +254,7 @@ impl Interaction {
         if self.seeking {
             return Vec::new();
         }
-        // 悬停目标随指针离开一起清（× 不该保持亮着）
+        // 悬停目标随指针离开一起清（别留一个亮着的壳子）
         let had_target = self.hover_target.take().is_some();
         if had_target {
             self.animating = true;
@@ -525,7 +524,7 @@ mod tests {
         compute_full(TaskbarEdge::Bottom, WidgetForm::Compact, 1.0, 48, 0.0, 0.0, WidgetForm::Compact.lyric_w())
     }
 
-    /// 测试时刻来源。既有用例（按钮 / 封面 / ×）沿用真实时钟——与它们
+    /// 测试时刻来源。既有用例（按钮 / 封面）沿用真实时钟——与它们
     /// v1.9.3 之前的行为完全一致；**空白双击用例一律用合成时刻**
     /// （见各用例内的 `t0`），因为它们要断言"250ms 窗口内/外"这个
     /// 判定本身，靠真实时钟在负载下会假阴性（实测出现过两次点击被

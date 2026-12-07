@@ -245,7 +245,8 @@ pub struct GeneralConfig {
     /// 三档：无操作 / 打开主界面 / 打开设置。默认「打开主界面」——这是
     /// v1.19.0 的用户裁决：启动后第一次双击看到的就是主界面，而不是设置页。
     ///
-    /// **不覆盖**任何控件：三个播控键、右上角 ×、封面、进度条的双击语义完全不变
+    /// **不覆盖**任何控件：三个播控键、封面、进度条的双击语义完全不变（v1.19.0 / G4b
+    /// 删掉右上角 × 后，那块留白按空白处理）
     /// （见 `docs/ARCHITECTURE.md` §G8-③）——小组件空白区的判定就是 `hit_test`
     /// 返回 [`HitTarget::None`](crate::ui::hit::HitTarget::None)。
     #[serde(alias = "double_click_open_settings")]

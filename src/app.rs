@@ -3327,8 +3327,9 @@ impl App {
         hover_key(st.hover).hash(&mut h);
         ((st.hover_alpha.clamp(0.0, 1.0) * 32.0) as u32).hash(&mut h);
         st.pressed.map(target_key).hash(&mut h);
-        // v1.5.0：× 的悬停反馈必须进指纹，否则「悬停 ×」那一帧会被去重吞掉。
-        // v1.6.0 / G4：四 target 共用双层光晕（alpha 随 hover_bg.a 缩放 + 极淡保底），
+        // v1.5.0：悬停反馈（原为 × 的悬停变亮，G4 起是三键的光晕）必须进指纹，
+        // 否则「悬停某个按钮」那一帧会被去重吞掉。
+        // v1.6.0 / G4：三 target 共用双层光晕（alpha 随 hover_bg.a 缩放 + 极淡保底），
         // 透明档也有反馈，结论不变 —— hover_target 仍必须进指纹。
         st.hover_target.map(target_key).hash(&mut h);
 
@@ -3635,7 +3636,7 @@ impl App {
     /// 把一批语义化输入送进 reduce，并在结束后同步交互态 + 重绘一次。
     fn dispatch(&mut self, inputs: Vec<WidgetInput>) {
         // v1.5.0（G3）：悬停目标变化本身不产生 `WidgetInput`，但它改变像素
-        // （× 的悬停变亮）——所以在这里对比一次，变化就补一帧重绘。
+        // （悬停光晕）——所以在这里对比一次，变化就补一帧重绘。
         //
         // v1.6.1（真人验收 Bug 1）：**按下目标变化同样不产生 `WidgetInput`**。
         // `Interaction::on_down` 设置 `pressed` 后返回空 `Vec`（按下那一刻没有

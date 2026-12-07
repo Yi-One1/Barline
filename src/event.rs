@@ -188,8 +188,9 @@ pub enum WidgetInput {
     ///
     /// 产出者只有 [`crate::ui::interaction::Interaction`]：两下都落在
     /// `hit_test == HitTarget::None` 的同一片空白上、且间隔 ≤
-    /// `limits::DOUBLE_CLICK_MS`。四个按钮（上一首 / 播放暂停 / 下一首 / ×）、
+    /// `limits::DOUBLE_CLICK_MS`。三个播控按钮（上一首 / 播放暂停 / 下一首）、
     /// 封面、进度条**永不**产出它——它们的双击仍是「取消单击 = 零动作」。
+    /// （v1.19.0 / G4b：右上角留白也是 `None`，双击它同样算空白双击）
     ///
     /// 这里只表达「用户双击了空白」这个事实；**要不要真的打开窗口、开到哪**
     /// 由 `App::double_click_effects` 按

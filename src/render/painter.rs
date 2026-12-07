@@ -9,7 +9,7 @@
 //! 5. 封面（真实位图 or 渐变占位 + 音符；v1.6.0 悬停叠加变暗蒙层 + 双箭头）
 //! 6. 歌名 / 歌手（读 WidgetLayout 里缓存的截断结果）
 //! 7. 三个按钮（含 disabled / 悬停光晕 / 按下下沉+缩放，v1.6.0 / G4）
-//! 7.5 右上角关闭 ×（v1.5.0 / G3；v1.6.0 起与三键共用同一套悬停/按下反馈）
+//! 7.5 右上角留白（v1.19.0 / G4b：原关闭 × 的位置，现为空白、不画任何东西）
 //! 8. 进度条（静止 2px / 悬停 4px / 拖动时显示气泡）
 //! 9. 歌词占位（M3 换成真歌词与扫光）
 //! 10. HUD 浮层
@@ -116,7 +116,7 @@ pub fn paint(
 
         // ---- 图标态（v1.14.0）：只有悬停底板 + 双音符，其余一律不画 ----
         //
-        // 早返回是故意的：图标态没有封面/文字/按钮/×/进度条/歌词/HUD，
+        // 早返回是故意的：图标态没有封面/文字/按钮/进度条/歌词/HUD，
         // 让后面那套绘制跑一遍只会画出一堆空矩形，还多花几毫秒。
         // 底板与图标的矩形都来自 `layout`，颜色来自主题——所以「随背景自适应」
         // 与正常态**完全同源**，不是另一套。
@@ -486,11 +486,11 @@ fn draw_line(
 
 // ------------------------------------------------------------------ 按钮（v1.6.0 / G4 统一反馈）
 
-/// 单个按钮（播控三键或关闭 ×）的交互视觉状态。
+/// 单个播控按钮（上一首 / 播放暂停 / 下一首）的交互视觉状态。
 ///
-/// G4 要求「× 与四按钮共用同一套悬停/按下状态机与绘制函数」：三键的
-/// `draw_buttons` 与 × 的 `draw_dismiss` 都只经 [`ButtonVisual::new`] 读状态、
-/// 都只经 [`draw_button_feedback`] 画光晕，不再各写一份 `if hovering`。
+/// G4 的统一反馈纪律：三键都只经 [`ButtonVisual::new`] 读状态、只经
+/// [`draw_button_feedback`] 画光晕，不再各写一份 `if hovering`。
+/// （v1.19.0 / G4b：原来的第四目标「关闭 ×」已随隐藏功能整体删除。）
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ButtonVisual {
     hovering: bool,
@@ -555,11 +555,11 @@ impl GlowParams {
 /// （见 `theme::apply_bg_config`），所以只需修 alpha 这一个维度。
 ///
 /// Q1 用户拍板「保留极淡保底」：逐分量 `.max(GLOW_FLOOR_ALPHA)`，即强度曲线
-/// 在 `a → 0` 处的**非零下限截距** —— 始终透明档下四 target（含 ×）仍有极淡
+/// 在 `a → 0` 处的**非零下限截距** —— 始终透明档下三个 target 仍有极淡
 /// 光晕，**不是**「仅在 a == 0 时整体覆盖」，也**不会**归零；`.min(nom)`
 /// 保证满档不超过常量上限。无态恒 `(0, 0, 1.0)`，保底不作用于无态（否则常亮）。
 ///
-/// 函数签名与函数体都不含 `HitTarget`：四 target 同值是**结构性保证**，
+/// 函数签名与函数体都不含 `HitTarget`：三 target 同值是**结构性保证**，
 /// 不是靠调用方自觉。
 fn glow_params(hovering: bool, pressed: bool, hover_bg_a: u8) -> GlowParams {
     if !hovering && !pressed {
@@ -602,14 +602,13 @@ fn glow_colors(theme: &Theme) -> (Rgba, Rgba) {
     (base, halo)
 }
 
-/// 画统一的双层柔和光晕（三键与 × 共用），并返回该按钮的交互态。
+/// 画统一的双层柔和光晕（三个播控键共用），并返回该按钮的交互态。
 ///
 /// `center` 取图标中心（`(cx, cy)` 合成一个元组，让参数数守住 clippy 的 7 参上限，
-/// 几何含义与拆开写完全一致）；`radius` / `grow` 是**几何参数**（28×28 三键 vs
-/// 14×14 × 命中区各自收敛），**非反馈强度**：alpha 与颜色一律不按 `target` 分支，
+/// 几何含义与拆开写完全一致）；`radius` / `grow` 是**几何参数**（28×28 命中区），
+/// **非反馈强度**：alpha 与颜色一律不按 `target` 分支，
 /// 两者只由 [`glow_params`] / [`glow_colors`] 决定。
-/// 光晕是椭圆而非命中区矩形，因此 ×（14×14）与三键（28×28）能按各自尺寸
-/// 取半径、又共用同一套画法。
+/// 光晕是椭圆而非命中区矩形，这是三键能共用同一套画法的原因。
 fn draw_button_feedback(
     rt: &ID2D1RenderTarget,
     frame: &mut Frame,
@@ -667,7 +666,7 @@ fn draw_buttons(rt: &ID2D1RenderTarget, frame: &mut Frame, ctx: &Ctx<'_>) -> Res
 
     for (target, rect, on) in items {
         let (cx, cy) = rect.center();
-        // G4：三键与 × 共用同一套悬停/按下反馈（双层光晕 + 下沉 + 等比缩放）。
+        // G4：三键共用同一套悬停/按下反馈（双层光晕 + 下沉 + 等比缩放）。
         // 几何边界（架构师已算，写进注释备查）：三键外圈 (11+3)*s = 14*s 恰为
         // 28×28 命中区半边；光晕左缘与歌名/歌手右缘净距 8*s、与进度条垂直
         // 间隔 4px，不盖文字、不盖进度条。alpha / 颜色不按 target 分支。
@@ -1579,7 +1578,7 @@ mod tests {
         assert_eq!(prev_o, limits::GLOW_OUTER_PRESSED);
     }
 
-    /// 4 target × 3 态 × 2 壁纸 × 2 档 = 48 组合的穷举矩阵。
+    /// 3 target × 3 态 × 2 壁纸 × 2 档 = 36 组合的穷举矩阵。
     #[test]
     fn g4_glow_matrix_three_targets_two_wallpapers_two_modes() {
         let p = limits::GLOW_FLOOR_ALPHA;
