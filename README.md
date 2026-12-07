@@ -11,6 +11,12 @@
 
 > 界面截图（`assets/screenshots/`）：`settings.png` 与 `widget.png` 已更新为 v1.19.0 实拍——设置页为两页式左栏（功能页：歌词 / 音量 / 媒体筛选；设置页：通用 / 外观 / 快捷键 / 关于），小组件右上角不再有 ×，标题栏与版本号一并可见。
 
+## 界面预览
+
+![设置页（v1.19.0）：歌词分区与两页式左栏](assets/screenshots/settings.png)
+
+![任务栏小组件（v1.19.0）：封面、歌名歌手、歌词与三播控键](assets/screenshots/widget.png)
+
 ## 功能
 
 - **任务栏条带**：内嵌任务栏（贴托盘区左侧 8px），四方位任务栏 / 多显示器 / DPI 缩放 / 自动隐藏 / Explorer 重启重挂全部自适应。**v1.15.0 起小组件是任务栏的子窗口**（`WS_CHILD` + `SetParent(Shell_TrayWnd)`），其他窗口全屏、任务栏收起、点击桌面都不会再出现「小组件露出 / 冻结 / 悬停失效」；如需回退旧行为，启动前设置环境变量 `BARLINE_WIDGET_HOST=popup`
