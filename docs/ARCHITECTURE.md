@@ -1314,9 +1314,8 @@ pub struct AppState {
     pub layout: WidgetLayout,
     /// 交互修饰态（PRD 机器 C）
     pub hover: HoverState,
-    /// 用户是否隐藏（PRD 机器 B 门控 1）
-    pub user_hidden: bool,
-    /// 任务栏自动隐藏且已收起（门控 2）
+    /// 任务栏自动隐藏且已收起（门控 1）
+    /// v1.19.0 / G4b：原 `user_hidden`（用户隐藏小组件）已随功能整体删除
     pub taskbar_collapsed: bool,
     /// 最终可见性
     pub visible: bool,
@@ -1349,11 +1348,10 @@ pub enum OptimisticKind {
 }
 
 impl AppState {
-    /// PRD 5.2 可见性门控，优先级从高到低
+    /// PRD 5.2 可见性门控（v1.19.0 / G4b：小组件常显，只剩「任务栏收起」一门；
+    /// `NoSession` 自 v1.14.0 起显示图标态，不再隐藏）
     pub fn compute_visible(&self) -> bool {
-        if self.user_hidden { return false; }
         if self.taskbar_collapsed { return false; }
-        if self.playing.state == PlaybackState::NoSession { return false; }
         true
     }
 }
@@ -1369,7 +1367,6 @@ classDiagram
         +Theme theme
         +WidgetLayout layout
         +HoverState hover
-        +bool user_hidden
         +bool taskbar_collapsed
         +bool visible
         +Ms seek_preview_ms
@@ -1641,8 +1638,6 @@ pub enum WidgetInput {
     ClickPrev,
     ClickNext,
     ClickCover,
-    /// 右上角 ×（v1.5.0 / G3）：隐藏到托盘，仅本次运行生效
-    ClickDismiss,
     SeekBegin,
     SeekPreview(f32),   // 0.0..=1.0
     SeekCommit(f32),
@@ -2226,11 +2221,11 @@ TIMER_CLICK 到点 → 若 pending_click 且未收到第二次 DOWN → 执行�
 ### 10.9 双击空白/信息区/歌词打开设置（v1.10.0）
 
 - 背景：G8-③ 用户能力。双击小组件的「空白区 / 信息区（歌名+歌手）/ 歌词区」打开设置页；封面、四按钮、进度条双击维持既有「零动作」。开关 `general.double_click_open_settings`（默认 true）放设置页「通用」页，是开关控件不是按钮，小组件不新增任何按钮。
-- 命中区模型：`HitTarget::None` 现在统一表示「信息区 / 歌词区 / 空白」三类非交互区（与 `Dismiss`/`Button`/`Cover`/`Progress` 并列）。`on_up` 在 `target == HitTarget::None` 时走空白双击分支。
+- 命中区模型：`HitTarget::None` 现在统一表示「信息区 / 歌词区 / 空白 / 右上角留白」四类非交互区（与 `Button`/`Cover`/`Progress` 并列；v1.19.0 / G4b 删掉了 `Dismiss`）。`on_up` 在 `target == HitTarget::None` 时走空白双击分支。
 - 无定时器双击判定：`Interaction` 持 `last_blank_click: Option<Instant>`；`note_blank_click(now)` 收到空白区 `on_up` 时，与上次间隔 ≤ `limits::DOUBLE_CLICK_MS`(250ms，含端点) 即产生 `WidgetInput::DoubleClickBlank`，否则只更新时间戳。无 `SetTimer`、无实时钟轮询（与 §10.8 的 `TIMER_CLICK` 单击延迟判定并存但互不干扰——空白区永不产生单击动作，故双击与单击不会冲突）。
 - 真实时钟隔离：`on_up(&mut self, layout, now: Instant, x, y)` 注入 `now` 而非读 `Instant::now()`，使判定可在单测里用确定时间戳驱动（杜绝真实时钟带来的 flaky 用例）。
 - 派发与执行：`WidgetInput::DoubleClickBlank` → `App::reduce_input` 第 16 分支调用纯函数 `double_click_effects(&Config)`：开关关 → 空 `Vec`（零动作，且不放任何 Effect）；开关开 → `Effect::OpenSettings(SettingsEntry::Widget)`（v1.19.0 起该 Effect 带入口，用于决定首次打开的落地分区；第二开窗口仍复用同一条执行路径）。
-- 三层测试锁定（防「测试全绿但功能没做」）：① 手势层 interaction.rs 7 条（含 `double_click_on_dismiss_fires_twice`、`double_click_produces_no_action`、`reset_forgets_a_half_finished_blank_double_click`、`seeking_blocks_blank_double_click`）；② 派发层 `reduce_input_wires_blank_double_click_through_the_toggle` 源码静态断言（读 `app.rs` 自身，断言 `DoubleClickBlank => double_click_effects` 映射存在且读 `general.double_click_open_settings`）；③ 执行层 QA 补 `open_settings_effect_is_executed_in_apply`（锁 `Effect::OpenSettings` 在 `apply()` 真打开窗口）。
+- 三层测试锁定（防「测试全绿但功能没做」）：① 手势层 interaction.rs 7 条（含 `double_click_produces_no_action`、`reset_forgets_a_half_finished_blank_double_click`、`seeking_blocks_blank_double_click`；v1.19.0 / G4b 删掉了 `double_click_on_dismiss_fires_twice`）；② 派发层 `reduce_input_wires_blank_double_click_through_the_toggle` 源码静态断言（读 `app.rs` 自身，断言 `DoubleClickBlank => double_click_effects` 映射存在且读 `general.double_click`）；③ 执行层 QA 补 `open_settings_effect_is_executed_in_apply`（锁 `Effect::OpenSettings` 在 `apply()` 真打开窗口）。
 
 ---
 
@@ -2891,7 +2886,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 
 - **`--autostart` 参数**：Run 值从 `"<exe>"` 改为 `"<exe>" --autostart`（`autostart::run_command()`）。`is_enabled()` 不再用 `trim_matches('"')` 粗暴剥引号——那条会把 `"...exe" --autostart` 剥成 `\...exe" --autostart` 而误判「指向别处」；改为 `exe_from_run_value()` 取第一个引号段（裸路径则取首个空白前的一段），路径比对通过后再检查尾部是否带 `--autostart`，老版本写下的值就地重写自愈（幂等）。`started_by_autostart()` 只查命令行，不查注册表，手动启动永不命中。
 - **启动门控**：`App::bootstrap()` 末尾（`relayout()` 之后、消息泵启动之前）判 `started_by_autostart() && !general.start_minimized` → `apply([Effect::OpenSettings(SettingsEntry::Widget)])`。所以「启动时最小化」= 开则自启静默（只留托盘 + 任务栏条带）、关则自启直接摊开主界面；手动启动两档都不弹窗（保持旧行为）。
-- **小组件常显**：删 `general.widget_hidden`、托盘「显示 / 隐藏小组件」项（`CMD_TOGGLE` / `toggle_checked` / `TrayCommand::ToggleWidget`）、`Ctrl+Alt+H`（`HotkeyAction::ToggleWidget`，热键 6→5，id 6 变成未知 wParam 直接忽略）。`sync_visibility` 里 `user_hidden` 只来自 `AppState::dismissed`（本进程内双击 × 或悬停收起），跨会话不再记忆隐藏。配置页「显示小组件」整行删除；`bridge.rs` 对 `general.widget_hidden` 显式拒绝并 `log_warn`（白名单收紧，不是「静默忽略」）。
+- **小组件常显**：删 `general.widget_hidden`、托盘「显示 / 隐藏小组件」项（`CMD_TOGGLE` / `toggle_checked` / `TrayCommand::ToggleWidget`）、`Ctrl+Alt+H`（`HotkeyAction::ToggleWidget`，热键 6→5，id 6 变成未知 wParam 直接忽略）；随后（G4b）用户裁决「不存在隐藏小组件的需求」→ **小组件右上角 × 也一并删除**，`AppState.user_hidden/dismissed`、`WidgetInput::ClickDismiss`、`HitTarget::Dismiss`、`layout.dismiss/hit_dismiss`、`painter::draw_dismiss/fill_cross`、`limits::DISMISS_*` 全数删除；那 20 逻辑像素按用户要求**原地空着**（`limits::TRAILING_RESERVE = 20`，窗口宽度与三键位置一个像素没变），命中为 `None`（双击按 `general.double_click`）。`sync_visibility` / `compute_visible` 只剩「任务栏自动收起」一门。
 - **双击三档**：`GeneralConfig.double_click: DoubleClickAction{none,open_main,open_settings}`，手写 `Serialize`（短字符串）与 `Deserialize`（Visitor 同时接受 `bool` 与字符串：`true→open_main`、`false→none`），字段名挂 `#[serde(alias = "double_click_open_settings")]` 接旧配置。`App::double_click_effects` 是唯一读点（`None → Vec::new()` 零动作，其余 → `Effect::OpenSettings(Widget|Settings)`）。设置页对应 `seg data-seg="double-click"` 三个 `data-value`，`setSegValue` / `bindSeg(..., "str")`。
 
 ---
@@ -2941,7 +2936,7 @@ Shell_NotifyIconW(NIM_ADD, &NOTIFYICONDATAW {
 | --- | --- |
 | `WM_APP_TRAY` + `lParam == WM_RBUTTONUP` | `TrackPopupMenuEx`（必须先 `SetForegroundWindow(hwnd)`，否则菜单不消失） |
 | `WM_APP_TRAY` + `lParam == WM_LBUTTONDBLCLK` | 打开设置页 |
-| 菜单项 | 显示设置 / 显示隐藏小组件（勾选态） / 退出 |
+| 菜单项 | 设置 / 拉黑（恢复）当前应用 / 退出（v1.19.0 起无「显示隐藏小组件」） |
 | 语言切换 | `NIM_MODIFY` 更新 `szTip` + 下次打开菜单用新语言 |
 | 退出 | `NIM_DELETE` 后 `PostQuitMessage` |
 | Explorer 重启 | 收到 `TaskbarCreated` 后重新 `NIM_ADD`（**必做**，否则图标消失） |

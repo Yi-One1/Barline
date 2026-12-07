@@ -352,22 +352,11 @@ impl Interaction {
             return (vec![], true);
         }
 
-        // ② 关闭 ×：**立即派发**，不进 250ms 双击判定
+        // ② 空白 / 信息区 / 歌词区（v1.10.0 / G8-③；v1.19.0 / G4b 起含右侧留白）
         //
-        // 双击保护的目的是「双击 = 零动作」（防止用户误把双击当成两个单击）。
-        // × 不需要保护：① 它没有"双击语义"，② 收起小组件是不可逆的显式动作，
-        // 延迟 250ms 只会让人觉得"点了没反应"。何况真实的双击第二下会落在
-        // 已经隐藏的窗口之外，压根收不到。
-        if d.target == HitTarget::Dismiss {
-            crate::log_debug!("单击确认：Dismiss（立即派发，不进双击队列）");
-            return (vec![WidgetInput::ClickDismiss], true);
-        }
-
-        // ③ 空白 / 信息区 / 歌词区（v1.10.0 / G8-③）
-        //
-        // 走到这里的 `None` 已经是「一次完整、未移动的空白单击」（①②已在上面
-        // 把关：down/up 同一目标、位移不超过 `SEEK_DRAG_PX`；seeking 与 × 也都
-        // 提前 return 了）。单击本身**零副作用**，只落一个时间戳；250ms 内再来
+        // 走到这里的 `None` 已经是「一次完整、未移动的空白单击」（①已在上面
+        // 把关：down/up 同一目标、位移不超过 `SEEK_DRAG_PX`；seeking 也提前
+        // return 了）。单击本身**零副作用**，只落一个时间戳；250ms 内再来
         // 一次才派发 `DoubleClickBlank`。
         if d.target == HitTarget::None {
             return (self.note_blank_click(now), true);
@@ -826,29 +815,29 @@ mod tests {
         assert!(!i.animating());
     }
 
-    // ------------------------------------------------- v1.5.0（G3）右上角关闭 ×
+    // ------------------------------- v1.19.0（G4b）右侧留白 = 空白区
 
-    /// 悬停目标：移到 × 上置 `Some(Dismiss)`，移出清空。
+    /// 悬停目标：按钮上是具体目标，右侧留白（原 × 的位置）是 `None`。
     #[test]
-    fn hover_target_tracks_dismiss() {
+    fn hover_target_tracks_buttons_and_ignores_trailing_blank() {
         let l = layout();
         let mut i = Interaction::new();
-        let (cx, cy) = l.hit_dismiss.center();
 
-        i.on_move(&l, cx, cy);
-        assert_eq!(i.hover_target, Some(HitTarget::Dismiss));
+        let (nx, ny) = l.btn_next.center();
+        i.on_move(&l, nx, ny);
+        assert_eq!(i.hover_target, Some(HitTarget::Next));
+
+        // 右侧留白：命中 None → 必须丢掉悬停高亮（那里已经没有 × 了）
+        let bx = l.width as f32 - limits::TRAILING_RESERVE * l.effective_scale() * 0.5;
+        i.on_move(&l, bx, ny);
+        assert_eq!(i.hover_target, None, "留白不得点亮任何控件");
 
         // 移到空白区（左上角，不在封面内）
         i.on_move(&l, 2.0, 2.0);
         assert_eq!(i.hover_target, None, "移出后必须清空悬停目标");
 
-        // 移到「下一首」上仍然是具体目标（不是只给 Dismiss 服务）
-        let (nx, ny) = l.btn_next.center();
-        i.on_move(&l, nx, ny);
-        assert_eq!(i.hover_target, Some(HitTarget::Next));
-
         // 指针离开窗口 → 清空
-        i.on_move(&l, cx, cy);
+        i.on_move(&l, nx, ny);
         i.on_leave();
         assert_eq!(i.hover_target, None);
     }
@@ -858,7 +847,7 @@ mod tests {
     fn hover_target_change_only_animates_on_change() {
         let l = layout();
         let mut i = Interaction::new();
-        let (cx, cy) = l.hit_dismiss.center();
+        let (cx, cy) = l.btn_next.center();
         i.on_move(&l, cx, cy);
         // 手动把 animating 关掉，模拟「悬停淡入已结束」
         i.animating = false;
@@ -868,170 +857,77 @@ mod tests {
         assert!(i.animating(), "目标变化必须触发一帧");
     }
 
-    /// 在 × 上 down + up（未移动）→ **立即**返回 `ClickDismiss`，不进双击队列。
+    /// 右侧留白（原 × 的位置）按下不产生按下态，也不会派发任何「收起」动作。
+    ///
+    /// v1.19.0 / G4b：隐藏功能已整体删除，这块是纯空白 → `pressed` 必须保持 `None`，
+    /// 单击只进空白双击队列，**没有任何**「立即派发」的旁路。
     #[test]
-    fn dismiss_click_fires_immediately_without_double_click_queue() {
+    fn trailing_blank_press_has_no_pressed_state() {
         let l = layout();
         let mut i = Interaction::new();
-        let (cx, cy) = l.hit_dismiss.center();
+        let s = l.effective_scale();
+        let bx = l.width as f32 - limits::TRAILING_RESERVE * s * 0.5;
 
-        i.on_down(&l, cx, cy);
-        assert_eq!(i.pressed, Some(HitTarget::Dismiss), "按下 × 必须进按下态");
+        let (inputs, _) = i.on_down(&l, bx, 8.0);
+        assert!(inputs.is_empty(), "留白按下不得产生输入：{inputs:?}");
+        assert_eq!(i.pressed, None, "留白不是可按下目标");
 
-        let (inputs, release) = i.on_up(&l, now(), cx, cy);
-        assert_eq!(inputs, vec![WidgetInput::ClickDismiss]);
-        assert!(release, "与 SetCapture 配对，必须释放捕获");
+        let (inputs, _) = i.on_up(&l, now(), bx, 8.0);
+        assert!(inputs.is_empty(), "留白单击零动作：{inputs:?}");
         assert!(
             !i.has_pending_click(),
-            "× 不进 250ms 双击队列（否则手感延迟 250ms）"
-        );
-        assert!(!i.take_click_timer_wanted(), "不得启动单击判定定时器");
-        assert!(i.on_click_timer().is_empty(), "没有待判定单击可派发");
-    }
-
-    /// 从 × 拖到别处再松手 → **不**产生 `ClickDismiss`（沿用既有取消逻辑）。
-    #[test]
-    fn dragging_off_dismiss_cancels_the_click() {
-        let l = layout();
-        let mut i = Interaction::new();
-        let (cx, cy) = l.hit_dismiss.center();
-
-        i.on_down(&l, cx, cy);
-        // 拖到「上一首」上（远超 SEEK_DRAG_PX）
-        let (px, py) = l.btn_prev.center();
-        i.on_move(&l, px, py);
-        let (inputs, _) = i.on_up(&l, now(), px, py);
-        assert!(inputs.is_empty(), "拖走再松手不能收起小组件：{inputs:?}");
-        assert_eq!(i.pressed, None);
-
-        // 移动距离不足但目标未变的情形仍算点击（见上一条），这里补一条
-        // 「原地小幅抖动」也必须是点击（不要过度敏感）
-        i.on_down(&l, cx, cy);
-        let (inputs, _) = i.on_up(&l, now(), cx + 1.0, cy + 1.0);
-        assert_eq!(inputs, vec![WidgetInput::ClickDismiss]);
-    }
-
-    // ================================================ QA（G3 独立验证）补充断言
-
-    /// **D2 组**：双击 × —— 每次 up 都要派发 `ClickDismiss`，且不得产生任何按钮目标。
-    ///
-    /// × 刻意**不进** 250ms 双击队列（`on_up` 里对 `Dismiss` 提前 return），
-    /// 所以第二次 `on_down` 不会命中「250ms 内同一元素第二下 → 取消单击」的分支。
-    /// 这条用例锁死该语义：如果将来有人把 Dismiss 混进双击保护，第一次点击会
-    /// 变成「等了 250ms 才生效」，第二次点击会被吞掉 —— 两处都会失败。
-    #[test]
-    fn double_click_on_dismiss_fires_twice() {
-        let l = layout();
-        let mut i = Interaction::new();
-        let (cx, cy) = l.hit_dismiss.center();
-
-        i.on_down(&l, cx, cy);
-        let (first, _) = i.on_up(&l, now(), cx, cy);
-        assert_eq!(first, vec![WidgetInput::ClickDismiss], "第一次点击必须立即派发");
-        assert!(!i.has_pending_click(), "× 不得进双击队列");
-
-        // 250ms 内的第二下（真实场景第二下已落在已隐藏的窗口之外，这里验状态机本身）
-        i.on_down(&l, cx, cy);
-        assert_eq!(i.pressed, Some(HitTarget::Dismiss), "第二下同样要进按下态");
-        let (second, _) = i.on_up(&l, now(), cx, cy);
-        assert_eq!(second, vec![WidgetInput::ClickDismiss], "第二次点击同样必须派发");
-        assert!(!i.has_pending_click(), "× 永远不进双击队列");
-        assert!(i.on_click_timer().is_empty(), "不得派发任何播控 / 封面动作");
-    }
-
-    /// **D3 组**：按下 × 后捕获丢失（Alt+Tab / 被别的窗口抢走）→ 复位且**不**收起。
-    ///
-    /// `on_capture_lost` 只在 seeking 时返回 `SeekCancel`；对 Dismiss 必须返回空，
-    /// 否则用户切个窗口小组件就没了。之后的 `on_up` 也不能"补发"。
-    #[test]
-    fn capture_loss_after_dismiss_down_produces_nothing() {
-        let l = layout();
-        let mut i = Interaction::new();
-        let (cx, cy) = l.hit_dismiss.center();
-
-        i.on_down(&l, cx, cy);
-        assert_eq!(i.pressed, Some(HitTarget::Dismiss));
-
-        let out = i.on_capture_lost();
-        assert!(out.is_empty(), "捕获丢失不得收起小组件：{out:?}");
-        assert_eq!(i.pressed, None, "捕获丢失后不得保留按下态（会画成一直按着）");
-        assert!(!i.has_pending_click());
-
-        // down 已被清空 → 后续 up 直接走「没有按下现场」分支
-        let (inputs, _) = i.on_up(&l, now(), cx, cy);
-        assert!(inputs.is_empty(), "捕获丢失后的 up 不得再派发：{inputs:?}");
-    }
-
-    /// **D4 组**：在 × 上按下、拖到「下一首」上松手 → **不产生** `ClickDismiss`。
-    ///
-    /// × 与 next 只隔 8*s，是"手指抖一下就到"的最近邻居——这条是本轮误触防线的
-    /// 最后一道（前两道是净距与 seeking 屏蔽）。既有的
-    /// `dragging_off_dismiss_cancels_the_click` 只测了拖到 prev，这里点名 next。
-    #[test]
-    fn dragging_from_dismiss_to_next_cancels_the_click() {
-        let l = layout();
-        let mut i = Interaction::new();
-        let (dx, dy) = l.hit_dismiss.center();
-        let (nx, ny) = l.btn_next.center();
-
-        i.on_down(&l, dx, dy);
-        let (inputs, _) = i.on_up(&l, now(), nx, ny);
-        assert!(
-            inputs.is_empty(),
-            "从 × 拖到 next 松手不得收起小组件，也不得触发下一首：{inputs:?}"
+            "留白不进按钮的 250ms 单击队列（它只记时间戳等双击）"
         );
         assert_eq!(i.pressed, None);
-        assert!(!i.has_pending_click());
-
-        // 中途经过 next 的 mousemove 也不得产生任何动作。
-        // 先用一次 on_move 建立 Hover 态——否则第一次移动会合法地带一个
-        // `HoverEnter`（"指针刚进窗口"），那是正确行为，不属于本用例要抓的"动作"。
-        let _ = i.on_move(&l, dx, dy);
-        i.on_down(&l, dx, dy);
-        for x in [nx, l.btn_next.x + 2.0] {
-            assert!(
-                i.on_move(&l, x, ny).is_empty(),
-                "× 拖动过程中的 mousemove 不得产生输入"
-            );
-        }
-        let (inputs, _) = i.on_up(&l, now(), nx, ny);
-        assert!(inputs.is_empty(), "再次确认：{inputs:?}");
     }
 
-    /// **D1 组补充**：× 的按下反馈必须存在（`pressed` 用于画下沉 1px），
-    /// 而**拖动进度条**期间 × 连按下态都不能有（seeking 优先）。
+    /// 右侧留白双击 → 与其它空白区一样派发 `DoubleClickBlank`（交给 App 按
+    /// `general.double_click` 处理）。
     #[test]
-    fn dismiss_pressed_state_and_seeking_precedence() {
+    fn trailing_blank_double_click_is_a_blank_double_click() {
         let l = layout();
         let mut i = Interaction::new();
-        let (cx, cy) = l.hit_dismiss.center();
+        let s = l.effective_scale();
+        let bx = l.width as f32 - limits::TRAILING_RESERVE * s * 0.5;
 
-        i.on_down(&l, cx, cy);
-        assert_eq!(i.pressed, Some(HitTarget::Dismiss), "× 必须有按下反馈");
-        i.on_up(&l, now(), cx, cy);
-        assert_eq!(i.pressed, None);
+        i.on_down(&l, bx, 8.0);
+        let (first, _) = i.on_up(&l, now(), bx, 8.0);
+        assert!(first.is_empty(), "第一下零动作");
 
-        // 先在进度条上按下进入 seeking，再去 × 上按下：不得产生任何 Dismiss 动作
+        // 250ms 内的第二下 → DoubleClickBlank
+        i.on_down(&l, bx, 8.0);
+        let (second, _) = i.on_up(&l, now(), bx, 8.0);
+        assert_eq!(second, vec![WidgetInput::DoubleClickBlank]);
+    }
+
+    /// 拖动进度条期间留白是死区：既不进按下态，也不产生任何输入。
+    #[test]
+    fn seeking_makes_trailing_blank_dead() {
+        let l = layout();
+        let mut i = Interaction::new();
+        let s = l.effective_scale();
+        let bx = l.width as f32 - limits::TRAILING_RESERVE * s * 0.5;
         let py = l.hit_progress.y + l.hit_progress.h * 0.5;
+
         i.on_down(&l, 40.0, py);
         assert!(i.is_seeking());
-        let (inputs, _) = i.on_down(&l, cx, cy);
+        let (inputs, _) = i.on_down(&l, bx, py);
         assert!(
             inputs.iter().all(|x| matches!(x, WidgetInput::SeekPreview(_))),
-            "拖动期间按到 × 也只能产生 SeekPreview：{inputs:?}"
+            "拖动期间点到留白也只能产生 SeekPreview：{inputs:?}"
         );
-        assert_ne!(i.pressed, Some(HitTarget::Dismiss));
+        assert_eq!(i.pressed, None);
     }
 
-    /// **D1 组补充（A12）**：拖动进度条期间**悬停高亮必须清空**——× 在三键/进度条
-    /// 的拖动死区里，不允许留一个"亮着但点不动"的壳子。
+    /// 拖动进度条期间**悬停高亮必须清空**——按钮/留白都在拖动死区里，
+    /// 不允许留一个"亮着但点不动"的壳子。
     #[test]
     fn seeking_clears_hover_target() {
         let l = layout();
         let mut i = Interaction::new();
-        let (cx, cy) = l.hit_dismiss.center();
+        let (cx, cy) = l.btn_next.center();
         i.on_move(&l, cx, cy);
-        assert_eq!(i.hover_target, Some(HitTarget::Dismiss));
+        assert_eq!(i.hover_target, Some(HitTarget::Next));
 
         // ① 按下进度条进入 Seeking → 立刻清空
         let py = l.hit_progress.y + l.hit_progress.h * 0.5;
@@ -1039,20 +935,21 @@ mod tests {
         assert!(i.is_seeking());
         assert_eq!(i.hover_target, None, "进入拖动必须清掉悬停高亮");
 
-        // ② 拖动过程中扫过 × 的位置也不许重新点亮
+        // ② 拖动过程中扫过按钮也不许重新点亮
         let out = i.on_move(&l, cx, cy);
         assert!(
             out.iter().all(|x| matches!(x, WidgetInput::SeekPreview(_))),
             "拖动中的 mousemove 只能产生 SeekPreview：{out:?}"
         );
-        assert_eq!(i.hover_target, None, "拖动中 × 是死区，不得高亮");
+        assert_eq!(i.hover_target, None, "拖动中按钮是死区，不得高亮");
 
         // ③ 松手退出拖动后恢复正常（悬停重新生效）
         i.on_up(&l, now(), cx, cy);
         assert!(!i.is_seeking());
         i.on_move(&l, cx, cy);
-        assert_eq!(i.hover_target, Some(HitTarget::Dismiss));
+        assert_eq!(i.hover_target, Some(HitTarget::Next));
     }
+
 
     // ============================================ v1.10.0（G8-③）双击空白 → 开设置
 
@@ -1233,18 +1130,19 @@ mod tests {
         assert_eq!(
             up_double,
             vec![WidgetInput::DoubleClickBlank],
-            "seek 结束后的正常空白双击必须照常打开设置"
+            "seek 结束后的正常空白双击必须照常打开主界面 / 设置"
         );
     }
 
-    /// 四个按钮 + 封面：双击**永不**产生 `DoubleClickBlank`（语义零变化）。
+    /// 三个按钮 + 封面：双击**永不**产生 `DoubleClickBlank`（语义零变化）。
     ///
-    /// 这条守的是"新功能不许外溢到控件上"——尤其是 `Cover`（单击是激活播放器）
-    /// 与 `Dismiss`（单击立即派发），它们的双击必须和 v1.9.3 完全一样。
+    /// 这条守的是"新功能不许外溢到控件上"——尤其是 `Cover`（单击是激活播放器），
+    /// 它的双击必须和 v1.9.3 完全一样。
+    /// （v1.19.0 / G4b：× 已删除，控件列表只剩这四个）
     #[test]
     fn controls_never_produce_blank_double_click() {
         let l = layout();
-        for rect in [l.btn_prev, l.btn_toggle, l.btn_next, l.cover, l.hit_dismiss] {
+        for rect in [l.btn_prev, l.btn_toggle, l.btn_next, l.cover] {
             let (cx, cy) = rect.center();
             let mut i = Interaction::new();
             i.on_down(&l, cx, cy);

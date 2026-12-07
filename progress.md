@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-07 · 当前 **v1.18.0**（v1.19.0 分批改造进行中，见 §1.6）· 测试 **772 passed + 1 ignored（共 773）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-07 · 当前 **v1.18.0**（v1.19.0 分批改造进行中，见 §1.6）· 测试 **748 passed + 1 ignored（共 749）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/QuLan-Barline.git` · 分支 **main** |
 | 当前版本 | **v1.18.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc` 4 处 + `installer/barline.nsi` 默认值，必须同步） |
-| 质量 | 测试 **773 个**（772 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
+| 质量 | 测试 **749 个**（748 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → `target\nsis\曲栏Barline_v<版本>_setup.exe` + `.sha256`；发布包放 `dist\` |
@@ -157,10 +157,12 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
   - 新增 `GeneralConfig::start_minimized: bool`，设置页「通用」页新行（开关 + 一行说明「只在开机自启动时生效；手动启动不受影响」）。
   - Run 值改为 `"<exe>" --autostart`（`autostart::run_command()`）。`is_enabled()` 改走 `exe_from_run_value()` 取干净路径（旧的 `trim_matches('"')` 会把带参数的值剥成 `\...exe" --autostart` 而误判「指向别处」）；老版本写下的无参数值就地重写自愈。
   - `started_by_autostart()` 只查命令行。`bootstrap()` 末尾判「自启拉起 + 未勾选最小化」才 `apply([Effect::OpenSettings(SettingsEntry::Widget)])` —— 也就是勾选时自启静默、取消勾选时自启直接摊开主界面；手动启动两档都不弹窗。
-- **需求 13「删显示小组件」**：删 `general.widget_hidden`、托盘「显示 / 隐藏小组件」项（含 `CMD_TOGGLE` / `toggle_checked` / `TrayCommand::ToggleWidget`）、`Ctrl+Alt+H`（`HotkeyAction::ToggleWidget`，热键 6→5，`id 6` 变为未知 wParam 直接忽略）、设置页整行 + `general.widget` / `hk.toggle_widget` / `menu.toggle_widget` 词条。`sync_visibility` 里 `user_hidden` 只剩 `AppState::dismissed`（本进程内双击 ×）一个来源；`bridge.rs` 对 `general.widget_hidden` 显式拒绝并 `log_warn`。
+- **需求 13「删显示小组件」**：删 `general.widget_hidden`、托盘「显示 / 隐藏小组件」项（含 `CMD_TOGGLE` / `toggle_checked` / `TrayCommand::ToggleWidget`）、`Ctrl+Alt+H`（`HotkeyAction::ToggleWidget`，热键 6→5，`id 6` 变为未知 wParam 直接忽略）、设置页整行 + `general.widget` / `hk.toggle_widget` / `menu.toggle_widget` 词条。
+  - **G4b 追加（用户本轮验收裁决）**：「本软件的用处就是小组件，不存在隐藏小组件的需求」→ **隐藏功能整体删除，连小组件右上角 × 一并去掉**。删除清单：`AppState.user_hidden` / `AppState.dismissed`、`WidgetInput::ClickDismiss`、`HitTarget::Dismiss`（含 `is_pressable` 分支）、`WidgetLayout.dismiss` / `hit_dismiss` / `dismiss_bg_rect()`、`painter::draw_dismiss` / `fill_cross`、`limits::DISMISS_ICON/HIT/GAP/RIGHT_MARGIN/LINE/ALPHA/BG_HOVER/BG_PRESSED/BG_RADIUS`、`GLOW_RADIUS_DISMISS` / `GLOW_GROW_DISMISS`、`sync_visibility` 里的隐藏取反、托盘与设置页残余注释。`compute_visible()` 只剩「任务栏自动收起」一门。
+  - 空间处理按用户「空出来的空间不动、保持空着」：新增 `limits::TRAILING_RESERVE = 20.0`（原 4 + 14 + 2 那一列），`fixed_width()` 与 `compute_full` 的固定件照旧含这 20*s —— **窗口宽度与三键位置一个像素没变**，那块命中 `HitTarget::None`（双击按 `general.double_click`）。
 - **需求 14「双击三档」**：`DoubleClickAction{none, open_main, open_settings}`（`Default = OpenMain`，手写 `Serialize` 字符串 + `Deserialize` Visitor 同时接受 `bool`（true→open_main、false→none）与字符串），字段名 `general.double_click` 挂 `#[serde(alias = "double_click_open_settings")]`。`App::double_click_effects` 仍是唯一读点（`none` → 空 `Vec` = 零动作）。设置页由开关改为 `seg data-seg="double-click"` 三档，`setSegValue` / `bindSeg(..., "str")`。
-- **测试**：**772 passed + 1 ignored**，clippy 0 警告。新增 `double_click_row_is_three_state_seg`、`start_minimized_row_exists_and_widget_toggle_is_gone`、`hotkey_page_lists_five_actions`（assets.rs）、`run_value_parsing_strips_quotes_and_flags` / `run_command_carries_autostart_flag` / `test_process_is_not_flagged_as_autostart_launch`（autostart.rs）、`tray_menu_has_no_toggle_widget_item`（tray.rs）；`double_click_action_truth_table` 覆盖三档真值表，`double_click_action_is_persisted_and_legacy_bool_is_accepted` 覆盖旧 `bool` 兼容；改写热键/托盘/`GeneralConfig` 相关 6 处断言（6 组 → 5 组、`toggle_checked` 删除）。
-- **验收要点**：设置「通用」页 → ① 三行（开机自启动 / 启动时最小化 / 双击小组件）顺序与文案；② 双击三档拨动后重开窗口仍保持；③ 托盘右键只剩「设置 / 拉黑或恢复 / 退出」；④ 快捷键页 5 行、无「显示 / 隐藏小组件」；⑤ 勾掉「启动时最小化」并重启（自启拉起）才看得到主界面自动打开——手动启动不应弹窗。
+- **测试**：**748 passed + 1 ignored**（G4b 删掉 24 条只测 × 的用例、新增 3 条留白契约），clippy 0 警告。新增 `double_click_row_is_three_state_seg`、`start_minimized_row_exists_and_widget_toggle_is_gone`、`hotkey_page_lists_five_actions`（assets.rs）、`run_value_parsing_strips_quotes_and_flags` / `run_command_carries_autostart_flag` / `test_process_is_not_flagged_as_autostart_launch`（autostart.rs）、`tray_menu_has_no_toggle_widget_item`（tray.rs）；`double_click_action_truth_table` 覆盖三档真值表，`double_click_action_is_persisted_and_legacy_bool_is_accepted` 覆盖旧 `bool` 兼容；改写热键/托盘/`GeneralConfig` 相关 6 处断言（6 组 → 5 组、`toggle_checked` 删除）。
+- **验收要点**：设置「通用」页 → ① 三行（开机自启动 / 启动时最小化 / 双击小组件）顺序与文案；② 双击三档拨动后重开窗口仍保持；③ 托盘右键只剩「设置 / 拉黑或恢复 / 退出」；④ 快捷键页 5 行、无「显示 / 隐藏小组件」；⑤ 小组件右上角**不再有 ×**，原来那块留空（总宽与三键位置不变），双击那块等同双击空白；⑥ 勾掉「启动时最小化」并重启（自启拉起）才看得到主界面自动打开——手动启动不应弹窗。
 
 ---
 
@@ -307,7 +309,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **773 个测试**（772 passed + 1 ignored）。
+- 当前 **749 个测试**（748 passed + 1 ignored）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ---

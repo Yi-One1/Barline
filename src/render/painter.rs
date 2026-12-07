@@ -142,10 +142,8 @@ pub fn paint(
         // ---- 5. 按钮 ----
         draw_buttons(&rt, frame, ctx)?;
 
-        // ---- 5.5 右上角关闭 ×（v1.5.0 / G3）----
-        // 必须在按钮之后、进度条之前：进度条贴在条带底部、整宽，画在它后面
-        // 就会被压住（× 在右上角，实际不重叠，但顺序上先画更安全）。
-        draw_dismiss(&rt, frame, ctx)?;
+        // ---- 5.5 右上角留白（v1.19.0 / G4b：原关闭 × 的位置，现为空白）----
+        // 不画任何东西；保留这段注释是为了让「这里本来有个 ×」可被检索。
 
         // ---- 6. 进度条 / 音量 HUD ----
         draw_progress(&rt, frame, ctx)?;
@@ -789,125 +787,10 @@ fn fill_triangle(
     }
 }
 
-// ------------------------------------------------------------------ 关闭 ×（v1.5.0 / G3）
-
-/// 右上角常驻的关闭 ×（点击 = 隐藏到托盘，仅本次运行）。
-///
-/// ## 为什么单独一个函数而不是塞进 `draw_buttons`
-///
-/// `draw_buttons` 的循环吃「媒体播控三键 + 启用/禁用态」，× 既不属于播控、
-/// 也没有禁用态（任何播放状态都可收起）；硬塞进去会让那个循环多出两处
-/// `if target == Dismiss` 的分叉，反而更难读。
-///
-/// ## 视觉规格（v1.5.1：缩小 + 换一种悬停表达；v1.5.4：字形 6px + 笔画加粗）
-///
-/// - 字形常态就是 `0xFF` 满不透明（用户选 100%，且 8px 小字形再半透明会发虚）；
-///   v1.5.4 用户再次要求「× 的不透明度与"下一首"一致」—— 查证结果是**本来就同值**，
-///   所以这里**直接写字面量 `0xFF`**（与 `draw_buttons` 的 enabled 同源），
-///   让「两个值可能漂移」在代码层面也不可能发生。用户看到的「淡」是**笔画太细**
-///   造成的覆盖率损失，由 `limits::DISMISS_LINE = 1.2` 解决；
-/// - **v1.6.0 / G4**：v1.5.1 那层 `theme.text @ 0x14` 极淡圆角底已废弃 —— 它与
-///   全窗 `hover_bg` / `on_light` 不同源，透明档下会出现「全局悬停消失但 × 仍亮」
-///   （QA 遗留）。现在 × 与三键共用 [`draw_button_feedback`] 的双层柔和光晕：
-///   内层「底」取 `hover_bg` 的 RGB、外层「影/光」按 `on_light` 取对比色，
-///   两层 alpha 都随 `hover_bg.a` 缩放**且有保底下限**（Q1：透明档下仍有
-///   `GLOW_FLOOR_ALPHA` 的极淡反馈，不是归零淡出）；半径按 14×14 热区收敛到
-///   [`limits::GLOW_RADIUS_DISMISS`]；
-/// - 按下：光晕外圈收紧到一半、字形整体下沉 `1 * scale` 并等比缩到 94%，
-///   与三键同一套 [`ButtonVisual`] 状态机；
-/// - 几何边界（架构师已算）：× 外圈 `(5+1.5)*s = 6.5*s` < 14×14 半边 `7*s`，
-///   与「下一首」光晕净距 `2.5*s` 不重叠（100% DPI 是否视觉粘连留真机验收）；
-/// - 单独保留本函数只是因为 × 的字形（[`fill_cross`]）与播控图标形状不同，
-///   **交互反馈本身没有第二套实现**。
-fn draw_dismiss(rt: &ID2D1RenderTarget, frame: &mut Frame, ctx: &Ctx<'_>) -> Result<()> {
-    let (layout, theme, s) = (ctx.layout, &ctx.theme, ctx.scale);
-    let glyph = layout.dismiss;
-    if glyph.is_empty() {
-        return Ok(());
-    }
-
-    let (gcx, gcy) = glyph.center();
-    // G4：与三键共用同一套悬停/按下状态机与绘制函数；半径/扩张按 14×14 热区收敛。
-    let v = draw_button_feedback(
-        rt,
-        frame,
-        ctx,
-        HitTarget::Dismiss,
-        (gcx, gcy),
-        limits::GLOW_RADIUS_DISMISS,
-        limits::GLOW_GROW_DISMISS,
-    )?;
-
-    // 字形：常态即满不透明（与 draw_buttons 的 enabled 态同一个字面量 0xFF）。
-    // 用户曾觉得 × 更淡，真正原因是笔画宽度（见 limits::DISMISS_LINE），不是 alpha。
-    let brush = frame.brush(Rgba::from_rgb(theme.text, 0xFF))?;
-
-    // 按下：整体下沉 1px + 等比缩到 94%，以字形中心为锚点保持居中。
-    let k = v.icon_scale();
-    let sink = v.sink(s);
-    let side = glyph.w.min(glyph.h) * k;
-    let x = gcx - side * 0.5;
-    let y = gcy - side * 0.5 + sink;
-    fill_cross(rt, &brush, x, y, side, limits::DISMISS_LINE * s * k);
-    Ok(())
-}
-
-/// 用**逐行矩形**填一个 45° 的 ×（避免依赖 `ID2D1PathGeometry` / 变换矩阵，
-/// 与 [`fill_triangle`] 保持同一种"纯 `FillRectangle`"实现风格）。
-///
-/// 每一行画两个短横条：`run` 是笔画在**水平方向**的截面宽度，
-/// 45° 斜线的垂直粗细 `lw` 对应 `run = lw * √2`。
-/// 两端各留 `run / 2` 的内缩，笔画不会顶出 `side × side` 的字形框。
-/// 行间多画 0.6px 消除抗锯齿接缝（同 [`fill_triangle`]）。
-///
-/// ## 当前参数的实际几何（v1.5.4：`side = 6*s`、`lw = 1.2*s`，100% DPI）
-///
-/// - `rows = round(6) = 6` 行，`step = 1.0`；
-/// - `run = 1.2 × √2 ≈ 1.697px`（每行水平墨量，三键的实心条是 2.2px - 见
-///   `limits::DISMISS_LINE` 的注释：这就是「墨色浓度对齐」的来源）；
-/// - `inset = run / 2 ≈ 0.849`，`span = 6 − 2×0.849 ≈ 4.303`；
-/// - 第 i 行（0-based）两条斜线的水平间距 = `side − 2·inset − 2·t·span`：
-///   | i | t      | 间距 (px) | 与 run(1.70) 比 |
-///   |---|--------|-----------|-----------------|
-///   | 0 | 0.0833 | 3.59      | 分离            |
-///   | 1 | 0.2500 | 2.15      | 分离            |
-///   | 2 | 0.4167 | 0.72      | **重叠**（交叉点）|
-///   | 3 | 0.5833 | 0.72      | **重叠**（交叉点）|
-///   | 4 | 0.7500 | 2.15      | 分离            |
-///   | 5 | 0.9167 | 3.59      | 分离            |
-///   中间 2 行（占总高 1/3）合并成一段，正是「×」的交叉；再粗（≥1.6）会让
-///   4 行都并起来、变成实心团，「叉」的形态消失 —— 所以 1.2 是上限附近的取值，
-///   下限由 `dismiss_ink_density_matches_buttons` 把守。
-fn fill_cross(
-    rt: &ID2D1RenderTarget,
-    brush: &ID2D1SolidColorBrush,
-    x: f32,
-    y: f32,
-    side: f32,
-    line_width: f32,
-) {
-    let side = side.max(1.0);
-    let rows = side.round().max(1.0) as i32;
-    let step = side / rows as f32;
-    let run = (line_width.max(0.4) * std::f32::consts::SQRT_2).min(side * 0.5);
-    let inset = run * 0.5;
-    let span = (side - 2.0 * inset).max(0.0);
-
-    for i in 0..rows {
-        // 行中心相对字形框的归一化位置 0..1
-        let t = (i as f32 + 0.5) / rows as f32;
-        let yy = y + i as f32 * step;
-        // 左上→右下：中心从 inset 走到 side-inset
-        let cx1 = x + inset + t * span;
-        // 右上→左下：镜像
-        let cx2 = x + side - inset - t * span;
-        // SAFETY: 栈上矩形；坐标全部有限；brush 由本帧持有。
-        unsafe {
-            rt.FillRectangle(&d2d_rect(cx1 - run * 0.5, yy, run, step + 0.6), brush);
-            rt.FillRectangle(&d2d_rect(cx2 - run * 0.5, yy, run, step + 0.6), brush);
-        }
-    }
-}
+// v1.19.0（G4b）：右上角关闭 × 与它的 `fill_cross` 一并删除 ——
+// 用户裁决「本软件的用处就是小组件，不存在隐藏小组件的需求」，小组件常显。
+// 原来 × 占据的那 20*s 按用户要求原地空着（`limits::TRAILING_RESERVE`），
+// 那里是纯空白，双击按 `general.double_click` 处理。
 
 // ------------------------------------------------------------------ 进度条 / HUD
 
@@ -1489,13 +1372,9 @@ mod tests {
         assert!(mid.outer_alpha >= p && mid.outer_alpha <= limits::GLOW_OUTER_HOVER);
         assert_eq!(mid.grow_factor, 1.0);
 
-        // ④ 四 target 一致性：经 ButtonVisual::new 走真实状态通道
-        let targets = [
-            HitTarget::Prev,
-            HitTarget::Toggle,
-            HitTarget::Next,
-            HitTarget::Dismiss,
-        ];
+        // ④ 三 target 一致性：经 ButtonVisual::new 走真实状态通道
+        // （v1.19.0 / G4b：× 已删除，target 只剩播控三键）
+        let targets = [HitTarget::Prev, HitTarget::Toggle, HitTarget::Next];
         for &t in &targets {
             let mut st = AppState {
                 hover_target: Some(t),
@@ -1637,16 +1516,16 @@ mod tests {
         assert!(limits::GLOW_OUTER_HOVER < limits::GLOW_INNER_HOVER);
         assert!(limits::GLOW_OUTER_PRESSED < limits::GLOW_INNER_PRESSED);
         assert!(limits::GLOW_INNER_PRESSED > limits::GLOW_INNER_HOVER);
-        assert!(limits::GLOW_GROW_BUTTON > 0.0 && limits::GLOW_GROW_DISMISS > 0.0);
+        assert!(limits::GLOW_GROW_BUTTON > 0.0);
         // Q1：保底 ∈ (0, 0x06]，0x06 是硬上界；按下扩张比例 ∈ (0, 1)
         assert!(limits::GLOW_FLOOR_ALPHA > 0 && limits::GLOW_FLOOR_ALPHA <= 0x06);
         assert!(
             limits::GLOW_GROW_PRESSED_FACTOR > 0.0 && limits::GLOW_GROW_PRESSED_FACTOR < 1.0
         );
         assert_eq!(limits::GLOW_GROW_PRESSED_FACTOR, 0.5);
-        // 椭圆几何边界：三键命中区 28×28（半边 14），× 命中区 14×14（半边 7）
+        // 椭圆几何边界：三键命中区 28×28（半边 14）
+        // （v1.19.0 / G4b：× 已删除，14×14 那一档不再存在）
         assert!(limits::GLOW_RADIUS_BUTTON + limits::GLOW_GROW_BUTTON <= 14.0);
-        assert!(limits::GLOW_RADIUS_DISMISS + limits::GLOW_GROW_DISMISS <= 7.0);
         assert!((0.90..1.0).contains(&limits::BUTTON_PRESSED_SCALE));
         assert!(limits::BUTTON_PRESSED_SINK > 0.0);
         // Q4：本轮只实现 0/1 两个对角朝向；Q5：蒙层暗度微调区间 [0x40, 0x80]
@@ -1702,14 +1581,9 @@ mod tests {
 
     /// 4 target × 3 态 × 2 壁纸 × 2 档 = 48 组合的穷举矩阵。
     #[test]
-    fn g4_glow_matrix_four_targets_two_wallpapers_two_modes() {
+    fn g4_glow_matrix_three_targets_two_wallpapers_two_modes() {
         let p = limits::GLOW_FLOOR_ALPHA;
-        let targets = [
-            HitTarget::Prev,
-            HitTarget::Toggle,
-            HitTarget::Next,
-            HitTarget::Dismiss,
-        ];
+        let targets = [HitTarget::Prev, HitTarget::Toggle, HitTarget::Next];
         let states: [(bool, bool); 3] = [(false, false), (true, false), (true, true)];
         let accent = crate::media::Rgb::SYSTEM_ACCENT_FALLBACK;
         let mut combos = 0usize;
@@ -1774,20 +1648,15 @@ mod tests {
                 }
             }
         }
-        assert_eq!(combos, 48, "4 target × 3 态 × 2 壁纸 × 2 档 = 48");
+        assert_eq!(combos, 36, "3 target × 3 态 × 2 壁纸 × 2 档 = 36");
     }
 
-    /// 结构性保证：函数签名 / 函数体不含 `HitTarget` 分支，四 target 组合恒同值。
+    /// 结构性保证：函数签名 / 函数体不含 `HitTarget` 分支，三 target 组合恒同值。
     #[test]
     fn glow_params_is_target_agnostic() {
         // 说明：`glow_params(bool, bool, u8) -> GlowParams` 无 HitTarget 参数，
-        // 函数体也无 `match target`；四 target 同值靠签名结构保证，不靠调用方自觉。
-        let targets = [
-            HitTarget::Prev,
-            HitTarget::Toggle,
-            HitTarget::Next,
-            HitTarget::Dismiss,
-        ];
+        // 函数体也无 `match target`；三 target 同值靠签名结构保证，不靠调用方自觉。
+        let targets = [HitTarget::Prev, HitTarget::Toggle, HitTarget::Next];
         for a in [0u8, 0x40, 0xB3, 0xFF] {
             for (hovering, pressed) in [(false, false), (true, false), (true, true), (false, true)] {
                 let want = glow_params(hovering, pressed, a);
@@ -1808,39 +1677,27 @@ mod tests {
         }
     }
 
-    /// 用 `layout::compute_full` 实算椭圆几何：不越出各自命中区半边、与「下一首」不重叠。
+    /// 用 `layout::compute_full` 实算椭圆几何：不越出命中区半边、三键之间不重叠。
     #[test]
-    fn g4_glow_geometry_stays_inside_hit_and_clear_of_next() {
+    fn g4_glow_geometry_stays_inside_hit() {
         for scale in [1.0f32, 1.25, 1.5, 2.0] {
             for form in [WidgetForm::Compact, WidgetForm::Lyric] {
                 let l = compute_full(TaskbarEdge::Bottom, form, scale, (48.0 * scale).round() as i32, 0.0, 0.0, form.lyric_w());
                 let s = l.effective_scale();
                 let outer_button = (limits::GLOW_RADIUS_BUTTON + limits::GLOW_GROW_BUTTON) * s;
-                let outer_dismiss = (limits::GLOW_RADIUS_DISMISS + limits::GLOW_GROW_DISMISS) * s;
                 assert!(outer_button <= 14.0 * s + 1e-3, "三键外圈不得越出 28×28 半边");
-                assert!(outer_dismiss <= 7.0 * s + 1e-3, "× 外圈不得越出 14×14 半边");
 
                 // 按下态外圈收紧到一半，同样不越界
                 let pressed_button = (limits::GLOW_RADIUS_BUTTON
                     + limits::GLOW_GROW_BUTTON * limits::GLOW_GROW_PRESSED_FACTOR)
                     * s;
-                let pressed_dismiss = (limits::GLOW_RADIUS_DISMISS
-                    + limits::GLOW_GROW_DISMISS * limits::GLOW_GROW_PRESSED_FACTOR)
-                    * s;
                 assert!(pressed_button <= 14.0 * s + 1e-3);
-                assert!(pressed_dismiss <= 7.0 * s + 1e-3);
 
-                // painter 用的两个中心：三键取 btn_next.center()，× 取 dismiss.center()
+                // 相邻两键的光晕不得相交（按钮中心间距是固定常量，与 × 无关）
                 let (nx, ny) = l.btn_next.center();
-                let (dx, dy) = l.dismiss.center();
-                let gap_x = (dx - nx).abs() - outer_button - outer_dismiss;
-                assert!(gap_x > 0.0, "与「下一首」光晕水平净距必须为正：{gap_x}");
-                assert!(
-                    (gap_x - 2.5 * s).abs() < 0.01,
-                    "净距应恰为 2.5*s，实得 {gap_x}"
-                );
-                let dist = ((dx - nx).powi(2) + (dy - ny).powi(2)).sqrt();
-                assert!(dist - outer_button - outer_dismiss > 0.0, "两椭圆不得相交");
+                let (px, py) = l.btn_prev.center();
+                let dist = ((nx - px).powi(2) + (ny - py).powi(2)).sqrt();
+                assert!(dist - outer_button * 2.0 > 0.0, "相邻光晕不得相交：{dist}");
             }
         }
     }

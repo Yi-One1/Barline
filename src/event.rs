@@ -175,8 +175,7 @@ pub enum WidgetInput {
     ClickPrev,
     ClickNext,
     ClickCover,
-    /// 右上角关闭 ×（v1.5.0 / G3）：隐藏到托盘，**仅本次运行**生效（不写配置）
-    ClickDismiss,
+    // v1.19.0 / G4b：`ClickDismiss`（原右上角 ×）已随「隐藏小组件」功能整体删除。
     SeekBegin,
     /// 0.0..=1.0
     SeekPreview(f32),

@@ -455,12 +455,9 @@ pub fn apply_set(cfg: &mut Config, path: &str, value: &Value) -> bool {
             cfg.general.double_click = action;
             true
         }
-        // v1.19.0（G4 需求 13）：「显示小组件」开关已删除，白名单同步收紧，
-        // 旧页面 / 注入脚本写这条必须被拒（否则会出现「配置隐藏了但界面无处可改」）。
-        "general.widget_hidden" => {
-            crate::log_warn!("「显示小组件」设置已删除，拒绝写入：general.widget_hidden");
-            false
-        }
+        // v1.19.0（G4b）：「显示小组件」功能整体删除（配置键 `general.widget_hidden`
+        // 连字段一起没了），白名单自然收紧 —— 旧页面 / 注入脚本写这条会落到
+        // 下面的 `_ => false` 被拒，不再需要专门的分支来点名。
         // ---------------- 存储（v1.1.5 问题 3）----------------
         // 浏览对话框 / 恢复默认按钮送来的路径。规范化（剥引号、去尾分隔符、
         // 相对锚定）；等于默认根目录时存空串（配置干净，语义同默认）。
@@ -992,7 +989,7 @@ mod tests {
             );
         }
 
-        // 需求 13：旧的「显示小组件」路径已从白名单删除
+        // 需求 13 + G4b：「显示小组件」已整体删除，旧路径落到白名单兜底被拒
         assert!(
             !apply_set(&mut c, "general.widget_hidden", &json!(true)),
             "已删除的设置不得再被写入"

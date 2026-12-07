@@ -14,7 +14,9 @@
 //!
 //! ## 与 M1 的三处行为变化
 //!
-//! 1. **可见性门控真的生效了**（M1 恒显）。`NoSession` / 用户隐藏 / 任务栏收起 → 隐藏。
+//! 1. **可见性门控真的生效了**（M1 恒显）。~~`NoSession` / 用户隐藏 / 任务栏收起~~ →
+//!    只剩「任务栏收起」一门：v1.14.0 起 `NoSession` 显示图标态，v1.19.0 / G4b
+//!    删除了全部用户隐藏入口（小组件常显）。
 //! 2. **静止态背景完全透明**：不再常驻画 `CAPSULE_BG`，只有悬停才画背景层。
 //! 3. **主题不再每次重排都被重置**（M1 的 `state.theme = Theme::default()` 会抹掉采样结果）。
 
@@ -106,21 +108,12 @@ pub struct AppState {
     pub lyric_scroll_offset: f32,
     /// 当前按下的按钮（M2 新增：画按下态）
     pub pressed: Option<HitTarget>,
-    /// 当前指针悬停的目标（v1.5.0 / G3：关闭 × 悬停淡底；v1.5.1 起底色取代"变亮"；
-    /// G4 的光晕 / 缩放复用）
+    /// 当前指针悬停的目标（v1.5.0 起用于悬停反馈；G4 的光晕 / 缩放复用）
     ///
     /// 与 [`AppState::pressed`] 走**同一条通道**：由 `Interaction` 维护，
     /// `sync_interaction` 每帧拷进来，painter 只读。`None` = 指针不在任何控件上。
+    /// （v1.19.0 / G4b：右上角 × 已删除，可悬停目标只剩播控三键与封面）
     pub hover_target: Option<HitTarget>,
-    /// 用户是否隐藏（PRD 机器 B 门控 1）
-    pub user_hidden: bool,
-    /// **本次运行**内被右上角 × 收起（v1.5.0 / G3）
-    ///
-    /// 这是**唯一的**用户隐藏来源（v1.19.0 起 `general.widget_hidden` 已随需求 13
-    /// 删除：小组件始终显示，托盘也不再提供「隐藏小组件」）。
-    /// 点 × 只置它，**绝不写配置**——用户要的语义是「这次收起来，下次启动照常显示」。
-    /// 有效隐藏态 = `dismissed`（见 [`App::sync_visibility`]）。
-    pub dismissed: bool,
     /// 任务栏自动隐藏且已收起（门控 2）
     pub taskbar_collapsed: bool,
     /// 最终可见性
@@ -172,16 +165,17 @@ pub struct AppState {
 }
 
 impl AppState {
-    /// PRD 5.2 可见性门控，优先级从高到低。
+    /// PRD 5.2 可见性门控。
+    ///
+    /// v1.19.0（G4b）：**用户隐藏来源全部删除**（原来有「显示小组件」配置、
+    /// 托盘菜单项、`Ctrl+Alt+H`、右上角 × 四条路径）。用户裁决「本软件的用处
+    /// 就是小组件，不存在隐藏小组件的需求」——小组件常驻，只剩一个隐藏来源：
+    /// 任务栏自身自动隐藏后收起（门控 2）。
     pub fn compute_visible(&self) -> bool {
-        if self.user_hidden {
-            return false;
-        }
         if self.taskbar_collapsed {
             return false;
         }
         // v1.14.0：`NoSession` **不再隐藏**——改为显示双音符图标态（用户拍板）。
-        // 隐藏只剩两个来源：用户手动隐藏、任务栏自动收起。
         // 图标态本身是 `WidgetForm::Icon`，由 `relayout_with` 决定形态。
         true
     }
@@ -2026,9 +2020,7 @@ impl App {
                 crate::log_warn!("恢复「通用」默认设置失败：写开机自启动注册表失败");
                 return Vec::new();
             }
-            // 小组件常显（v1.19.0 起没有「显示小组件」键）：恢复默认时把本次运行的
-            // × 收起一起复位，否则点了「恢复默认」仍看不见小组件。
-            self.state.dismissed = false;
+            // v1.19.0 / G4b：隐藏小组件功能已整体删除，这里不再需要复位运行期隐藏标记。
         }
         if !crate::settings::bridge::reset_section(&mut self.config, section) {
             crate::log_debug!("设置页请求了不可恢复的分区：{section}");
@@ -2912,15 +2904,6 @@ impl App {
                 crate::log_info!("点击封面 → 激活结果={}", activation.as_str());
                 Vec::new()
             }
-            WidgetInput::ClickDismiss => {
-                // v1.5.0（G3）：右上角 × = 隐藏到托盘，**仅本次运行生效**。
-                // 关键：只置运行期标记，**不碰配置、不产生 SaveConfig**——
-                // 「下次启动照常显示」全靠这一点（写盘了就变成永久隐藏）。
-                self.state.dismissed = true;
-                self.sync_visibility();
-                crate::log_info!("× 关闭：隐藏到托盘（仅本次运行）");
-                vec![Effect::Redraw]
-            }
             WidgetInput::SeekBegin => {
                 self.state.seek_preview_ms = self.state.playing.position_now();
                 vec![Effect::Redraw]
@@ -3298,7 +3281,6 @@ impl App {
                 HitTarget::Toggle => 3,
                 HitTarget::Next => 4,
                 HitTarget::Progress => 5,
-                HitTarget::Dismiss => 6,
             }
         }
 
@@ -3392,12 +3374,12 @@ impl App {
         h.finish()
     }
 
-    /// 可见性同步（PRD 5.2 三道门控，M2 起真的生效）。
+    /// 可见性同步（PRD 5.2 门控，M2 起真的生效）。
+    ///
+    /// v1.19.0 / G4b：用户隐藏四条来源（配置 `widget_hidden`、托盘菜单项、
+    /// `Ctrl+Alt+H`、右上角 ×）全部删除 —— 小组件常显，只剩任务栏自动收起一门。
     fn sync_visibility(&mut self) {
         self.state.taskbar_collapsed = self.geometry.map(|g| g.collapsed).unwrap_or(false);
-        // v1.19.0（G4 需求 13）：小组件始终显示，唯一的用户隐藏来源是
-        // 本次运行点了右上角 ×（`dismissed` 只在内存里，从不写盘）。
-        self.state.user_hidden = self.state.dismissed;
         // v1.5.6 / G3.5-A：全屏遮挡态不参与可见性门控——窗口一直 visible，
         // 只靠 Z 序被盖住。`frozen` / `z_demoted` 都不改变这里的结论。
         self.state.visible = self.state.compute_visible();
@@ -4282,11 +4264,15 @@ mod tests {
             "self.settings.set_dark_mode(self.config.ui.theme.is_dark())",
             "Effect::RebindHotkeys",
             "Effect::RefreshTrayMenu",
-            "self.state.dismissed = false",
             "self.settings.push(&json)",
         ] {
             assert!(body.contains(needle), "恢复默认缺少系统副作用：{needle}");
         }
+        // v1.19.0 / G4b：隐藏小组件功能已删除，恢复默认不再复位任何「隐藏标记」
+        assert!(
+            !body.contains("dismissed"),
+            "恢复默认里不该再出现 dismissed（隐藏功能已整体删除）"
+        );
     }
 
     /// **v1.16.0 / G5 接线锁**：关于页三个固定外链必须真的有分支，
@@ -4636,7 +4622,7 @@ mod tests {
 
     /// v1.14.0：没有媒体会话时**不再隐藏**，改为显示双音符图标态（用户拍板）。
     ///
-    /// 隐藏只剩两个来源：用户手动隐藏、任务栏自动收起。
+    /// v1.19.0 / G4b：隐藏小组件功能已整体删除，常人可见性只受「任务栏自动收起」影响。
     #[test]
     fn no_session_shows_the_icon_instead_of_hiding() {
         let s = AppState::default();
@@ -4644,16 +4630,13 @@ mod tests {
         assert!(s.compute_visible(), "无会话时必须显示图标态，而不是隐藏");
     }
 
+    /// 小组件常显：只有任务栏自身收起才能让它不可见。
     #[test]
-    fn playing_is_visible_unless_hidden() {
+    fn playing_is_visible_unless_taskbar_collapsed() {
         let mut s = AppState::default();
         s.playing.state = PlaybackState::Playing;
         assert!(s.compute_visible());
 
-        s.user_hidden = true;
-        assert!(!s.compute_visible());
-
-        s.user_hidden = false;
         s.taskbar_collapsed = true;
         assert!(!s.compute_visible());
     }
@@ -4926,58 +4909,54 @@ mod tests {
         );
     }
 
-    // ================================================ QA（G3 独立验证）补充断言
+    // ======================================= v1.19.0（G4b）小组件常显（隐藏功能已删除）
     //
-    // `sync_visibility` / `reduce_input(ClickDismiss)`
-    // 都是 `App` 的方法（依赖 HWND、托盘、渲染器），无法在单测里构造。
-    // 这里只覆盖它们**依赖的纯数据前提**，方法体的行为用代码走查 + file:line
-    // 证据在 QA 报告里说明（见 E 组）。
+    // `sync_visibility` 是 `App` 的方法（依赖 HWND、托盘、渲染器），单测构造不了；
+    // 这里只覆盖它依赖的纯数据前提（`compute_visible` 的真值表）。
 
-    /// **E4 组**：`dismissed` 是**运行期**标记，默认必须为 `false`。
+    /// 默认状态：可见性还没算过（`visible=false`），但门控本身不拦人。
     ///
-    /// 「重启后照常显示」完全依赖这一点：`dismissed` 不落盘、也没有任何从配置
-    /// 恢复它的路径（v1.19.0 起 `general.widget_hidden` 已删除，`user_hidden`
-    /// 的唯一来源就是它）。若有人给它加上 `serde`/持久化，这条断言会先失败。
+    /// 旧版这里还断言 `dismissed/user_hidden` 两个隐藏标记为 `false`——
+    /// v1.19.0 / G4b 连字段一起删掉了，所以只剩「门控基线」和「字段确已消失」两条。
     #[test]
-    fn dismissed_defaults_to_false() {
+    fn default_state_has_no_hidden_flags() {
         let s = AppState::default();
-        assert!(!s.dismissed, "× 收起是运行期状态，重启后不得残留");
-        assert!(!s.user_hidden);
-        assert!(!s.visible);
-    }
+        assert!(s.compute_visible(), "默认（任务栏未收起）必须可见");
+        assert!(!s.visible, "首帧未 sync 前 visible 默认 false");
 
-    /// **E 组**：有效隐藏态真值表，与 `sync_visibility` 的公式同源。
-    ///
-    /// v1.19.0（G4 需求 13）：持久化隐藏位已删除，`user_hidden = state.dismissed`。
-    /// 因此只剩两行：
-    /// - `dismissed = false` → 可见（常规状态）；
-    /// - `dismissed = true`  → **隐藏**（刚点了 ×，重启后自动恢复）。
-    #[test]
-    fn effective_hidden_truth_table() {
-        for dismissed in [false, true] {
-            let mut s = AppState::default();
-            s.playing.state = PlaybackState::Playing;
-            s.dismissed = dismissed;
-            // 与 `sync_visibility` 完全同一公式
-            s.user_hidden = s.dismissed;
-            assert_eq!(
-                s.compute_visible(),
-                !dismissed,
-                "dismissed={dismissed} → user_hidden={} 时可见性应为 {}",
-                s.user_hidden,
-                !dismissed
+        // 断言「字段确已删除」——字符串拆开拼接，免得本条测试自己匹配到自己
+        let src = include_str!("app.rs");
+        let dead = [
+            ["pub ", "user_hidden"].concat(),
+            ["pub ", "dismissed"].concat(),
+        ];
+        for needle in dead {
+            assert!(
+                !src.contains(&needle),
+                "隐藏字段必须彻底删除（用户裁决：不存在隐藏小组件的需求）：{needle}"
             );
         }
+    }
 
-        // 单独点名「点 × 后必须不可见」：`AppState` 不持有 `Config`，这里只能验证
-        // 有效隐藏态已生效；「× 不写配置」那一半靠走查 `reduce_input(ClickDismiss)`
-        // 的返回 effect 确认（只置 `dismissed` + `sync_visibility`，
-        // 返回 `vec![Effect::Redraw]`，**没有** `Effect::SaveConfig`）。
-        let mut s = AppState::default();
-        s.playing.state = PlaybackState::Playing;
-        s.dismissed = true;
-        s.user_hidden = s.dismissed;
-        assert!(!s.compute_visible(), "点 × 收起后必须不可见");
+    /// 可见性真值表：**只有**任务栏自动收起能让小组件不可见。
+    #[test]
+    fn visibility_truth_table_is_collapsed_only() {
+        for collapsed in [false, true] {
+            for state in [
+                PlaybackState::Playing,
+                PlaybackState::Paused,
+                PlaybackState::NoSession,
+            ] {
+                let mut s = AppState::default();
+                s.playing.state = state;
+                s.taskbar_collapsed = collapsed;
+                assert_eq!(
+                    s.compute_visible(),
+                    !collapsed,
+                    "collapsed={collapsed} state={state:?}"
+                );
+            }
+        }
     }
 
     /// **Bug 1 回归**：按下 / 抬起本身不产生 `WidgetInput`，但必须补一帧重绘。
@@ -4987,15 +4966,10 @@ mod tests {
     /// ② 松手 `Some` → `None`（否则按下态残留到下一次无关重绘）；
     /// ③ 两者都不变 → `false`（空闲态绝不每帧重绘，否则白烧 CPU）；
     /// ④ `hover_target` 变化 → `true`（v1.5.0 既有行为不回退）；
-    /// ⑤ 四 target（Prev / Toggle / Next / Dismiss）逐个重跑 ①。
+    /// ⑤ 三 target（Prev / Toggle / Next）逐个重跑 ①。
     #[test]
     fn pressed_change_requests_redraw() {
-        let targets = [
-            HitTarget::Prev,
-            HitTarget::Toggle,
-            HitTarget::Next,
-            HitTarget::Dismiss,
-        ];
+        let targets = [HitTarget::Prev, HitTarget::Toggle, HitTarget::Next];
 
         // ① 核心格：悬停目标保持不变，只有按下目标出现
         for &t in &targets {
@@ -5551,47 +5525,44 @@ mod marquee_tests {
     /// 补上等强度替代「同组合下翻转 frozen，compute_visible() 恒等」，
     /// 16 格一格不少、三条门控方向不变。
     ///
-    /// **冻结判定真值表**：`(foreground_fullscreen, same_monitor,
-    /// taskbar_collapsed, user_hidden)` 共 16 格，逐格断言 `frozen` 与
-    /// `compute_visible()`。同时点名两条安全方向：副屏全屏、monitor 全 0。
-    /// v1.5.6：`compute_visible()` 不再受 `frozen` 影响，新增「frozen 不改变
+    /// **冻结判定真值表**：`(foreground_fullscreen, same_monitor, taskbar_collapsed)`
+    /// 共 8 格，逐格断言 `frozen` 与 `compute_visible()`。同时点名两条安全方向：
+    /// 副屏全屏、monitor 全 0。
+    /// v1.5.6：`compute_visible()` 不受 `frozen` 影响，新增「frozen 不改变
     /// compute_visible()」的等强度断言（窗口仍 visible，只降 Z 序）。
+    /// v1.19.0 / G4b：用户隐藏维度整条删除（没有隐藏小组件这回事），16 格 → 8 格。
     #[test]
     fn frozen_decision_matrix() {
         for fullscreen in [false, true] {
             for same in [false, true] {
                 for collapsed in [false, true] {
-                    for hidden in [false, true] {
-                        let fg_mon = if same { mon_primary() } else { mon_secondary() };
-                        let frozen = frozen_decision(fullscreen, fg_mon, mon_primary());
-                        assert_eq!(
-                            frozen,
-                            fullscreen && same,
-                            "fullscreen={fullscreen} same={same} → frozen 应为 {}",
-                            fullscreen && same
-                        );
+                    let fg_mon = if same { mon_primary() } else { mon_secondary() };
+                    let frozen = frozen_decision(fullscreen, fg_mon, mon_primary());
+                    assert_eq!(
+                        frozen,
+                        fullscreen && same,
+                        "fullscreen={fullscreen} same={same} → frozen 应为 {}",
+                        fullscreen && same
+                    );
 
-                        let mut s = AppState::default();
-                        s.playing.state = PlaybackState::Playing; // 有会话
-                        s.user_hidden = hidden;
-                        s.taskbar_collapsed = collapsed;
-                        s.frozen = frozen;
-                        let want_visible = !hidden && !collapsed;
-                        assert_eq!(
-                            s.compute_visible(),
-                            want_visible,
-                            "fullscreen={fullscreen} same={same} collapsed={collapsed} \
-                             hidden={hidden} frozen={frozen}"
-                        );
-                        // 新契约：frozen 不参与可见性门控——翻转它结论必须不变。
-                        let mut unfrozen = s.clone();
-                        unfrozen.frozen = false;
-                        assert_eq!(
-                            s.compute_visible(),
-                            unfrozen.compute_visible(),
-                            "frozen 不得改变 compute_visible()：collapsed={collapsed} hidden={hidden}"
-                        );
-                    }
+                    let mut s = AppState::default();
+                    s.playing.state = PlaybackState::Playing; // 有会话
+                    s.taskbar_collapsed = collapsed;
+                    s.frozen = frozen;
+                    let want_visible = !collapsed;
+                    assert_eq!(
+                        s.compute_visible(),
+                        want_visible,
+                        "fullscreen={fullscreen} same={same} collapsed={collapsed} frozen={frozen}"
+                    );
+                    // 新契约：frozen 不参与可见性门控——翻转它结论必须不变。
+                    let mut unfrozen = s.clone();
+                    unfrozen.frozen = false;
+                    assert_eq!(
+                        s.compute_visible(),
+                        unfrozen.compute_visible(),
+                        "frozen 不得改变 compute_visible()：collapsed={collapsed}"
+                    );
                 }
             }
         }
@@ -5613,45 +5584,41 @@ mod marquee_tests {
     /// 「置位前 / 置位后 / 复位后」三条 `assert_eq!` 加一条门控方向断言，
     /// 每格由 1 条断言增到 3 条，等强度且更强；函数改名不删函数。
     ///
-    /// v1.5.6：**`frozen` 前后 `compute_visible()` 恒等**（12 格全组合）。
+    /// v1.5.6：**`frozen` 前后 `compute_visible()` 恒等**（6 格全组合）。
     /// 窗口在全屏遮挡态下仍 visible，只靠 Z 序被盖住——这正是「退出全屏时还在」
     /// 的实现前提。三条安全方向回归逐字保留（门控仍是唯一决定因素）。
     #[test]
     fn compute_visible_ignores_frozen() {
-        for hidden in [false, true] {
-            for collapsed in [false, true] {
-                for state in [
-                    PlaybackState::NoSession,
-                    PlaybackState::Paused,
-                    PlaybackState::Playing,
-                ] {
-                    let mut s = AppState::default();
-                    s.playing.state = state;
-                    s.user_hidden = hidden;
-                    s.taskbar_collapsed = collapsed;
-                    let before = s.compute_visible();
-                    s.frozen = true;
-                    assert_eq!(
-                        s.compute_visible(),
-                        before,
-                        "frozen 前后 compute_visible() 必须恒等：hidden={hidden} \
-                         collapsed={collapsed} state={state:?}"
-                    );
-                    s.frozen = false;
-                    assert_eq!(
-                        s.compute_visible(),
-                        before,
-                        "取消 frozen 后也必须恒等：hidden={hidden} collapsed={collapsed} state={state:?}"
-                    );
-                    // 安全方向回归：结论仍只由两条门控决定。
-                    // v1.14.0：`NoSession` 已从门控里摘掉（改为图标态），
-                    // 可见性因此与播放态无关。
-                    let want = !hidden && !collapsed;
-                    assert_eq!(
-                        before, want,
-                        "门控结论只由 user_hidden / taskbar_collapsed 决定"
-                    );
-                }
+        for collapsed in [false, true] {
+            for state in [
+                PlaybackState::NoSession,
+                PlaybackState::Paused,
+                PlaybackState::Playing,
+            ] {
+                let mut s = AppState::default();
+                s.playing.state = state;
+                s.taskbar_collapsed = collapsed;
+                let before = s.compute_visible();
+                s.frozen = true;
+                assert_eq!(
+                    s.compute_visible(),
+                    before,
+                    "frozen 前后 compute_visible() 必须恒等：collapsed={collapsed} state={state:?}"
+                );
+                s.frozen = false;
+                assert_eq!(
+                    s.compute_visible(),
+                    before,
+                    "取消 frozen 后也必须恒等：collapsed={collapsed} state={state:?}"
+                );
+                // 安全方向回归：结论仍只由门控决定。
+                // v1.14.0：`NoSession` 已从门控里摘掉（改为图标态），
+                // 可见性因此与播放态无关。
+                let want = !collapsed;
+                assert_eq!(
+                    before, want,
+                    "门控结论只由 taskbar_collapsed 决定（v1.19.0 起无用户隐藏）"
+                );
             }
         }
         // 回归 1：有会话 + 无遮挡 → 可见
@@ -5951,10 +5918,7 @@ mod marquee_tests {
         s.frozen = true;
         s.z_demoted = true;
         assert!(s.compute_visible());
-        // 两条既有门控仍然生效，一条都不放宽。
-        s.user_hidden = true;
-        assert!(!s.compute_visible());
-        s.user_hidden = false;
+        // 既有门控仍然生效，一条都不放宽（v1.19.0 起只剩任务栏收起一门）。
         s.taskbar_collapsed = true;
         assert!(!s.compute_visible());
         s.taskbar_collapsed = false;
@@ -6147,9 +6111,10 @@ mod qa_g35_regression {
     /// 删掉的断言替换为「逐格比对同组合未冻结副本」+「frozen 时仍等于独立期望」，
     /// 24 格一格不少、三条既有门控方向逐字保留，断言数由每格 1~2 条增到 2~3 条。
     ///
-    /// B3：compute_visible 门控全组合（2 × 2 × 2 × 3 = 24 格）。
+    /// B3：compute_visible 门控全组合（2 × 2 × 3 = 12 格）。
     /// v1.5.6：改为「`frozen` 时 compute_visible() 与不冻结时相等」，
-    /// 断言强度不降——24 格逐格对照独立期望，再逐格比对同组合的未冻结副本。
+    /// 断言强度不降——12 格逐格对照独立期望，再逐格比对同组合的未冻结副本。
+    /// v1.19.0 / G4b：用户隐藏维度删除（该功能整体删除），矩阵 24 格 → 12 格。
     #[test]
     fn qa_compute_visible_gate_order_full_matrix() {
         let states = [
@@ -6158,47 +6123,40 @@ mod qa_g35_regression {
             PlaybackState::Playing,
         ];
         let mut cells = 0;
-        for user_hidden in [false, true] {
-            for collapsed in [false, true] {
-                for frozen in [false, true] {
-                    for state in states {
-                        let mut st = AppState {
-                            user_hidden,
-                            taskbar_collapsed: collapsed,
-                            frozen,
-                            ..Default::default()
-                        };
-                        st.playing.state = state;
-                        // v1.14.0：`NoSession` 已从门控摘掉（改为图标态），
-                        // 可见性只由 user_hidden / taskbar_collapsed 决定。
-                        let want = !user_hidden && !collapsed;
-                        assert_eq!(
-                            st.compute_visible(),
-                            want,
-                            "hidden={user_hidden} collapsed={collapsed} frozen={frozen} state={state:?}"
-                        );
-                        // 新契约：frozen 不改变门控结论（窗口仍 visible，只降 Z 序）。
-                        let mut unfrozen = st.clone();
-                        unfrozen.frozen = false;
-                        assert_eq!(
-                            st.compute_visible(),
-                            unfrozen.compute_visible(),
-                            "frozen 时 compute_visible() 必须与不冻结时相等：hidden={user_hidden} \
-                             collapsed={collapsed} state={state:?}"
-                        );
-                        if frozen {
-                            assert_eq!(
-                                st.compute_visible(),
-                                want,
-                                "frozen=true 不得把窗口藏起来"
-                            );
-                        }
-                        cells += 1;
+        for collapsed in [false, true] {
+            for frozen in [false, true] {
+                for state in states {
+                    let mut st = AppState {
+                        taskbar_collapsed: collapsed,
+                        frozen,
+                        ..Default::default()
+                    };
+                    st.playing.state = state;
+                    // v1.14.0：`NoSession` 已从门控摘掉（改为图标态），
+                    // 可见性只由 taskbar_collapsed 决定。
+                    let want = !collapsed;
+                    assert_eq!(
+                        st.compute_visible(),
+                        want,
+                        "collapsed={collapsed} frozen={frozen} state={state:?}"
+                    );
+                    // 新契约：frozen 不改变门控结论（窗口仍 visible，只降 Z 序）。
+                    let mut unfrozen = st.clone();
+                    unfrozen.frozen = false;
+                    assert_eq!(
+                        st.compute_visible(),
+                        unfrozen.compute_visible(),
+                        "frozen 时 compute_visible() 必须与不冻结时相等：collapsed={collapsed} \
+                         state={state:?}"
+                    );
+                    if frozen {
+                        assert_eq!(st.compute_visible(), want, "frozen=true 不得把窗口藏起来");
                     }
+                    cells += 1;
                 }
             }
         }
-        assert_eq!(cells, 24);
+        assert_eq!(cells, 12);
     }
 
     /// 改写理由（**v1.5.5 契约 → v1.5.6 契约**）：原 E2/E6 测试钉死
@@ -6207,26 +6165,23 @@ mod qa_g35_regression {
     /// 4 组组合 × (置位前 / 置位后 / 复位后) 断言一条不少，强度不降。
     ///
     /// E2/E6（v1.5.6）：`z_demoted` **不**参与 compute_visible()——
-    /// 可见性只由 user_hidden / taskbar_collapsed / NoSession 决定；全屏遮挡靠
-    /// `TaskbarHost::set_z_demoted` 调 Z 序，绝不靠隐藏窗口。
+    /// 可见性只由 taskbar_collapsed 决定（v1.19.0 起不再有用户隐藏 / NoSession 两维）；
+    /// 全屏遮挡靠 `TaskbarHost::set_z_demoted` 调 Z 序，绝不靠隐藏窗口。
     #[test]
     fn qa_z_demoted_is_not_part_of_compute_visible_gate() {
         let mut st = AppState::default();
         st.playing.state = PlaybackState::Playing;
-        for hidden in [false, true] {
-            for collapsed in [false, true] {
-                st.user_hidden = hidden;
-                st.taskbar_collapsed = collapsed;
-                let base = st.compute_visible();
-                st.z_demoted = true;
-                assert_eq!(
-                    st.compute_visible(),
-                    base,
-                    "z_demoted 不得改变门控结论；遮挡靠 Z 序，不靠隐藏"
-                );
-                st.z_demoted = false;
-                assert_eq!(st.compute_visible(), base);
-            }
+        for collapsed in [false, true] {
+            st.taskbar_collapsed = collapsed;
+            let base = st.compute_visible();
+            st.z_demoted = true;
+            assert_eq!(
+                st.compute_visible(),
+                base,
+                "z_demoted 不得改变门控结论；遮挡靠 Z 序，不靠隐藏"
+            );
+            st.z_demoted = false;
+            assert_eq!(st.compute_visible(), base);
         }
     }
 
@@ -6237,26 +6192,22 @@ mod qa_g35_regression {
     /// 并新增遮挡态下 4 条同强度断言，断言数只增不减。
     ///
     /// E6（v1.5.6）：等价的可见性门控测试。
-    /// 几何不可用 / 用户主动隐藏（v1.19.0 起只剩双击 ×，`dismissed`）/ 任务栏收起时一律不得显示；
+    /// 几何不可用 / 任务栏收起时不得显示（v1.19.0 / G4b 起「用户隐藏」这一条随功能删除）；
     /// 全屏遮挡态（frozen=true）不改变任何一条结论。
     ///
     /// **v1.14.0 改写**：「无会话 → 不得显示」这一条被用户拍板推翻——无会话现在
     /// 显示双音符图标态，所以这里改为「无会话 → 仍允许显示」。阻断项由 4 条
-    /// 降为 3 条（用户隐藏 / 任务栏收起 / 几何不可用），并新增一条「无会话仍显示」
-    /// 的正向断言，断言总数不变。
+    /// 降为 2 条（任务栏收起 / 几何不可用），并新增一条「无会话仍显示」
+    /// 的正向断言。
     #[test]
-    fn qa_visibility_gate_blocks_user_hidden_collapsed_and_no_session() {
+    fn qa_visibility_gate_blocks_collapsed_and_missing_geometry() {
         fn gate(geometry_present: bool, st: &AppState) -> bool {
             geometry_present && st.compute_visible()
         }
 
         let mut st = AppState::default();
         st.playing.state = PlaybackState::Playing;
-        assert!(gate(true, &st), "基线：几何就绪 + 有会话 + 未隐藏 → 允许显示");
-
-        st.user_hidden = true; // 双击 × 主动隐藏（v1.19.0 起唯一来源）
-        assert!(!gate(true, &st), "用户主动隐藏时不得显示");
-        st.user_hidden = false;
+        assert!(gate(true, &st), "基线：几何就绪 + 有会话 → 允许显示");
 
         st.taskbar_collapsed = true;
         assert!(!gate(true, &st), "任务栏收起时不得显示");
@@ -6268,18 +6219,18 @@ mod qa_g35_regression {
 
         assert!(!gate(false, &st), "几何不可用时不得显示");
 
-        // 遮挡态不是「隐藏等待态」：四条门控一条都不许被 frozen 绕过或改写。
+        // 遮挡态不是「隐藏等待态」：门控一条都不许被 frozen 绕过或改写。
         st.frozen = true;
         st.z_demoted = true;
         assert!(gate(true, &st), "全屏遮挡态窗口仍 visible（只降 Z 序）");
-        st.user_hidden = true;
-        assert!(!gate(true, &st), "遮挡态下用户主动隐藏仍然生效");
-        st.user_hidden = false;
         st.taskbar_collapsed = true;
         assert!(!gate(true, &st), "遮挡态下任务栏收起仍然生效");
         st.taskbar_collapsed = false;
         st.playing.state = PlaybackState::NoSession;
-        assert!(gate(true, &st), "遮挡态下无会话同样显示图标态（v1.14.0）");
+        assert!(
+            gate(true, &st),
+            "遮挡态下无会话同样显示图标态（v1.14.0）"
+        );
     }
 
     /// 改写理由（**v1.5.5 契约 → v1.5.6 契约**）：旧契约钉死
