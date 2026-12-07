@@ -31,7 +31,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, KillTimer, MessageBoxW, PostQuitMessage, SetTimer, GWL_EXSTYLE, IDYES,
-    MB_ICONINFORMATION, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, WS_EX_TOPMOST,
+    MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO, WS_EX_TOPMOST,
 };
 
 use crate::config::Config;
@@ -50,7 +50,7 @@ use crate::platform::wide::to_wide;
 use crate::render::layout::{self, TaskbarEdge, WidgetForm, WidgetLayout};
 use crate::render::sampler::{CoverageMap, SampleRequest, Sampler};
 use crate::render::text::TextKind;
-use crate::render::theme::{BackgroundMode, Theme};
+use crate::render::theme::Theme;
 use crate::render::Renderer;
 use crate::taskbar::geometry::{self, TaskbarGeometry};
 use crate::taskbar::host::{HostMode, TaskbarHost};
@@ -3599,19 +3599,18 @@ impl App {
         // v1.1.14 问题 12：菜单打开期间暂停 1s 心跳的 ensure_on_top（见 on_tick），
         // 关闭后无论是否选中都要复位
         self.menu_open = true;
-        let cmd = menu::show(menu_owner, screen, &self.config, self.lang);
+        let cmd = menu::show(
+            menu_owner,
+            screen,
+            &self.config,
+            self.lang,
+            env!("CARGO_PKG_VERSION"),
+        );
         self.menu_open = false;
         let Some(cmd) = cmd else {
             return;
         };
         crate::log_info!("右键菜单：{}", menu::command_name(cmd));
-
-        // v1.2.1（G2 问题 6）：背景 4 项统一走一个入口，避免四份复制粘贴。
-        // `bg_target()` 是 `ui::menu` 里的纯函数（有单测），这里只负责执行。
-        if let Some((slot, mode)) = cmd.bg_target() {
-            self.set_background(slot, mode);
-            return;
-        }
 
         match cmd {
             MenuCommand::ToggleLyrics => {
@@ -3620,69 +3619,22 @@ impl App {
                 let effects = self.commit_config();
                 self.apply(effects);
             }
-            // v1.1.16（问题 9）：循环/随机菜单项已删除——SMTC 远程变更只是
-            // 「请求」，网易云/汽水等大量播放器声明能力却不响应，功能形同虚设。
+            // v1.20.0（G3）：与托盘同链路，显式入口强制落到主界面 / 设置页第一项；
+            // 窗口已开且停在其他分区时也会切页。
+            MenuCommand::OpenMain => self.apply(vec![Effect::OpenSettingsAt(SettingsEntry::Widget)]),
             MenuCommand::OpenSettings => {
-                // v1.1.14 问题 8：与托盘菜单同链路——设置页已开则前置，未开则创建
-                self.on_second_instance();
+                self.apply(vec![Effect::OpenSettingsAt(SettingsEntry::Settings)])
             }
-            MenuCommand::ShowAbout => self.show_about(),
             MenuCommand::Quit => self.apply(vec![Effect::Quit]),
-            // 4 个背景项已在上面由 `bg_target()` 分支统一处理
-            MenuCommand::IdleTransparent
-            | MenuCommand::IdleTranslucent
-            | MenuCommand::HoverTransparent
-            | MenuCommand::HoverTranslucent => {}
+            // 版本行永远禁用，正常不会走到这里；保留空臂让 match 完整。
+            MenuCommand::ShowVersion => {}
         }
-    }
-
-    /// 改一组背景模式（v1.2.1 / G2 问题 6）。
-    ///
-    /// 顺序很重要，**不能靠异步采样回填**（决策 21：切换后必须立即重绘）：
-    /// 1. 写配置字段（`BgSlot::Idle` → `idle_mode`；`BgSlot::Hover` → `background_mode`）；
-    /// 2. `apply_bg_config` **就地**更新当前主题的两态背景色（同一帧就生效）；
-    /// 3. `request_backdrop()` 补一次采样（背景色没变，但重新对账亮度也无害）；
-    /// 4. `commit_config()` → `relayout` + `redraw` + 落盘，`apply` 执行副作用。
-    fn set_background(&mut self, slot: crate::ui::menu::BgSlot, mode: BackgroundMode) {
-        use crate::ui::menu::BgSlot;
-        match slot {
-            BgSlot::Idle => self.config.appearance.idle_mode = mode,
-            BgSlot::Hover => self.config.appearance.background_mode = mode,
-        }
-        crate::log_info!(
-            "右键菜单：背景 slot={} mode={:?}",
-            slot.as_str(),
-            mode
-        );
-        self.state.theme.apply_bg_config(
-            self.config.appearance.background_mode,
-            self.config.appearance.idle_mode,
-            self.config.appearance.hover_alpha,
-            self.config.appearance.idle_alpha,
-        );
-        self.request_backdrop();
-        let effects = self.commit_config();
-        self.apply(effects);
     }
 
     /// 配置改动后：重排 + 重绘 + 落盘。返回要执行的 Effect。
     fn commit_config(&mut self) -> Vec<Effect> {
         self.relayout_with(RectChangeReason::Resize);
         vec![Effect::SaveConfig(Box::new(self.config.clone()))]
-    }
-
-    fn show_about(&mut self) {
-        let title = to_wide(i18n::t(self.lang, "about.title"));
-        let body = to_wide(i18n::t(self.lang, "about.text"));
-        // SAFETY: 两个缓冲都是 NUL 结尾且在本调用期间存活；无 owner 的模态框加 TOPMOST 防遮挡。
-        unsafe {
-            MessageBoxW(
-                None,
-                windows::core::PCWSTR(body.as_ptr()),
-                windows::core::PCWSTR(title.as_ptr()),
-                MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND,
-            );
-        }
     }
 
     /// 重新把小组件窗口放到 topmost 带的最前面（`SWP_NOACTIVATE`，不改焦点）。
@@ -4242,6 +4194,37 @@ mod tests {
         assert!(
             !src.contains(concat!("fn ignore_", "menu_item(")),
             "托盘菜单文案组装代码必须删干净"
+        );
+    }
+
+    /// **v1.20.0（G3）接线锁**：小组件菜单的「主界面 / 设置」必须走强制切页；
+    /// 4 个背景项与「关于」的代码必须删干净。
+    #[test]
+    fn widget_menu_commands_open_forced_pages() {
+        let src = include_str!("app.rs");
+        let start = src
+            .find("fn show_menu(&mut self, lparam: LPARAM)")
+            .expect("必须处理小组件右键菜单");
+        let body: String = src[start..].chars().take(2600).collect();
+        assert!(
+            body.contains("MenuCommand::OpenMain"),
+            "小组件菜单必须处理「主界面」"
+        );
+        assert!(
+            body.contains("Effect::OpenSettingsAt(SettingsEntry::Widget)"),
+            "「主界面」必须强制落主界面"
+        );
+        assert!(
+            body.contains("Effect::OpenSettingsAt(SettingsEntry::Settings)"),
+            "「设置」必须强制落设置页第一项"
+        );
+        assert!(
+            !body.contains(concat!("MenuCommand::Show", "About")),
+            "「关于」入口必须删干净"
+        );
+        assert!(
+            !body.contains(concat!("bg_", "target(")),
+            "背景项分派必须删干净"
         );
     }
 

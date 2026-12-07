@@ -97,45 +97,14 @@ pub fn t(lang: Lang, key: &'static str) -> &'static str {
         // ---------------- 右键菜单（M2/T08） ----------------
         (Lang::Zh, "menu.toggle_lyrics") => "显示歌词",
         (Lang::En, "menu.toggle_lyrics") => "Show lyrics",
-        // v1.2.1（G2 问题 6）：背景从 2 项扩成 4 项——常规背景 / 悬停背景各有
-        // 透明 / 半透明两档，两组各自独立勾选。术语与设置页两个下拉保持一致
-        //（`idle` = 常规背景，`hover` = 悬停背景）。
-        (Lang::Zh, "menu.bg.idle.transparent") => "常规背景：透明",
-        (Lang::En, "menu.bg.idle.transparent") => "Idle background: Transparent",
-        (Lang::Zh, "menu.bg.idle.translucent") => "常规背景：半透明",
-        (Lang::En, "menu.bg.idle.translucent") => "Idle background: Translucent",
-        (Lang::Zh, "menu.bg.hover.transparent") => "悬停背景：透明",
-        (Lang::En, "menu.bg.hover.transparent") => "Hover background: Transparent",
-        (Lang::Zh, "menu.bg.hover.translucent") => "悬停背景：半透明",
-        (Lang::En, "menu.bg.hover.translucent") => "Hover background: Translucent",
+        // v1.20.0（G3）：4 个背景项与「关于」已从小组件菜单删除；
+        // 背景仍在设置页「外观」里调，关于页也在设置页里。
         // v1.1.16：menu.shuffle / menu.repeat 已随菜单项删除（播放器普遍拒绝
         // SMTC 远程循环/随机，功能形同虚设）
-        (Lang::Zh, "menu.about") => "关于",
-        (Lang::En, "menu.about") => "About",
 
         // ---------------- 播控 / HUD（M2） ----------------
         (Lang::Zh, "hud.volume") => "音量",
         (Lang::En, "hud.volume") => "Volume",
-
-        (Lang::Zh, "about.title") => "关于 曲栏 Barline",
-        (Lang::En, "about.title") => "About Barline",
-        // 版本号必须从 `Cargo.toml` 编译期取（v1.1.22 修：原来写死 v0.0.1，
-        // 与设置页用 `env!("CARGO_PKG_VERSION")` 显示的版本对不上）。
-        // `concat!` 产出 `&'static str`，与本函数返回类型一致；不要改成运行时 `format!`。
-        (Lang::Zh, "about.text") => concat!(
-            "曲栏 Barline v",
-            env!("CARGO_PKG_VERSION"),
-            "\nWindows 11 任务栏媒体播控小组件\n\n",
-            "单文件便携版 · 无安装 · 无管理员权限\n",
-            "歌词数据来源：lrclib.net、网易云音乐"
-        ),
-        (Lang::En, "about.text") => concat!(
-            "Barline v",
-            env!("CARGO_PKG_VERSION"),
-            "\nMedia control widget for the Windows 11 taskbar\n\n",
-            "Portable single exe · no install · no admin rights\n",
-            "Lyrics provided by lrclib.net and NetEase Cloud Music"
-        ),
 
         // ---------------- 黑名单 toast（v1.9.0 / G7，ARCH-G7 §8.2）----------------
         // 设置页的静态标签在 index.html 自带字典里（blacklist.*）；这里只管
@@ -260,80 +229,5 @@ mod tests {
         assert_eq!(t(Lang::En, "menu.main"), "Main window");
         assert_eq!(t(Lang::Zh, "menu.version"), "版本");
         assert_eq!(t(Lang::En, "menu.version"), "Version");
-    }
-
-    /// 契约回归（v1.2.1）：4 个背景菜单项的词条必须存在、非空，且中文术语要与
-    /// 设置页一致（「常规背景」/「悬停背景」）——防止以后又被改回「背景：透明」
-    /// 这种分不清是哪一组的写法。
-    #[test]
-    fn menu_background_labels_are_split_by_slot() {
-        for (key, zh_head, en_head) in [
-            ("menu.bg.idle.transparent", "常规背景", "Idle background"),
-            ("menu.bg.idle.translucent", "常规背景", "Idle background"),
-            ("menu.bg.hover.transparent", "悬停背景", "Hover background"),
-            ("menu.bg.hover.translucent", "悬停背景", "Hover background"),
-        ] {
-            let zh = t(Lang::Zh, key);
-            let en = t(Lang::En, key);
-            assert_ne!(zh, key, "中文词条缺失：{key}");
-            assert!(!zh.is_empty(), "中文词条为空：{key}");
-            assert!(zh.starts_with(zh_head), "{key} 的中文应以「{zh_head}」开头，实际「{zh}」");
-            assert!(en.starts_with(en_head), "{key} 的英文应以「{en_head}」开头，实际「{en}」");
-        }
-        // 旧的合并写法必须已删除（否则菜单会出现两套并存的说法）
-        assert_eq!(t(Lang::Zh, "menu.bg_translucent"), "menu.bg_translucent");
-        assert_eq!(t(Lang::Zh, "menu.bg_transparent"), "menu.bg_transparent");
-    }
-
-    /// 契约回归（v1.1.22）：「关于」对话框的版本号必须来自 `Cargo.toml`。
-    ///
-    /// `show_about()` 直接把 `about.text` 塞进 `MessageBoxW`，而设置页用的是
-    /// `env!("CARGO_PKG_VERSION")`——词条里一旦写死版本号，两处就会打架
-    /// （历史上就写死过 `v0.0.1`）。这条测试同时钉住「用的是编译期版本」和
-    /// 「没有残留写死的字面量」两个方向。
-    #[test]
-    fn about_text_uses_compile_time_version() {
-        const VERSION: &str = env!("CARGO_PKG_VERSION");
-        let zh = t(Lang::Zh, "about.text");
-        let en = t(Lang::En, "about.text");
-
-        assert!(
-            zh.contains(VERSION),
-            "中文关于文案没带编译期版本号 {VERSION}：{zh}"
-        );
-        assert!(
-            en.contains(VERSION),
-            "英文关于文案没带编译期版本号 {VERSION}：{en}"
-        );
-        assert!(!zh.contains("v0.0.1"), "中文关于文案仍写死旧版本号：{zh}");
-        assert!(!en.contains("v0.0.1"), "英文关于文案仍写死旧版本号：{en}");
-        // 顺手钉住前缀，避免以后有人把版本号挪到句尾导致「曲栏 Barline」后面空一截
-        assert!(
-            zh.starts_with(&format!("曲栏 Barline v{VERSION}")),
-            "中文关于文案首行应为「曲栏 Barline v{VERSION}」：{zh}"
-        );
-        assert!(
-            en.starts_with(&format!("Barline v{VERSION}")),
-            "英文关于文案首行应为「Barline v{VERSION}」：{en}"
-        );
-    }
-
-    /// 契约回归（v1.1.22 / **v1.3.0 网易云兜底接入前铺路**）：歌词来源文案必须同时
-    /// 提到 lrclib.net 与网易云，否则接入网易云兜底时还得再回来改一次文案。
-    ///
-    /// （原文写的是「为 G6 铺路」——那指的是 v1.3.0 的那轮 G6，与 v1.8.1 的
-    /// 「G6 清理专项」是两回事，容易误读，故改写字面口径。）
-    #[test]
-    fn about_text_credits_both_lyric_sources() {
-        let zh = t(Lang::Zh, "about.text");
-        let en = t(Lang::En, "about.text");
-        assert!(
-            zh.contains("lrclib.net") && zh.contains("网易云音乐"),
-            "中文歌词来源应同时写 lrclib.net 与网易云音乐：{zh}"
-        );
-        assert!(
-            en.contains("lrclib.net") && en.contains("NetEase Cloud Music"),
-            "英文歌词来源应同时写 lrclib.net 与 NetEase Cloud Music：{en}"
-        );
     }
 }

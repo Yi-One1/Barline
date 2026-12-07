@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-08 · 当前 **v1.19.0**（v1.20.0 开发中）· 测试 **760 passed + 1 ignored（共 761）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-08 · 当前 **v1.19.0**（v1.20.0 开发中）· 测试 **759 passed + 1 ignored（共 760）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/QuLan-Barline.git` · 分支 **main** |
 | 当前版本 | **v1.19.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc` 4 处 + `installer/barline.nsi` 默认值，必须同步） |
-| 质量 | 测试 **761 个**（760 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
+| 质量 | 测试 **760 个**（759 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → `target\nsis\曲栏Barline_v<版本>_setup.exe` + `.sha256`；发布包放 `dist\` |
@@ -204,8 +204,8 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 组 | 内容 | 状态 |
 |---|---|---|
 | G1 | 外观主题色块改 32×24、圆角 8px 的 Apple 风格圆角矩形 | ✅ 已验收（提交 `38d999d`） |
-| G2 | 托盘右键菜单改为「主界面 / 设置 / 版本 vX.X.X（禁用） / 退出」 | 🟡 待验收（测试 760 passed） |
-| G3 | 小组件菜单保留「显示歌词」，删 4 个背景项，底部改「主界面 / 设置 / 版本（禁用） / 退出」 | ⬜ 未开始 |
+| G2 | 托盘右键菜单改为「主界面 / 设置 / 版本 vX.X.X（禁用） / 退出」 | ✅ 已验收（提交 `1cce1ad`） |
+| G3 | 小组件菜单保留「显示歌词」，删 4 个背景项，底部改「主界面 / 设置 / 版本（禁用） / 退出」 | 🟡 待验收（测试 759 passed） |
 | G4 | 小组件菜单按 Win11 任务栏菜单重做弹出位置、亚克力外观、动画与 hover | ⬜ 未开始 |
 
 #### G1 主题色块改圆角矩形（已验收）
@@ -217,13 +217,22 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 - 文档：`docs/PRD.md` §7.1「5 色圆点」改为「5 个圆角矩形色块（32×24、圆角 8px）」。
 - 用户已按验收步骤目视确认并回复「没问题」；本地提交 `38d999d`。
 
-#### G2 托盘右键菜单改四项（待验收）
+#### G2 托盘右键菜单改四项（已验收）
 
 - `src/ui/tray.rs`：新增 `TrayMenuItem` 与 `menu_items(lang, version)` 纯函数，固定四项「主界面 / 设置 / 版本 vX.Y.Z（禁用） / 退出」；`show_menu(lang, version)` 只负责 AppendMenu 与 `TrackPopupMenuEx`。
 - 删除整条「拉黑 / 恢复当前应用」托盘链路：`IgnoreMenuItem`、`CMD_IGNORE`、`clamp_label`、`App::toggle_ignore_current`、`App::ignore_menu_item`、`TrayCommand::ToggleIgnoreCurrent` 及 5 条 `menu.*` 词条；媒体筛选只保留设置页入口。
 - 新增 `TrayCommand::OpenMain`；托盘「主界面 / 设置」走 `Effect::OpenSettingsAt`，由 `forceNav` 强制落到入口默认分区，窗口已开且停在其他页时也会切页（前端 `navApplied || msg.forceNav`）。
 - 测试：`tray_menu_has_exactly_four_items_in_order`、`tray_menu_is_bilingual_and_versioned`、`tray_menu_commands_force_default_pages`、`forced_state_carries_force_nav_flag`、`force_nav_bypasses_the_one_shot_guard`、`menu_main_and_version_labels_exist`；测试总数 **761（760 passed + 1 ignored）**，`clippy -D warnings` 0 警告。
 - README「系统托盘」条目同步为四项菜单，并移除「托盘项随筛选模式换口径」的旧说明。
+- 用户已按验收步骤确认并回复「没问题」；本地提交 `1cce1ad`。
+
+#### G3 小组件菜单内容改造（待验收）
+
+- `src/ui/menu.rs`：菜单模型固定五项「✓ 显示歌词 / ─── / 主界面 / 设置 / 版本 vX.Y.Z（禁用） / 退出」，`menu_items` 纯函数锁顺序、勾选态与禁用态；`show` 只负责 AppendMenu 与 `TrackPopupMenuEx`。
+- 删除 4 个背景项与「关于」入口：`MenuCommand::IdleTransparent / IdleTranslucent / HoverTransparent / HoverTranslucent / ShowAbout`、`BgSlot`、`bg_target()`、`App::set_background()`、`App::show_about()` 及 `menu.bg.*`、`menu.about`、`about.title/text` 词条与相关测试全部删除；背景仍在设置页「外观」里调。
+- 「主界面 / 设置」复用 G2 的 `Effect::OpenSettingsAt` + `forceNav`，窗口已开也强制切页；「显示歌词」保持最上方并保留勾选态。
+- 测试：`menu_has_exactly_five_items_in_order`、`menu_is_bilingual_and_lyrics_check_follows_config`、`ids_are_unique_and_roundtrip`、`widget_menu_commands_open_forced_pages` 等；总数 **760（759 passed + 1 ignored）**，`clippy -D warnings` 0 警告。
+- 本版仍是 Windows 原生菜单；G4 才换成 Win11 自绘 flyout。
 
 ---
 

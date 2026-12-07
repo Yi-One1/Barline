@@ -520,7 +520,7 @@ debug     = 1            # 行号级调试信息，不进 release
 | `ui/hit.rs` | 纯函数 `hit_test(&WidgetLayout, x, y) -> HitTarget` | 90 |
 | `ui/interaction.rs` | Hover/Seeking/VolumeHUD/双击防抖 状态机 | 260 |
 | `ui/tray.rs` | `Shell_NotifyIconW` 增删改 + `WM_APP` 回调分发 | 220 |
-| `ui/menu.rs` | `CreatePopupMenu` + `TrackPopupMenuEx` + 命令映射 + i18n | 180 |
+| `ui/menu.rs` | 右键菜单模型 + `TrackPopupMenuEx` + 命令映射 + i18n（v1.20.0 G3 固定五项；G4 将换 Win11 自绘 flyout） | 180 |
 | `ui/hotkey.rs` | 注册 6 组、注销、冲突检测（`RegisterHotKey` 返回 `Err` 判定） | 180 |
 | `settings/window.rs` | 宿主窗口、`WM_SIZE` → `SetBounds`、关闭即销毁 | 260 |
 | `settings/webview.rs` | 预检 → 环境 → 控制器 → 导航 → 事件挂载 | 300 |

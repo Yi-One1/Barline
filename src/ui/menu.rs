@@ -1,24 +1,22 @@
 //! 小组件右键上下文菜单（PRD §4.3 / T08 第 6 条）。
 //!
-//! 菜单项（v1.1.1 起行数固定单行；v1.1.11 起背景无模糊；**v1.1.16 起删除
-//! 随机/循环两项**——SMTC 远程变更只是「请求」，网易云/汽水等大量播放器
-//! 声明能力却不响应，功能形同虚设；**v1.2.1 起背景从 2 项扩成 4 项**——
-//! 常规背景与悬停背景各有透明/半透明两档，两组各自独立勾选）：
+//! **v1.20.0（G3）菜单内容**：
 //! ```text
-//! ✓ 显示歌词                        ← ToggleLyrics
+//! ✓ 显示歌词
 //! ─────────────────
-//! ✓ 常规背景：透明 /   常规背景：半透明   ← IdleTransparent / IdleTranslucent
-//! ✓ 悬停背景：透明 /   悬停背景：半透明   ← HoverTransparent / HoverTranslucent
-//! ─────────────────
-//!   设置 / 关于 / 退出
+//!   主界面 / 设置 / 版本 vX.Y.Z（只读禁用） / 退出
 //! ```
 //!
-//! 两组的项内顺序统一为「透明 → 半透明」，与设置页的两个下拉一致；
-//! 术语也统一：`idle` = 常规背景（不悬停时），`hover` = 悬停背景。
+//! 历史变更：v1.1.16 删除随机/循环；v1.2.1 曾把背景扩成 4 项；v1.20.0 按用户
+//! 裁决**删除 4 个背景项与「关于」**——背景仍在设置页「外观」里调，小组件菜单
+//! 只保留最高频的歌词开关与四个固定入口。版本行由 `ui::tray` 同款词条拼出，
+//! 永远置灰，`TrackPopupMenuEx` 不会返回它。
+//!
+//! 本版仍是 Windows 原生菜单；v1.20.0 的 G4 会把它整体换成 Win11 任务栏风格的
+//! 自绘 flyout（圆角、亚克力、阴影、淡入/滑动、hover 高亮、键盘导航）。
 //!
 //! 文案一律走 `i18n::t(lang, "menu.*")`，与托盘菜单共用同一套词条
 //! （v1.1.22 起 `menu.settings` 中文为「设置」，不再是「显示设置」）。
-//! 托盘菜单（`ui::tray`）**没有**背景项，故意不跟着扩。
 //!
 //! ## 两个必须照做的细节
 //!
@@ -37,149 +35,112 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::config::Config;
 use crate::i18n;
 use crate::platform::wide::to_wide;
-use crate::render::theme::BackgroundMode;
-
-/// 背景设置落到的**配置槽位**（v1.2.1）。
-///
-/// 两个槽位对应 `AppearanceConfig` 的两个字段，互不影响：
-/// * [`BgSlot::Idle`] → `appearance.idle_mode`（常规背景，不悬停时）
-/// * [`BgSlot::Hover`] → `appearance.background_mode`（悬停背景）
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BgSlot {
-    Idle,
-    Hover,
-}
-
-impl BgSlot {
-    /// 日志 / 配置键名用的稳定字符串。
-    pub fn as_str(self) -> &'static str {
-        match self {
-            BgSlot::Idle => "idle",
-            BgSlot::Hover => "hover",
-        }
-    }
-}
 
 /// 菜单命令。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuCommand {
     ToggleLyrics,
-    /// 常规背景 = 透明
-    IdleTransparent,
-    /// 常规背景 = 半透明
-    IdleTranslucent,
-    /// 悬停背景 = 透明
-    HoverTransparent,
-    /// 悬停背景 = 半透明
-    HoverTranslucent,
+    OpenMain,
     OpenSettings,
-    ShowAbout,
+    /// 只读版本行：永远禁用，正常点击不会返回它。
+    ShowVersion,
     Quit,
 }
 
 impl MenuCommand {
     /// 菜单项 ID（同时是 `TrackPopupMenuEx` 的返回值）。
-    ///
-    /// v1.2.1：背景 4 项占 2..=5，其后整体后移（`OpenSettings` 4→6 等）。
     pub fn id(self) -> usize {
         match self {
             MenuCommand::ToggleLyrics => 1,
-            MenuCommand::IdleTransparent => 2,
-            MenuCommand::IdleTranslucent => 3,
-            MenuCommand::HoverTransparent => 4,
-            MenuCommand::HoverTranslucent => 5,
-            MenuCommand::OpenSettings => 6,
-            MenuCommand::ShowAbout => 7,
-            MenuCommand::Quit => 8,
+            MenuCommand::OpenMain => 2,
+            MenuCommand::OpenSettings => 3,
+            MenuCommand::ShowVersion => 4,
+            MenuCommand::Quit => 5,
         }
     }
 
     pub fn from_id(id: i32) -> Option<Self> {
         Some(match id {
             1 => MenuCommand::ToggleLyrics,
-            2 => MenuCommand::IdleTransparent,
-            3 => MenuCommand::IdleTranslucent,
-            4 => MenuCommand::HoverTransparent,
-            5 => MenuCommand::HoverTranslucent,
-            6 => MenuCommand::OpenSettings,
-            7 => MenuCommand::ShowAbout,
-            8 => MenuCommand::Quit,
-            _ => return None,
-        })
-    }
-
-    /// 若本命令是背景项，返回「写到哪个槽位 + 写成什么模式」。
-    ///
-    /// 抽出来的目的：让 `App` 侧只需要**一个** `set_background(slot, mode)`，
-    /// 而不是四段复制粘贴的 match 分支（v1.2.1 之前两段就已经几乎一模一样）。
-    /// 非背景命令返回 `None`。
-    pub fn bg_target(self) -> Option<(BgSlot, BackgroundMode)> {
-        Some(match self {
-            MenuCommand::IdleTransparent => (BgSlot::Idle, BackgroundMode::Transparent),
-            MenuCommand::IdleTranslucent => (BgSlot::Idle, BackgroundMode::Translucent),
-            MenuCommand::HoverTransparent => (BgSlot::Hover, BackgroundMode::Transparent),
-            MenuCommand::HoverTranslucent => (BgSlot::Hover, BackgroundMode::Translucent),
+            2 => MenuCommand::OpenMain,
+            3 => MenuCommand::OpenSettings,
+            4 => MenuCommand::ShowVersion,
+            5 => MenuCommand::Quit,
             _ => return None,
         })
     }
 }
 
+/// 一条菜单项：文案、命令、可用态、勾选态。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MenuItem {
+    label: String,
+    cmd: MenuCommand,
+    enabled: bool,
+    checked: bool,
+}
+
+/// 小组件菜单的唯一模型（v1.20.0 / G3）。
+///
+/// 第一项是歌词开关，其后是四个固定入口；版本行 `enabled=false`。
+fn menu_items(config: &Config, lang: i18n::Lang, version: &str) -> [MenuItem; 5] {
+    let version_label = format!("{} v{version}", i18n::t(lang, "menu.version"));
+    [
+        MenuItem {
+            label: i18n::t(lang, "menu.toggle_lyrics").to_string(),
+            cmd: MenuCommand::ToggleLyrics,
+            enabled: true,
+            checked: config.lyrics.enabled,
+        },
+        MenuItem {
+            label: i18n::t(lang, "menu.main").to_string(),
+            cmd: MenuCommand::OpenMain,
+            enabled: true,
+            checked: false,
+        },
+        MenuItem {
+            label: i18n::t(lang, "menu.settings").to_string(),
+            cmd: MenuCommand::OpenSettings,
+            enabled: true,
+            checked: false,
+        },
+        MenuItem {
+            label: version_label,
+            cmd: MenuCommand::ShowVersion,
+            enabled: false,
+            checked: false,
+        },
+        MenuItem {
+            label: i18n::t(lang, "menu.quit").to_string(),
+            cmd: MenuCommand::Quit,
+            enabled: true,
+            checked: false,
+        },
+    ]
+}
+
 /// 弹出菜单并返回用户选择的命令（取消返回 `None`）。
 ///
 /// `screen` 是弹出位置的屏幕坐标（一般是右键点击点）。
-pub fn show(hwnd: HWND, screen: (i32, i32), config: &Config, lang: i18n::Lang) -> Option<MenuCommand> {
+pub fn show(
+    hwnd: HWND,
+    screen: (i32, i32),
+    config: &Config,
+    lang: i18n::Lang,
+    version: &str,
+) -> Option<MenuCommand> {
+    let items = menu_items(config, lang, version);
+
     // SAFETY: 菜单句柄由本函数创建并在末尾销毁；所有字符串缓冲在调用期间保持存活。
     unsafe {
         let menu: HMENU = CreatePopupMenu().ok()?;
 
-        let lyrics_on = config.lyrics.enabled;
-        // 两组勾选态各取各的配置，互不影响（v1.2.1）
-        let idle = config.appearance.idle_mode;
-        let hover = config.appearance.background_mode;
-        let idle_transparent = idle == BackgroundMode::Transparent;
-        let hover_transparent = hover == BackgroundMode::Transparent;
-
-        add(menu, i18n::t(lang, "menu.toggle_lyrics"), MenuCommand::ToggleLyrics, true, lyrics_on);
-
+        // 歌词开关单独一组；下方四个入口是第二组。
+        add(menu, &items[0]);
         separator(menu);
-
-        // 常规背景：透明 → 半透明
-        add(
-            menu,
-            i18n::t(lang, "menu.bg.idle.transparent"),
-            MenuCommand::IdleTransparent,
-            true,
-            idle_transparent,
-        );
-        add(
-            menu,
-            i18n::t(lang, "menu.bg.idle.translucent"),
-            MenuCommand::IdleTranslucent,
-            true,
-            !idle_transparent,
-        );
-
-        // 悬停背景：透明 → 半透明
-        add(
-            menu,
-            i18n::t(lang, "menu.bg.hover.transparent"),
-            MenuCommand::HoverTransparent,
-            true,
-            hover_transparent,
-        );
-        add(
-            menu,
-            i18n::t(lang, "menu.bg.hover.translucent"),
-            MenuCommand::HoverTranslucent,
-            true,
-            !hover_transparent,
-        );
-
-        separator(menu);
-
-        add(menu, i18n::t(lang, "menu.settings"), MenuCommand::OpenSettings, true, false);
-        add(menu, i18n::t(lang, "menu.about"), MenuCommand::ShowAbout, true, false);
-        add(menu, i18n::t(lang, "menu.quit"), MenuCommand::Quit, true, false);
+        for item in &items[1..] {
+            add(menu, item);
+        }
 
         // MSDN 要求：弹出前把宿主窗口设为前台，否则点击别处菜单不消失
         let _ = SetForegroundWindow(hwnd);
@@ -200,19 +161,19 @@ pub fn show(hwnd: HWND, screen: (i32, i32), config: &Config, lang: i18n::Lang) -
     }
 }
 
-/// 追加一个可勾选项。`enabled == false` 时置灰。
-fn add(menu: HMENU, label: &str, cmd: MenuCommand, enabled: bool, checked: bool) {
-    let wide = to_wide(label);
+/// 追加一个菜单项。`enabled == false` 时置灰，`checked` 时打勾。
+fn add(menu: HMENU, item: &MenuItem) {
+    let wide = to_wide(&item.label);
     let mut flags = MF_STRING;
-    if checked {
+    if item.checked {
         flags |= MF_CHECKED;
     }
-    if !enabled {
+    if !item.enabled {
         flags |= MF_GRAYED;
     }
     // SAFETY: wide 是 NUL 结尾缓冲，生命周期覆盖调用；menu 由调用方持有。
     unsafe {
-        let _ = AppendMenuW(menu, flags, cmd.id(), PCWSTR(wide.as_ptr()));
+        let _ = AppendMenuW(menu, flags, item.cmd.id(), PCWSTR(wide.as_ptr()));
     }
 }
 
@@ -236,12 +197,9 @@ pub fn client_to_screen(origin: (i32, i32), client: (i32, i32)) -> (i32, i32) {
 pub fn command_name(cmd: MenuCommand) -> &'static str {
     match cmd {
         MenuCommand::ToggleLyrics => "ToggleLyrics",
-        MenuCommand::IdleTransparent => "IdleTransparent",
-        MenuCommand::IdleTranslucent => "IdleTranslucent",
-        MenuCommand::HoverTransparent => "HoverTransparent",
-        MenuCommand::HoverTranslucent => "HoverTranslucent",
+        MenuCommand::OpenMain => "OpenMain",
         MenuCommand::OpenSettings => "OpenSettings",
-        MenuCommand::ShowAbout => "ShowAbout",
+        MenuCommand::ShowVersion => "ShowVersion",
         MenuCommand::Quit => "Quit",
     }
 }
@@ -250,16 +208,72 @@ pub fn command_name(cmd: MenuCommand) -> &'static str {
 mod tests {
     use super::*;
 
+    /// v1.20.0 / G3：菜单固定五项，顺序、勾选态、版本行禁用全部锁死。
+    #[test]
+    fn menu_has_exactly_five_items_in_order() {
+        let mut cfg = Config::default();
+        cfg.lyrics.enabled = true;
+        let items = menu_items(&cfg, i18n::Lang::Zh, "1.20.0");
+
+        assert_eq!(items.len(), 5, "小组件菜单必须恰好五项");
+        assert_eq!(items[0].label, "显示歌词");
+        assert_eq!(items[0].cmd, MenuCommand::ToggleLyrics);
+        assert!(items[0].enabled, "歌词开关必须可点");
+        assert!(items[0].checked, "歌词已开启时必须打勾");
+
+        assert_eq!(items[1].label, "主界面");
+        assert_eq!(items[1].cmd, MenuCommand::OpenMain);
+        assert!(items[1].enabled && !items[1].checked);
+
+        assert_eq!(items[2].label, "设置");
+        assert_eq!(items[2].cmd, MenuCommand::OpenSettings);
+        assert!(items[2].enabled && !items[2].checked);
+
+        assert_eq!(items[3].label, "版本 v1.20.0");
+        assert_eq!(items[3].cmd, MenuCommand::ShowVersion);
+        assert!(!items[3].enabled, "版本行必须禁用（只读）");
+        assert!(!items[3].checked);
+
+        assert_eq!(items[4].label, "退出");
+        assert_eq!(items[4].cmd, MenuCommand::Quit);
+        assert!(items[4].enabled);
+
+        // 旧项一个都不能回来
+        for gone in [
+            "常规背景：透明",
+            "常规背景：半透明",
+            "悬停背景：透明",
+            "悬停背景：半透明",
+            "关于",
+        ] {
+            assert!(
+                !items.iter().any(|i| i.label == gone),
+                "小组件菜单仍残留旧项：{gone}"
+            );
+        }
+    }
+
+    /// 歌词关闭时第一项不勾选；英文文案同样跟随语言。
+    #[test]
+    fn menu_is_bilingual_and_lyrics_check_follows_config() {
+        let mut cfg = Config::default();
+        cfg.lyrics.enabled = false;
+        let items = menu_items(&cfg, i18n::Lang::En, "1.20.0");
+        assert_eq!(items[0].label, "Show lyrics");
+        assert!(!items[0].checked, "歌词关闭时不得打勾");
+        assert_eq!(items[1].label, "Main window");
+        assert_eq!(items[2].label, "Settings");
+        assert_eq!(items[3].label, "Version v1.20.0");
+        assert_eq!(items[4].label, "Quit");
+    }
+
     #[test]
     fn ids_are_unique_and_roundtrip() {
         let all = [
             MenuCommand::ToggleLyrics,
-            MenuCommand::IdleTransparent,
-            MenuCommand::IdleTranslucent,
-            MenuCommand::HoverTransparent,
-            MenuCommand::HoverTranslucent,
+            MenuCommand::OpenMain,
             MenuCommand::OpenSettings,
-            MenuCommand::ShowAbout,
+            MenuCommand::ShowVersion,
             MenuCommand::Quit,
         ];
         for (i, a) in all.iter().enumerate() {
@@ -270,54 +284,16 @@ mod tests {
         }
         assert_eq!(MenuCommand::from_id(0), None);
         assert_eq!(MenuCommand::from_id(99), None);
-        // v1.2.1 的 ID 布局是「歌词 1 / 背景 2..=5 / 其余 6..=8」，钉住防漂移
+
+        // ID 布局：歌词 1 / 主界面 2 / 设置 3 / 版本 4 / 退出 5
         for (cmd, want) in [
             (MenuCommand::ToggleLyrics, 1),
-            (MenuCommand::IdleTransparent, 2),
-            (MenuCommand::IdleTranslucent, 3),
-            (MenuCommand::HoverTransparent, 4),
-            (MenuCommand::HoverTranslucent, 5),
-            (MenuCommand::OpenSettings, 6),
-            (MenuCommand::ShowAbout, 7),
-            (MenuCommand::Quit, 8),
+            (MenuCommand::OpenMain, 2),
+            (MenuCommand::OpenSettings, 3),
+            (MenuCommand::ShowVersion, 4),
+            (MenuCommand::Quit, 5),
         ] {
             assert_eq!(cmd.id(), want, "{} 的 ID 应为 {want}", command_name(cmd));
-        }
-    }
-
-    /// v1.2.1（G2 问题 6）：4 个背景项各自映射到「哪个槽位 + 哪个模式」，
-    /// 其余命令一律 `None`。槽位映射错了就会出现"点了常规背景却改了悬停背景"。
-    #[test]
-    fn bg_commands_map_to_slot_and_mode() {
-        assert_eq!(
-            MenuCommand::IdleTransparent.bg_target(),
-            Some((BgSlot::Idle, BackgroundMode::Transparent))
-        );
-        assert_eq!(
-            MenuCommand::IdleTranslucent.bg_target(),
-            Some((BgSlot::Idle, BackgroundMode::Translucent))
-        );
-        assert_eq!(
-            MenuCommand::HoverTransparent.bg_target(),
-            Some((BgSlot::Hover, BackgroundMode::Transparent))
-        );
-        assert_eq!(
-            MenuCommand::HoverTranslucent.bg_target(),
-            Some((BgSlot::Hover, BackgroundMode::Translucent))
-        );
-
-        for cmd in [
-            MenuCommand::ToggleLyrics,
-            MenuCommand::OpenSettings,
-            MenuCommand::ShowAbout,
-            MenuCommand::Quit,
-        ] {
-            assert_eq!(
-                cmd.bg_target(),
-                None,
-                "{} 不该被当成背景项",
-                command_name(cmd)
-            );
         }
     }
 
