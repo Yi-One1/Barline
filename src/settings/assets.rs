@@ -29,6 +29,19 @@ mod tests {
         rest[..end].to_string()
     }
 
+    /// 取某个 `<section id="...">` 的整段 HTML（到下一个 `<section ` 为止）。
+    fn section_of<'a>(html: &'a str, id: &str) -> &'a str {
+        let start = html
+            .find(&format!("<section id=\"{id}\""))
+            .unwrap_or_else(|| panic!("找不到 section #{id}"));
+        let rest = &html[start..];
+        let end = rest[1..]
+            .find("<section ")
+            .map(|e| e + 1)
+            .unwrap_or(rest.len());
+        &rest[..end]
+    }
+
     #[test]
     fn html_is_embedded_and_has_charset() {
         assert!(INDEX_HTML.len() > 10_000, "HTML 太小，可能没内嵌进来");
@@ -593,8 +606,70 @@ mod tests {
     ///    （元素 id 是 `lyrics-cache-dir` 之类，语义是 DOM 锚点，不是路径片段）；
     /// ② **动态占用文本不许带 `data-i18n`**：否则 `render()` 会把它打回
     ///    `{files} 个文件 · {size}` 模板串；
-    /// ③ **零轮询**：统计只在用户进入歌词分区时那一次，页面里除 toast 之外
+    /// ③ **零轮询**：统计只在用户进入通用分区时那一次，页面里除 toast 之外
     ///    不许有任何超时 / 间隔定时器。
+    /// v1.19.0（需求 10）：歌词磁盘缓存卡片**并入「通用-数据目录」卡片**。
+    ///
+    /// 断言三条，都在整段 section 切片上做：
+    /// ① `#lyrics-cache-dir` / `#lyrics-cache-clear` 出现在 `group-general` 分区里；
+    /// ② 它们**不在** `group-lyrics` 分区里（否则等于没搬，只是复制了一份）；
+    /// ③ 页面里不再有独立的缓存卡片组（`<h2 data-i18n="lyrics.cache">` 那种标题）。
+    #[test]
+    fn cache_card_is_merged_into_the_general_storage_card() {
+        let general = section_of(INDEX_HTML, "group-general");
+        let lyrics = section_of(INDEX_HTML, "group-lyrics");
+        for anchor in ["lyrics-cache-dir", "lyrics-cache-usage", "lyrics-cache-clear"] {
+            assert!(
+                general.contains(&format!("id=\"{anchor}\"")),
+                "通用分区里缺缓存锚点 #{anchor}"
+            );
+            assert!(
+                !lyrics.contains(&format!("id=\"{anchor}\"")),
+                "歌词分区里仍有 #{anchor}：缓存卡片没有真正搬走"
+            );
+        }
+        assert!(
+            !INDEX_HTML.contains("id=\"lyrics-cache-card\""),
+            "旧的独立缓存卡片容器应整体删除，而不是留在歌词分区"
+        );
+        // 数据目录与缓存在同一张卡里：两个锚点之间不许出现 </div></div> 级别的收尾
+        // （用「同一段 section 内且顺序正确」近似表达，避免脆弱的标签配对解析）
+        let dir_at = general.find("id=\"storage-dir\"").expect("缺数据目录锚点");
+        let cache_at = general
+            .find("id=\"lyrics-cache-dir\"")
+            .expect("缺缓存路径锚点");
+        assert!(
+            dir_at < cache_at,
+            "顺序应为「数据目录在上、缓存信息在下」"
+        );
+    }
+
+    /// v1.19.0（需求 9）：本地歌词默认目录（`<exe 同级>\lyrics`）在设置页可见、可打开，
+    /// 且路径由 Rust 下发（`state.lyricsDir`），JS 不拼路径。
+    #[test]
+    fn lyrics_default_dir_row_is_wired() {
+        assert!(
+            INDEX_HTML.contains("class=\"desc link\" id=\"lyrics-default-dir\""),
+            "缺默认歌词目录的路径文本（动态填充，不许带 data-i18n）"
+        );
+        assert!(
+            !tag_of(INDEX_HTML, "lyrics-default-dir").contains("data-i18n"),
+            "路径文本必须由 state.lyricsDir 填充，不能是静态 i18n 文案"
+        );
+        assert!(
+            INDEX_HTML.contains("state.lyricsDir"),
+            "前端没有读取 Rust 下发的 lyricsDir"
+        );
+        assert!(
+            INDEX_HTML.contains("\"openLyricsDefaultDir\""),
+            "缺打开默认歌词目录的动作绑定"
+        );
+        assert!(
+            INDEX_HTML.contains("data-i18n=\"lyrics.defaultdir\""),
+            "缺默认目录的标题文案"
+        );
+    }
+
     #[test]
     fn lyrics_cache_card_follows_r2_contract() {
         assert!(

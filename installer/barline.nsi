@@ -122,12 +122,24 @@ SectionEnd
 Section "Uninstall"
     ExecWait '"$SYSDIR\taskkill.exe" /F /IM barline.exe'
 
+    ; v1.19.0（需求 9）：数据目录默认就是 `$INSTDIR\data`（缓存 / 日志 / WebView2）。
+    ; 卸载时**由用户决定是否保留**——删掉不心疼（下次播放会重新缓存），
+    ; 但有人可能想留着排查问题，所以问一句，默认「是」= 保留。
+    ; `lyrics`（用户自己的 .lrc）**永不删**：那是用户文件，不是缓存。
+    IfFileExists "$INSTDIR\data\*.*" 0 data_done
+        MessageBox MB_YESNO|MB_ICONQUESTION \
+            "是否保留数据目录 data？$\r$\n（歌词缓存、日志、设置页 WebView2 数据）$\r$\n选「否」将删除该文件夹，无法恢复。" \
+            IDYES data_done
+        RMDir /r "$INSTDIR\data"
+    data_done:
+
     Delete "$INSTDIR\barline.exe"
     Delete "$INSTDIR\uninstall.exe"
     Delete "$SMPROGRAMS\${PRODUCT}\${PRODUCT}.lnk"
     Delete "$SMPROGRAMS\${PRODUCT}\卸载 ${PRODUCT}.lnk"
     Delete "$DESKTOP\${DESKTOP_LNK}"
     RMDir "$SMPROGRAMS\${PRODUCT}"
+    ; 还剩 data / lyrics 时这里会失败，安装目录整个保留（符合「保留数据」的意图）
     RMDir "$INSTDIR"
 
     DeleteRegKey HKCU "${INSTALL_KEY}"

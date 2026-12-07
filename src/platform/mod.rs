@@ -9,7 +9,9 @@ pub mod single_instance;
 pub mod wake;
 pub mod wide;
 
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use windows::core::PWSTR;
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -45,10 +47,93 @@ pub fn local_app_data_dir() -> PathBuf {
     std::env::temp_dir()
 }
 
-/// `%LOCALAPPDATA%\Barline`。**默认根目录**：config.json 永远在这里（用户约定：
-/// 配置文件不随数据目录迁移），迁移源也以它为准。
+/// `%LOCALAPPDATA%\Barline`。**配置根目录**：`config.json` 永远在这里
+/// （用户约定：配置文件不随数据目录迁移），迁移源也以它为准。
 pub fn barline_dir() -> PathBuf {
     local_app_data_dir().join("Barline")
+}
+
+/// 当前 exe 所在目录（便携版 = 解压目录，安装版 = `%LOCALAPPDATA%\Programs\Barline`）。
+///
+/// 取不到（`current_exe` 失败）返回 `None`，调用方回退到 [`barline_dir`]。
+pub fn exe_dir() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .filter(|p| !p.as_os_str().is_empty())
+}
+
+/// 目录是否可写：在**父目录**里写一个探针文件后立刻删掉。
+///
+/// 为什么不直接建目标目录：`App::bootstrap` 里紧接着要做「旧目录 → 新目录」的
+/// 净搬，而 `storage::move_item` 见到已存在的目标会按「两份都保留」跳过——
+/// 探针顺手把 `data` / `lyrics` 建出来就等于把迁移废掉。父目录可写
+/// 基本等价于能建出同名子目录（ACL 通常按目录树继承）。
+///
+/// 为什么不看 `readonly` 属性：Windows 的目录只读位只描述文件属性，
+/// 真正的拦住写入的是 ACL（Program Files 老式权限、只读 U 盘、受限共享盘），
+/// 只有真写一次才能得到答案。探针文件用完立刻删除，不留痕迹。
+fn dir_is_writable(dir: &Path) -> bool {
+    let parent = dir.parent().unwrap_or(dir);
+    let probe = parent.join(".barline-probe");
+    match fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&probe)
+    {
+        Ok(_) => {
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+static DEFAULT_DATA_ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// 默认数据目录（v1.19.0 / 需求 9）：`<exe 同级>\data`。
+///
+/// exe 目录不可写（安装到只读位置 / 便携版放在只读盘）时回退到
+/// [`barline_dir`]，与 v1.18.0 及更早的行为一致——宁可原位写，也不报错。
+/// 结果缓存一份：探针只写一次。
+pub fn default_data_dir() -> PathBuf {
+    DEFAULT_DATA_ROOT
+        .get_or_init(|| {
+            if let Some(exe) = exe_dir() {
+                let data = exe.join("data");
+                if dir_is_writable(&data) {
+                    return data;
+                }
+                crate::log_debug!(
+                    "exe 目录不可写，数据目录回退到 {}",
+                    barline_dir().display()
+                );
+            }
+            barline_dir()
+        })
+        .clone()
+}
+
+static LYRICS_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// 本地歌词默认目录（v1.19.0 / 需求 9）：`<exe 同级>\lyrics`。
+///
+/// 它**不跟着数据目录走**（用户裁决）：数据目录只管缓存 / 日志 / WebView2，
+/// 歌词目录是用户放 `.lrc` 的地方，始终贴着自己的 exe。
+/// exe 目录不可写时退化为 `<数据目录>\lyrics`，保证至少有一个可写位置。
+pub fn lyrics_dir() -> PathBuf {
+    LYRICS_DIR
+        .get_or_init(|| {
+            if let Some(exe) = exe_dir() {
+                let dir = exe.join("lyrics");
+                if dir_is_writable(&dir) {
+                    return dir;
+                }
+            }
+            data_dir().join("lyrics")
+        })
+        .clone()
 }
 
 static DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
@@ -246,5 +331,45 @@ fn pwstr_to_string(p: PWSTR) -> String {
         }
         let slice = core::slice::from_raw_parts(p.0, len);
         String::from_utf16_lossy(slice)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// v1.19.0（需求 9）：默认数据目录是 `<exe 同级>\data`；exe 目录不可写时
+    /// 回退到配置根（`%LOCALAPPDATA%\Barline`）。两种结果都必须是绝对路径。
+    #[test]
+    fn default_data_dir_is_exe_data_or_config_root() {
+        let data = default_data_dir();
+        assert!(data.is_absolute(), "默认数据目录必须是绝对路径：{}", data.display());
+        let expected = exe_dir().map(|e| e.join("data"));
+        assert!(
+            Some(&data) == expected.as_ref() || data == barline_dir(),
+            "默认数据目录只能是 <exe>\\data 或配置根，实际 {}",
+            data.display()
+        );
+    }
+
+    /// v1.19.0（需求 9）：歌词默认目录以 `lyrics` 结尾，且与数据目录解耦
+    /// （正常情况下是 `<exe 同级>\lyrics`）。
+    #[test]
+    fn lyrics_dir_ends_with_lyrics() {
+        let lyrics = lyrics_dir();
+        assert!(lyrics.is_absolute(), "歌词目录必须是绝对路径");
+        assert_eq!(
+            lyrics.file_name().map(|n| n.to_string_lossy().to_string()),
+            Some(String::from("lyrics")),
+            "歌词目录必须叫 lyrics：{}",
+            lyrics.display()
+        );
+        if let Some(exe) = exe_dir() {
+            assert!(
+                lyrics == exe.join("lyrics") || lyrics == data_dir().join("lyrics"),
+                "歌词目录只能是 <exe>\\lyrics 或 <数据目录>\\lyrics，实际 {}",
+                lyrics.display()
+            );
+        }
     }
 }

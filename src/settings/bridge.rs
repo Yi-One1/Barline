@@ -85,6 +85,9 @@ pub fn state_json_with_section(
         "atDefaults": sections_at_defaults(cfg),
         // v1.1.5：当前生效的数据目录（storage.data_dir 为空时 = 默认根目录）
         "dataDir": crate::platform::data_dir().to_string_lossy(),
+        // v1.19.0（需求 9）：本地歌词默认目录（`<exe 同级>\lyrics`），
+        // 与数据目录解耦；设置页只显示与打开，不给改（用户目录走 local_dirs）
+        "lyricsDir": crate::platform::lyrics_dir().to_string_lossy(),
         // v1.16.0（G6）：是否安装版（决定「立即更新」还是「打开发布页」）
         "installed": crate::update::is_installed(),
     });
@@ -464,7 +467,7 @@ pub fn apply_set(cfg: &mut Config, path: &str, value: &Value) -> bool {
         // 无实际变化返回 false（调用方据此跳过迁移弹窗）。
         "storage.data_dir" => {
             let Some(s) = value.as_str() else { return false };
-            let default_root = crate::platform::barline_dir();
+            let default_root = crate::platform::default_data_dir();
             let new_val = match crate::storage::resolve_custom_dir(s, &default_root) {
                 Some(p) if p == default_root => String::new(),
                 Some(p) => p.to_string_lossy().to_string(),
@@ -1135,6 +1138,15 @@ mod tests {
         assert_eq!(v["payload"]["conflicts"][0]["action"], "prev");
         assert_eq!(v["payload"]["config"]["lyrics"]["enabled"], true);
         assert!(v["payload"]["dataDir"].as_str().map(|d| !d.is_empty()).unwrap_or(false));
+        // v1.19.0（需求 9）：歌词默认目录也随 state 下发（不可为空）
+        assert!(
+            v["payload"]["lyricsDir"]
+                .as_str()
+                .map(|d| !d.is_empty() && d.ends_with("lyrics"))
+                .unwrap_or(false),
+            "lyricsDir 应指向某个 lyrics 目录：{}",
+            v["payload"]["lyricsDir"]
+        );
         assert!(v["payload"]["installed"].is_boolean());
     }
 

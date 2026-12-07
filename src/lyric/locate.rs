@@ -5,8 +5,12 @@
 //!
 //! 搜索顺序（第一个命中即返回）：
 //! 1. `config.lyrics.local_dirs`（用户自己加的目录）
-//! 2. `%LOCALAPPDATA%\Barline\lyrics`（应用自带的歌词目录）
-//! 3. `%USERPROFILE%\Music`（用户音乐库）
+//! 2. 本地歌词默认目录 `<exe 同级>\lyrics`（v1.19.0 需求 9：贴着 exe，
+//!    不随数据目录走；exe 目录不可写时由 [`crate::platform::lyrics_dir`]
+//!    退化为 `<数据目录>\lyrics`）
+//!
+//! v1.19.0 起**不再搜索** `%USERPROFILE%\Music`（用户裁决：默认目录里去掉它），
+//! 高层词库目录由用户自己在设置页添加。
 //!
 //! 文件名候选：`歌手 - 歌名.lrc` / `歌名 - 歌手.lrc` / `歌名.lrc`。
 //! 匹配**大小写不敏感**，并对全角符号与 `\/:*?"<>|` 做归一化。
@@ -91,24 +95,21 @@ pub fn candidates(track: &Track) -> Vec<String> {
     out
 }
 
-/// 目录清单：用户目录 → 应用目录 → 音乐库。
+/// 目录清单：用户目录 → 本地歌词默认目录。
+///
+/// 默认目录由 [`crate::platform::lyrics_dir`] 决定（v1.19.0 起是 `<exe 同级>\lyrics`），
+/// 与用户自己加的目录重复时只留一份（顺序仍是「用户目录优先」）。
 pub fn search_dirs(user_dirs: &[String]) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = Vec::with_capacity(user_dirs.len() + 2);
+    let mut out: Vec<PathBuf> = Vec::with_capacity(user_dirs.len() + 1);
     for d in user_dirs {
         let p = PathBuf::from(d);
-        if p.is_dir() {
+        if p.is_dir() && !out.contains(&p) {
             out.push(p);
         }
     }
-    let app = crate::platform::data_dir().join("lyrics");
-    if app.is_dir() {
-        out.push(app);
-    }
-    if let Some(home) = std::env::var_os("USERPROFILE") {
-        let music = PathBuf::from(home).join("Music");
-        if music.is_dir() {
-            out.push(music);
-        }
+    let default = crate::platform::lyrics_dir();
+    if default.is_dir() && !out.contains(&default) {
+        out.push(default);
     }
     out
 }
@@ -339,9 +340,41 @@ mod tests {
         let _ = std::fs::remove_dir(&dir);
     }
 
+    /// v1.19.0（需求 9）：默认搜索目录里**不再有** `%USERPROFILE%\Music`，
+    /// 且用户目录仍排在最前。
     #[test]
-    fn read_text_handles_utf8_and_utf16_bom() {
-        let dir = std::env::temp_dir().join("barline_read_test");
+    fn search_dirs_has_no_music_folder_and_keeps_user_first() {
+        let dir = std::env::temp_dir().join("barline_locate_search");
+        let _ = std::fs::create_dir_all(&dir);
+        let dirs = search_dirs(&[dir.to_string_lossy().to_string()]);
+        assert_eq!(dirs.first(), Some(&dir), "用户目录必须排第一");
+        assert!(
+            !dirs.iter().any(|p| p
+                .file_name()
+                .map(|n| n.to_string_lossy().eq_ignore_ascii_case("music"))
+                .unwrap_or(false)),
+            "默认搜索里不许再有 Music：{dirs:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 默认歌词目录由 `platform::lyrics_dir()` 决定；用户手动添加同一路径时不重复。
+    #[test]
+    fn search_dirs_dedupes_the_default_lyrics_dir() {
+        let default = crate::platform::lyrics_dir();
+        if !default.is_dir() {
+            return; // 建不出来（极端只读环境）时跳过，不制造假红
+        }
+        let dirs = search_dirs(&[default.to_string_lossy().to_string()]);
+        assert_eq!(
+            dirs.iter().filter(|p| **p == default).count(),
+            1,
+            "同一目录只出现一次：{dirs:?}"
+        );
+    }
+
+    #[test]
+    fn read_text_handles_utf8_and_utf16_bom() {        let dir = std::env::temp_dir().join("barline_read_test");
         let _ = std::fs::create_dir_all(&dir);
 
         let utf8 = dir.join("u8.lrc");

@@ -843,29 +843,14 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           <div class="group-actions"><button class="btn compact" id="dir-add" data-i18n="lyrics.dirs.add">添加</button></div>
         </div>
         <div class="card" id="lyrics-dirs-card">
+          <!-- v1.19.0（需求 9）：默认目录固定 `<exe 同级>\lyrics`，不可删；
+               路径由 Rust 下发（JS 不拼路径），点击打开 -->
+          <div class="row" data-dep="lyrics">
+            <div><div class="label" data-i18n="lyrics.defaultdir">默认目录</div>
+              <div class="desc" data-i18n="lyrics.defaultdir.desc">始终参与搜索，无需添加；点路径打开文件夹。</div>
+              <div class="desc link" id="lyrics-default-dir" style="user-select:text">—</div></div>
+          </div>
           <div class="list" id="dirs"></div>
-        </div>
-      </div>
-      <!-- v1.8.0 / R2：歌词磁盘缓存（只读卡片；路径与占用都由 Rust 下发，JS 不拼路径） -->
-      <div class="group" data-dep="lyrics">
-        <div class="group-head"><h2 class="group-title" data-i18n="lyrics.cache" data-i18n-title="lyrics.cache.detail">歌词磁盘缓存</h2></div>
-        <div class="card" id="lyrics-cache-card">
-          <div class="row">
-            <div class="field-main">
-              <div class="label" data-i18n="lyrics.cache.path">缓存位置</div>
-              <button type="button" class="path" id="lyrics-cache-dir" title="">—</button>
-            </div>
-            <div class="right">
-              <button class="btn danger" id="lyrics-cache-clear" data-i18n="lyrics.cache.clear">清空缓存</button>
-              <button class="btn" id="lyrics-cache-open" data-i18n="lyrics.cache.open.hint">点击打开文件夹</button>
-            </div>
-          </div>
-          <div class="row">
-            <div class="field-main">
-              <div class="label" id="lyrics-cache-usage">—</div>
-              <div class="desc" data-i18n="lyrics.cache.desc">可安全删除；不影响配置文件与本地 .lrc。</div>
-            </div>
-          </div>
         </div>
       </div>
     </section>
@@ -1046,13 +1031,35 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
             <button type="button" role="radio" aria-checked="false" data-value="open_settings" data-i18n="general.dblclick.settings">打开设置</button>
           </div></div>
         </div>
+        </div>
+      </div>
+      <!-- v1.19.0（需求 9/10）：存储独立成组——「数据目录」卡里下方是歌词磁盘缓存
+           （同属一类东西：可清可删的本地文件），路径都由 Rust 下发，JS 不拼路径 -->
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="general.group.storage">数据与缓存</h2></div>
+        <div class="card">
         <div class="row">
           <div><div class="label" data-i18n="storage.dir">数据目录</div>
-            <div class="desc" data-i18n="storage.dir.desc">更改后重启生效；点路径打开目录。</div>
+            <div class="desc" data-i18n="storage.dir.desc">默认在程序同级 data 文件夹；更改后重启生效，点路径打开目录。</div>
             <div class="desc link" id="storage-dir" style="user-select:text">—</div></div>
           <div class="right">
             <button class="btn" id="storage-browse" data-i18n="storage.browse">更改…</button>
             <button class="btn" id="storage-reset" data-i18n="storage.reset">恢复默认</button>
+          </div>
+        </div>
+        <div class="row">
+          <div><div class="label" data-i18n="lyrics.cache">歌词磁盘缓存</div>
+            <div class="desc" data-i18n="lyrics.cache.detail">命中的歌词按歌曲缓存在这里，命中就不再联网。单条 30 天过期，总量超过 5 MB 时自动删最旧的。这个文件夹可以安全删除——删掉后下次播放会重新查找并缓存；配置文件与已经保存到本地歌词目录的 .lrc 都不受影响。</div></div>
+        </div>
+        <div class="row">
+          <div class="field-main">
+            <div class="label" data-i18n="lyrics.cache.path">缓存位置</div>
+            <button type="button" class="path" id="lyrics-cache-dir" title="">—</button>
+            <div class="label" id="lyrics-cache-usage">—</div>
+          </div>
+          <div class="right">
+            <button class="btn danger" id="lyrics-cache-clear" data-i18n="lyrics.cache.clear">清空缓存</button>
+            <button class="btn" id="lyrics-cache-open" data-i18n="lyrics.cache.open.hint">点击打开文件夹</button>
           </div>
         </div>
         </div>
@@ -1185,7 +1192,7 @@ const I18N = {
     "lyrics.group.display": "歌词显示",
     "lyrics.sweep": "逐字扫光",
     "lyrics.scroll": "长歌词滚动", "lyrics.scroll.desc": "超宽时跟随演唱滚动；关闭则行首截断。",
-    "storage.dir": "数据目录", "storage.dir.desc": "更改后重启生效；点路径打开目录。",
+    "storage.dir": "数据目录", "storage.dir.desc": "默认在程序同级 data 文件夹；更改后重启生效，点路径打开目录。",
     "storage.browse": "更改", "storage.reset": "恢复默认", "storage.pending": "重启后生效",
     "lyrics.online": "在线歌词", "lyrics.online.desc": "无本地文件时先查 lrclib，再查网易云音乐。",
     "lyrics.writeback": "歌词保存到本地", "lyrics.writeback.desc": "只新建、不覆盖已有文件；保存到第一个本地歌词目录的 Barline 子文件夹。",
@@ -1198,6 +1205,7 @@ const I18N = {
     "lyrics.cache.desc": "可安全删除；不影响配置文件与本地 .lrc。",
     "lyrics.cache.detail": "命中的歌词按歌曲缓存在这里，命中就不再联网。单条 30 天过期，总量超过 5 MB 时自动删最旧的。这个文件夹可以安全删除——删掉后下次播放会重新查找并缓存；配置文件与已经保存到本地歌词目录的 .lrc 都不受影响。",
     "lyrics.dirs": "本地歌词目录", "lyrics.dirs.add": "添加", "lyrics.dirs.change": "更改", "lyrics.dirs.desc": "扫描这些目录里的 .lrc 文件（含子目录）；点击路径可打开目录。", "lyrics.dirs.empty": "还没有添加目录",
+    "lyrics.defaultdir": "默认目录", "lyrics.defaultdir.desc": "始终参与搜索，无需添加；点路径打开文件夹。",
     "nav.blacklist": "媒体筛选",
     "filter.sub": "一次只用一种筛选方式：选哪一档，就只有那一份名单参与判定。另一份会原样保留，切回来还在。",
     "filter.mode": "筛选方式",
@@ -1242,7 +1250,7 @@ const I18N = {
     "hk.play_pause": "播放 / 暂停", "hk.prev": "上一首", "hk.next": "下一首",
     "hk.toggle_lyrics": "歌词开关", "hk.mute": "静音",
     "general.sub": "开机自启动、启动时最小化、语言与双击行为。",
-    "general.group": "启动与显示",
+    "general.group": "启动与显示", "general.group.storage": "数据与缓存",
     "general.autostart": "开机自启动",
     "general.start_minimized": "启动时最小化",
     "general.start_minimized.desc": "只在开机自启动时生效；手动启动不受影响。",
@@ -1324,7 +1332,7 @@ const I18N = {
     "lyrics.group.display": "Lyrics display",
     "lyrics.sweep": "Karaoke sweep",
     "lyrics.scroll": "Scroll long lines", "lyrics.scroll.desc": "Scrolls overflowing lyrics with the singing; off = cut at the start.",
-    "storage.dir": "Data folder", "storage.dir.desc": "Applies after restart; click the path to open it.",
+    "storage.dir": "Data folder", "storage.dir.desc": "Defaults to a data folder next to the program; applies after restart, click the path to open it.",
     "storage.browse": "Change", "storage.reset": "Reset", "storage.pending": "applies after restart",
     "lyrics.online": "Online lyrics", "lyrics.online.desc": "When no local file exists, tries lrclib, then NetEase Cloud Music.",
     "lyrics.writeback": "Save lyrics locally", "lyrics.writeback.desc": "New files only — never overwrites; saved to the Barline subfolder of your first local lyric folder.",
@@ -1337,6 +1345,7 @@ const I18N = {
     "lyrics.cache.desc": "Safe to delete; config and local .lrc files are unaffected.",
     "lyrics.cache.detail": "Matched lyrics are cached here per track, so a hit needs no network. Entries expire after 30 days, and the oldest are pruned beyond 5 MB. This folder is safe to delete — the next play simply looks up and caches again; your config and the .lrc files saved into your local lyric folder are unaffected.",
     "lyrics.dirs": "Local lyric folders", "lyrics.dirs.add": "Add", "lyrics.dirs.change": "Change", "lyrics.dirs.desc": "Scan these folders for .lrc files (recursively); click a path to open it.", "lyrics.dirs.empty": "No folders yet",
+    "lyrics.defaultdir": "Default folder", "lyrics.defaultdir.desc": "Always searched; no need to add. Click the path to open it.",
     "nav.blacklist": "Media filter",
     "filter.sub": "One filter at a time: whichever side is selected is the only list that counts. The other list is kept as-is and comes back when you switch.",
     "filter.mode": "Filter mode",
@@ -1381,7 +1390,7 @@ const I18N = {
     "hk.play_pause": "Play / Pause", "hk.prev": "Previous", "hk.next": "Next",
     "hk.toggle_lyrics": "Toggle lyrics", "hk.mute": "Mute",
     "general.sub": "Autostart, start-minimized, language and double-click.",
-    "general.group": "Startup & display",
+    "general.group": "Startup & display", "general.group.storage": "Data & cache",
     "general.autostart": "Start with Windows",
     "general.start_minimized": "Start minimized",
     "general.start_minimized.desc": "Only applies when started by Windows; manual launch is unaffected.",
@@ -2038,9 +2047,10 @@ function activateNav(group) {
   // 只在内存里记（不写 config）——进程重启后回到第一个分区。
   // 未知分区会被 Rust 侧 accept_section() 丢弃，这里不必先校验。
   post({ type: "action", payload: "navEntered:" + group });
-  // v1.8.0 / R2：进入歌词分区时统计一次缓存占用（覆盖「首次进入」与
+  // v1.8.0 / R2：进入「通用」分区时统计一次缓存占用（v1.19.0 需求 10：缓存卡片
+  // 已并入「通用-数据目录」，触发点随之改到 group-general；覆盖「首次进入」与
   // 「切走再切回」两种情形；分区内的开关改动**不**重扫）
-  if (group === "group-lyrics") requestCacheStats();
+  if (group === "group-general") requestCacheStats();
   // v1.9.0 / G7：首次进入黑名单分区 → 触发一次枚举（媒体线程跑，UI 零参与）
   if (group === "group-blacklist" && !detectedLoaded) requestDetect();
   // 用户已经开始导航 → 首次 state 不再需要「初始分区」判定（避免重复扫一次）
@@ -2210,6 +2220,12 @@ function render() {
   el.textContent = configured && configured !== effective
     ? `${effective}（${t("storage.pending")}：${configured}）`
     : effective;
+  // v1.19.0（需求 9）：本地歌词默认目录（`<exe 同级>\lyrics`），路径由 Rust 下发
+  const defLyrics = document.getElementById("lyrics-default-dir");
+  if (defLyrics) {
+    defLyrics.textContent = state.lyricsDir || "—";
+    defLyrics.title = state.lyricsDir || "";
+  }
 
   // 关于 / 标题栏 / 左栏品牌区：版本号三处同源
   document.getElementById("titlebar-version").textContent = "v" + state.version;
@@ -2519,6 +2535,7 @@ bind("start-minimized", "general.start_minimized", "bool");
 bindSeg("double-click", "general.double_click", "str");
 
 document.getElementById("dir-add").addEventListener("click", () => post({ type: "action", payload: "addLyricsDirBrowse" }));
+document.getElementById("lyrics-default-dir").addEventListener("click", () => post({ type: "action", payload: "openLyricsDefaultDir" }));
 
 document.getElementById("storage-dir").addEventListener("click", () => post({ type: "action", payload: "openLogDir" }));
 document.getElementById("storage-browse").addEventListener("click", () => post({ type: "action", payload: "browseStorageDir" }));
@@ -2635,7 +2652,7 @@ if (window.chrome && chrome.webview) {
         firstState = false;
         const active = document.querySelector("nav button[data-group].active");
         if (active && active.dataset.group) showRailPage(PAGE_OF[active.dataset.group]);
-        if (active && active.dataset.group === "group-lyrics") requestCacheStats();
+        if (active && active.dataset.group === "group-general") requestCacheStats();
       }
     } else if (msg.type === "cacheStats") {
       // 重推直接覆盖（幂等）；这里**不**再发请求，避免自激

@@ -329,13 +329,14 @@ impl<'de> Deserialize<'de> for DoubleClickAction {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct StorageConfig {
-    /// 自定义数据目录（绝对路径推荐；空 = 默认 `%LOCALAPPDATA%\Barline`）。
-    /// `config.json` 本身不受影响，永远留在默认根目录；缓存/日志在
-    /// 下次启动时自动净搬过去（`storage::init_from_config`）。
+    /// 自定义数据目录（绝对路径推荐；空 = 默认 `<exe 同级>\data`，exe 目录
+    /// 不可写时回退 `%LOCALAPPDATA%\Barline`）。
+    /// `config.json` 本身不受影响，永远留在 `%LOCALAPPDATA%\Barline`；缓存/日志
+    /// 在下次启动时自动净搬过去（`storage::init_from_config`）。
     pub data_dir: String,
     /// 上次启动**实际生效**的数据目录（启动后由程序写回并落盘）。
     /// 迁移源以它为准——支持「自定义 A 切换到 B」时把 A 的数据搬去 B。
-    /// 空 = 默认根目录。用户不必手改。
+    /// 空 = 老默认位置 `%LOCALAPPDATA%\Barline`（v1.18.0 及更早）。
     pub active_data_dir: String,
     /// 用户在设置页选择的数据目录迁移选项：下次启动是否把旧目录文件
     /// 迁到新目录（弹窗询问后写入，启动执行后复位）。

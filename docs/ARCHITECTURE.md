@@ -200,7 +200,7 @@ embed-resource = "3.0.12"   # 编译 assets/barline.rc（图标 + VERSIONINFO + 
 | --- | --- | --- |
 | `once_cell` / `parking_lot` | 不加 | `std::sync::OnceLock`（1.70+）与 `std::sync::Mutex` 已足够；`parking_lot` 只省几 ns，对 60 fps 自绘无意义 |
 | `anyhow` / `thiserror` | 不加 | 内部错误用 `Result<T, AppError>`（自定义枚举）+ `windows::core::Error`，日志只需 `Display` |
-| `log` / `tracing` | 不加 | 自研 `log.rs`（约 120 行）写 `%LOCALAPPDATA%\Barline\barline.log`，可控轮转 |
+| `log` / `tracing` | 不加 | 自研 `log.rs`（约 120 行）写 `<数据目录>\barline.log`（默认 `<exe 同级>\data`），可控轮转 |
 | `rand` | 不加 | 不需要随机数 |
 | `unicode-width` / `unicode-segmentation` | 不加 | 歌词切分只需"CJK 单字 / 拉丁词"两级判断，`char::is_ascii_alphabetic` + 码点区间足够（§12.3） |
 
@@ -514,7 +514,7 @@ debug     = 1            # 行号级调试信息，不进 release
 | `lyric/provider.rs` | `LyricProvider` trait、`ProviderChain` | 90 |
 | `lyric/lrclib.rs` | `/api/get` 请求构造 + 响应解析 + 错误分类 | 180 |
 | `lyric/net.rs` | WinHTTP：open/connect/openrequest/send/receive/read + 超时 + UA | 220 |
-| `lyric/cache.rs` | 内存 LRU(8) + 磁盘 `%LOCALAPPDATA%\Barline\lyrics` + 负缓存 24h | 240 |
+| `lyric/cache.rs` | 内存 LRU(8) + 磁盘 `<数据目录>\lyrics-cache`（默认 `<exe 同级>\data\lyrics-cache`） + 负缓存 24h | 240 |
 | `lyric/locate.rs` | 歌词目录扫描、文件名归一化匹配 | 160 |
 | `ui/widget_wnd.rs` | WndProc：鼠标/滚轮/定时器/`WM_APP_BARLINE`/`TaskbarCreated` | 420 |
 | `ui/hit.rs` | 纯函数 `hit_test(&WidgetLayout, x, y) -> HitTarget` | 90 |
@@ -2618,9 +2618,11 @@ GET https://lrclib.net/api/get?track_name=<t>&artist_name=<a>&album_name=<al>&du
 
 > **本地歌词的现实约束（重要，见 §17 假设 A1）**：SMTC **不暴露音频文件路径**。
 > 因此"与音频同目录同名"无法直接实现。本设计的替代方案：
-> 在 `%USERPROFILE%\Music`、exe 同级 `lyrics\`、以及用户在设置里添加的目录中，
-> 按 `<title>.lrc` 与 `<artist> - <title>.lrc`（大小写不敏感、全角/半角归一化、
-> 去除 `\/:*?"<>|`）递归查找（深度上限 4 层、总条目上限 5000，避免卡顿）。
+> 在用户在设置里添加的目录、以及本地歌词默认目录 `<exe 同级>\lyrics`
+> （exe 不可写时 `<数据目录>\lyrics`）中，按 `<title>.lrc` 与
+> `<artist> - <title>.lrc`（大小写不敏感、全角/半角归一化、去除 `\/:*?"<>|`）
+> 递归查找（深度上限 4 层、总条目上限 5000，避免卡顿）。
+> v1.19.0（需求 9）起**不再搜索 `%USERPROFILE%\Music`**（用户裁决）。
 > 命中即用，不发网络请求（满足 PRD P0-08 的"抓包验证无请求"）。
 
 ### 12.5 缓存策略
@@ -2628,8 +2630,8 @@ GET https://lrclib.net/api/get?track_name=<t>&artist_name=<a>&album_name=<al>&du
 | 层 | 位置 | 容量 / TTL | 结构 |
 | --- | --- | --- | --- |
 | 内存 LRU | `lyric/cache.rs` | 8 条 | `HashMap<String, Arc<Lyrics>>` + `VecDeque<String>` 顺序表 |
-| 磁盘正缓存 | `%LOCALAPPDATA%\Barline\lyrics\<fnv1a64(key)>.json` | 30 天 | `{ key, saved_at, source, kind, offset_ms, lines: [{s,e,t,w:[[s,e,t]]}] }` |
-| 磁盘负缓存 | `%LOCALAPPDATA%\Barline\lyrics\miss-<fnv1a64(key)>.json` | 24 小时（PRD 6.2） | `{ key, at, reason }` |
+| 磁盘正缓存 | `<数据目录>\lyrics-cache\<fnv1a64(key)>.json`（默认 `<exe 同级>\data\lyrics-cache`） | 30 天 | `{ key, saved_at, source, kind, offset_ms, lines: [{s,e,t,w:[[s,e,t]]}] }` |
+| 磁盘负缓存 | `<数据目录>\lyrics-cache\miss-<fnv1a64(key)>.json` | 24 小时（PRD 6.2） | `{ key, at, reason }` |
 
 **文件名**：`fnv1a64(track.key())` 转 16 位小写十六进制，例如 `a3f19c2b7d4e5061.json`。
 不用原始标题做文件名（避免非法字符、路径长度、编码问题）。
@@ -2713,7 +2715,7 @@ SettingsService::open(config)
      页面自绘 40px 标题栏；默认 880×620，最小 720×520，见 §13.5）
   4. CreateCoreWebView2EnvironmentWithOptions(
         None,                                  // 用系统安装的运行时
-        Some(user_data_folder),                // %LOCALAPPDATA%\Barline\WebView2
+        Some(user_data_folder),                // <数据目录>\WebView2（默认 <exe 同级>\data\WebView2）
         None,                                  // 默认 options（可加 additional args 关 GPU 省内存）
         handler)                               // 完成回调，不走 join()（§6.3 规则 2）
   5. 回调里：environment.CreateCoreWebView2Controller(hwnd, handler2)
@@ -2891,6 +2893,17 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 
 ---
 
+### 13.11 v1.19.0 G5：数据目录与本地歌词下沉到 exe 同级
+
+- **两个新入口**（`platform`）：`default_data_dir()` = `<exe 同级>\data`、`lyrics_dir()` = `<exe 同级>\lyrics`，各自 `OnceLock` 缓存一次。可写性判定 `dir_is_writable()` 在**父目录**写探针文件后删除——**故意不建目标目录**：`storage::move_item` 对已存在的目标按「两份都保留」跳过，探针若顺手把 `data` / `lyrics` 建出来，静默迁移会永远失效（首版就踩了这个坑，测试逼出来的）。exe 目录不可写 → 分别回退 `barline_dir()` 与 `<数据目录>\lyrics`。
+- **`barline_dir()` 语义收敛为「配置根」**：`config.json` 仍永远在 `%LOCALAPPDATA%\Barline`（用户裁决），`log::init()` 的初始句柄也先落在这里，`init_from_config` 里 `log::relocate(&new_root)` 再搬进数据目录。
+- **`storage::init_from_config` 的三条路径**：① 用户在设置页选了迁移 → `migrate_dirs`（`lyrics-cache` / `WebView2`）+ `migrate_lyrics_dir` + 日志；② 选了删原文件 → `delete_old_contents`（`config.json` 豁免）；③ **静默迁移**（v1.19.0 新分支）：`data_dir` 空 + `active_data_dir == barline_dir()` + 无 `pending_*` → 只搬不删（老用户升级首启，卡片路径变了但缓存不能凭空留在旧处）。`MIGRATE_DIRS` 不再含 `lyrics`：歌词目录与数据目录解耦，由 `migrate_lyrics_dir(old_root, lyrics_root)` 单独净搬。目录 `create_dir_all` 放在迁移**之后**、`config.save()` **之后**。
+- **本地歌词搜索**：`lyric::locate::search_dirs` = 用户目录 → `lyrics_dir()`（去重），删掉 `%USERPROFILE%\Music` 与旧 `data_dir()/lyrics`。`writeback` 语义不变（仍写 `local_dirs[0]` 的 `Barline/` 子目录）。
+- **设置页**：`bridge` 的 `storage.data_dir` 归一化基准换成 `default_data_dir()`，`state` 新增 `lyricsDir`；「歌词磁盘缓存」卡整体删除，`#lyrics-cache-*` 四个锚点搬进通用页新分组「数据与缓存」（`general.group.storage`）的同一张卡——数据目录在上、缓存在下；`lyricsCacheStats` 的请求触发从 `group-lyrics` 改到 `group-general`；歌词页「本地歌词目录」卡新增只读「默认目录」行（`#lyrics-default-dir` → `openLyricsDefaultDir`）。
+- **卸载**：`installer/barline.nsi` 的 `Section "Uninstall"` 先 `taskkill`，再对 `$INSTDIR\data` 弹一次「是否保留数据目录」，选「否」才 `RMDir /r`；`lyrics` 永不删，因此 `RMDir "$INSTDIR"` 在有残留时失败、整个安装目录保留（符合「保留数据」意图）。
+
+---
+
 ## 14. 横切关注点
 
 ### 14.1 配置持久化
@@ -3018,7 +3031,7 @@ pub fn t(lang: Lang, key: &str) -> &'static str { /* match */ }
 ### 14.7 日志
 
 ```text
-路径：%LOCALAPPDATA%\Barline\barline.log
+路径：<数据目录>\barline.log（默认 <exe 同级>\data\barline.log）
 格式：2025-11-01 19:45:12.345 [INFO ] [media] session changed: aumid=CloudMusic.exe
 轮转：单文件 > 10 MB → 重命名为 barline.1.log（最多保留 3 个）
 写入：全局 OnceLock<Mutex<BufWriter<File>>>，flush 由 500ms 心跳触发（不每条 flush）

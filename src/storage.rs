@@ -2,14 +2,18 @@
 //!
 //! 职责：
 //! - 把 `config.storage.data_dir`（可为空 = 默认）解析成绝对路径；
+//!   默认数据目录 v1.19.0 起是 `<exe 同级>\data`（exe 目录不可写时回退
+//!   `%LOCALAPPDATA%\Barline`）；
 //! - 启动时把**上次生效目录**（`config.storage.active_data_dir`，缺省为
 //!   `%LOCALAPPDATA%\Barline`）下的已知缓存目录**净搬**到新数据目录——
-//!   旧数据一律删除，旧目录腾空后整个删除；
-//! - 迁移失败不阻塞启动，旧数据原样保留（宁可两份，不可丢失）。
+//!   用户明确选了「删除原文件」时旧数据一律删除，否则旧数据原样保留
+//!   （宁可两份，不可丢失）；
+//! - 默认歌词目录（`<exe 同级>\lyrics`）与数据目录解耦，旧位置的 `lyrics`
+//!   由 [`migrate_lyrics_dir`] 单独搬过去。
 //!
 //! 边界（用户约定）：
-//! - `config.json`（及其 `.bad` 备份）**永远留在默认根目录**，因此默认根
-//!   目录文件夹本身不会被删（腾空后它只剩 config.json）；自定义旧目录 A
+//! - `config.json`（及其 `.bad` 备份）**永远留在 `%LOCALAPPDATA%\Barline`**，
+//!   因此这个文件夹本身不会被删（腾空后它只剩 config.json）；自定义旧目录 A
 //!   腾空后连文件夹一起删除；
 //! - 日志文件由 [`crate::log::relocate`] 在关闭写句柄后自行搬迁
 //!   （打开中的文件 Windows 不允许改名，必须先关再搬）。
@@ -20,9 +24,12 @@ use std::path::{Path, PathBuf};
 /// 需要随数据目录迁移的**子目录**（相对根目录）。
 ///
 /// - `lyrics-cache`：歌词磁盘缓存（`lyric::service`）
-/// - `lyrics`：应用自带歌词目录（`lyric::locate`）
 /// - `WebView2`：设置页 WebView2 用户数据（`settings::webview`）
-pub const MIGRATE_DIRS: &[&str] = &["lyrics-cache", "lyrics", "WebView2"];
+///
+/// v1.19.0（需求 9）起 `lyrics` **不在这个表里**：本地歌词默认目录固定在
+/// `<exe 同级>\lyrics`，与数据目录解耦，改数据目录时由
+/// [`migrate_lyrics_dir`] 单独搬到歌词目录。
+pub const MIGRATE_DIRS: &[&str] = &["lyrics-cache", "WebView2"];
 
 /// 启动入口：按配置初始化全局数据目录，按用户在设置页选择的选项执行
 /// 迁移 / 删除（弹窗选项在改目录时写入 pending_*，这里执行后复位）。
@@ -31,25 +38,43 @@ pub const MIGRATE_DIRS: &[&str] = &["lyrics-cache", "lyrics", "WebView2"];
 /// 初始化之前调用（`App::bootstrap` 满足该顺序）。会把本次实际生效目录
 /// 写回 `config.storage.active_data_dir` 并落盘（下次启动从那里迁出）。
 pub fn init_from_config(config: &mut crate::config::Config) {
+    // 配置根（config.json 所在）：迁移源的老默认位置仍是这里（v1.18.0 及更早）。
     let default_root = crate::platform::barline_dir();
+    // 新默认数据目录：v1.19.0 起是 `<exe 同级>\data`（不可写时回退配置根）。
+    let default_data = crate::platform::default_data_dir();
+    let lyrics_root = crate::platform::lyrics_dir();
     // 上次实际生效目录：active_data_dir 优先（支持自定义 A → B 切换），否则默认根
     let old_root = resolve_custom_dir(&config.storage.active_data_dir, &default_root)
         .unwrap_or_else(|| default_root.clone());
-    let new_root = data_dir_from_config(&config.storage.data_dir, &default_root);
+    let new_root = data_dir_from_config(&config.storage.data_dir, &default_data);
     crate::platform::set_data_dir(new_root.clone());
     let mut dirty = false;
     if old_root != new_root {
         let migrate = config.storage.pending_migrate;
         let delete_old = config.storage.pending_delete_old;
+        // v1.19.0（需求 9）：默认数据目录从 `%LOCALAPPDATA%\Barline` 换成
+        // `<exe 同级>\data`。老用户升级后的第一次启动**没有任何弹窗选择**
+        // （pending_* 都是 false），这时必须静默搬迁而不是当作「不迁移」：
+        // 卡片里显示的路径变了，缓存却留在旧位置会让「清空缓存」看起来失灵。
+        // 判据三条同时成立：用户没设自定义目录、旧位置就是老默认根、没有待执行选择。
+        // 静默搬迁**只搬不删**（旧文件夹原样留着，用户自己决定何时清）。
+        let silent = !migrate
+            && !delete_old
+            && config.storage.data_dir.trim().is_empty()
+            && old_root == default_root;
         crate::log_info!(
-            "数据目录：{} → {}（迁移={} 删除原文件={}）",
+            "数据目录：{} → {}（迁移={} 静默迁移={} 删除原文件={}）",
             old_root.display(),
             new_root.display(),
             migrate,
+            silent,
             delete_old
         );
-        if migrate {
+        if migrate || silent {
             for line in migrate_dirs(&old_root, &new_root) {
+                crate::log_info!("迁移：{line}");
+            }
+            for line in migrate_lyrics_dir(&old_root, &lyrics_root) {
                 crate::log_info!("迁移：{line}");
             }
             // 日志最后搬：迁移期间旧日志仍在写（记录迁移过程本身）
@@ -73,7 +98,7 @@ pub fn init_from_config(config: &mut crate::config::Config) {
                 ),
             }
         }
-        if !migrate && !delete_old {
+        if !migrate && !silent && !delete_old {
             crate::log_info!("按用户选择：不迁移、不删除原目录文件");
         }
         dirty = true;
@@ -95,6 +120,14 @@ pub fn init_from_config(config: &mut crate::config::Config) {
             crate::log_warn!("记录存储状态失败（不影响本次使用）：{e}");
         }
     }
+    // v1.19.0：目录不存在就建出来——设置页「数据目录 / 缓存位置 / 默认歌词目录」
+    // 不该显示一个不存在的路径。**必须在迁移之后**：`move_item` 见到已存在的
+    // 目标目录会按「两份都保留」跳过，先建目录等于把迁移废掉。
+    for dir in [&new_root, &lyrics_root] {
+        if let Err(e) = fs::create_dir_all(dir) {
+            crate::log_warn!("创建目录失败（{}）：{e}", dir.display());
+        }
+    }
     // v1.1.17 修复：无条件对齐日志路径。此前只在「发生迁移」时搬迁日志，
     // 而 logger 启动时永远在**默认根**打开文件——于是 active_data_dir 已经
     // 是自定义目录的后续启动中，日志一直写在默认根（「打开数据目录」看到的
@@ -102,8 +135,29 @@ pub fn init_from_config(config: &mut crate::config::Config) {
     crate::log::relocate(&new_root);
 }
 
-/// 删除 `root` 下除配置文件外的全部内容（用户在设置页明确选择后执行）。
+/// 把旧数据目录里的 `lyrics` 搬到歌词目录（v1.19.0 需求 9）。
 ///
+/// 本地歌词默认目录固定在 `<exe 同级>\lyrics`，不再随数据目录走；老版本的
+/// `%LOCALAPPDATA%\Barline\lyrics`（以及用户自定义数据目录下的 `lyrics`）
+/// 必须搬过去，否则用户攒下的 `.lrc` 会「凭空消失」。
+///
+/// 语义与 [`migrate_dirs`] 一致：**净搬**、目标已存在则跳过（两份都保留）、
+/// 失败只回报不中断。`old_root` 就是歌词目录时直接返回空（没有可搬的）。
+pub fn migrate_lyrics_dir(old_root: &Path, lyrics_root: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let src = old_root.join("lyrics");
+    if !src.is_dir() || src == lyrics_root {
+        return out;
+    }
+    match move_item(&src, lyrics_root) {
+        Ok(true) => out.push(format!("lyrics: 已迁移至 {}", lyrics_root.display())),
+        Ok(false) => out.push(String::from("lyrics: 目标已存在，跳过（两份都保留）")),
+        Err(e) => out.push(format!("lyrics: 迁移失败（{e}），已保留原目录")),
+    }
+    out
+}
+
+/// 删除 `root` 下除配置文件外的全部内容（用户在设置页明确选择后执行）。
 /// 永远豁免：`config.json`、`config.json.tmp`——删掉它们等于丢掉全部设置
 /// （损坏配置的 `.bad` 备份按「删干净」要求一并删除）。其余文件 / 子目录
 /// 一律删除，最后尝试把 `root` 本身也删掉（只有空目录才会成功）。
@@ -321,19 +375,49 @@ mod tests {
         let cache = old.join("lyrics-cache");
         fs::create_dir_all(&cache).unwrap();
         fs::write(cache.join("a.json"), "{}").unwrap();
-        let lyrics = old.join("lyrics");
-        fs::create_dir_all(&lyrics).unwrap();
-        fs::write(lyrics.join("歌.lrc"), "[00:01]x").unwrap();
+        let webview = old.join("WebView2");
+        fs::create_dir_all(&webview).unwrap();
+        fs::write(webview.join("Cookies"), "x").unwrap();
 
         let report = migrate_dirs(&old, &new);
         assert!(report.iter().any(|l| l.contains("已迁移")), "{report:?}");
         assert!(new.join("lyrics-cache").join("a.json").exists());
-        assert!(new.join("lyrics").join("歌.lrc").exists());
+        assert!(new.join("WebView2").join("Cookies").exists());
         // rename 路径：旧位置不再有原目录
         assert!(!cache.exists());
-        assert!(!lyrics.exists());
+        assert!(!webview.exists());
         let _ = fs::remove_dir_all(&old);
         let _ = fs::remove_dir_all(&new);
+    }
+
+    /// v1.19.0（需求 9）：`lyrics` 不再随数据目录走，单独搬到 exe 同级的歌词目录。
+    #[test]
+    fn migrate_lyrics_dir_moves_to_the_lyrics_root() {
+        let old = tmp("lyr_old");
+        // 目标目录尚未存在（`tmp` 建出来的只是父目录）——迁移应自己把目标建出来
+        let base = tmp("lyr_new");
+        let lyrics = base.join("lyrics");
+        let src = old.join("lyrics");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("歌.lrc"), "[00:01]x").unwrap();
+
+        let report = migrate_lyrics_dir(&old, &lyrics);
+        assert!(report.iter().any(|l| l.contains("已迁移")), "{report:?}");
+        assert!(lyrics.join("歌.lrc").exists());
+        assert!(!src.exists(), "净搬后旧歌词目录不该还在");
+        let _ = fs::remove_dir_all(&old);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// 歌词目录已经是当前默认目录（老用户没改过）→ 无可搬，返回空。
+    #[test]
+    fn migrate_lyrics_dir_noop_when_target_is_itself() {
+        let root = tmp("lyr_same");
+        let dir = root.join("lyrics");
+        fs::create_dir_all(&dir).unwrap();
+        assert!(migrate_lyrics_dir(&root, &dir).is_empty());
+        assert!(dir.exists());
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -2133,6 +2133,25 @@ impl App {
             }
             return;
         }
+        // v1.19.0（需求 9）：打开本地歌词默认目录（`<exe 同级>\lyrics`）。
+        // 它不属于 `config.lyrics.local_dirs`，所以不走上面的 openLyricsDir:<idx>。
+        if action == "openLyricsDefaultDir" {
+            let dir = crate::platform::lyrics_dir();
+            let w = to_wide(&dir.to_string_lossy());
+            // SAFETY: w 以 NUL 结尾且在本调用期间存活。
+            unsafe {
+                windows::Win32::UI::Shell::ShellExecuteW(
+                    None,
+                    windows::core::w!("open"),
+                    windows::core::PCWSTR(w.as_ptr()),
+                    windows::core::PCWSTR::null(),
+                    windows::core::PCWSTR::null(),
+                    windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
+                );
+            }
+            crate::log_info!("设置页：打开本地歌词默认目录 {}", dir.display());
+            return;
+        }
         match action {
             "openLogDir" => {
                 let dir = crate::platform::data_dir();

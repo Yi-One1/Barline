@@ -79,10 +79,13 @@ pwsh -NoProfile -File scripts\build.ps1 -Task package    # release 构建 + NSIS
 
 ## 配置文件
 
-- 配置 / 日志 / WebView2 用户数据默认在 `%LOCALAPPDATA%\Barline\`，可在设置里迁移到自定义数据目录（迁移后**日志也跟着走**，排查时先确认实际路径）
-  - `config.json`（损坏时自动回退默认值）
-  - `barline.log`
-  - `WebView2\`（设置页用户数据，便携不污染系统）
+- 配置 `config.json` 永远在 `%LOCALAPPDATA%\Barline\`（不随数据目录迁移）；数据 / 日志 / WebView2 用户数据默认在 **程序同级 `data\`**，本地歌词默认目录在 **程序同级 `lyrics\`**，两者都可在设置里改（日志跟数据目录走，排查时先确认实际路径）
+  - `%LOCALAPPDATA%\Barline\config.json`（损坏时自动回退默认值）
+  - `<exe 同级>\data\barline.log`
+  - `<exe 同级>\data\WebView2\`（设置页用户数据，便携不污染系统）
+  - `<exe 同级>\data\lyrics-cache\`（歌词磁盘缓存）
+  - `<exe 同级>\lyrics\`（本地歌词默认目录，放自己的 `.lrc`；卸载时不删）
+  - exe 所在目录不可写时，数据目录回退 `%LOCALAPPDATA%\Barline\`、歌词目录回退 `<数据目录>\lyrics\`
 - **环境变量** `BARLINE_WIDGET_HOST`：`taskbar`（默认，挂成任务栏子窗口）/ `popup`（回退为旧的独立顶层窗口）。仅在排查兼容性问题时需要手动设置
 - **安装版标记**：安装程序把目录写到 `HKCU\Software\Barline\InstallDir`；程序据此判断「安装版 / 便携版」。自动更新下载的安装包放在 `%TEMP%\barline-update-<版本>\`，校验通过才会执行，失败会删除半成品
 - **预览退出联动**：用 `1. 一键启动预览.bat` 启动时设置 `BARLINE_PREVIEW=1`，程序会附着到启动它的 cmd 窗口；关闭 cmd 窗口，曲栏随之退出。正常双击启动不受影响

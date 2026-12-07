@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-07 · 当前 **v1.18.0**（v1.19.0 分批改造进行中，见 §1.6）· 测试 **748 passed + 1 ignored（共 749）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-07 · 当前 **v1.18.0**（v1.19.0 分批改造进行中，见 §1.6）· 测试 **756 passed + 1 ignored（共 757）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/QuLan-Barline.git` · 分支 **main** |
 | 当前版本 | **v1.18.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc` 4 处 + `installer/barline.nsi` 默认值，必须同步） |
-| 质量 | 测试 **749 个**（748 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
+| 质量 | 测试 **757 个**（756 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → `target\nsis\曲栏Barline_v<版本>_setup.exe` + `.sha256`；发布包放 `dist\` |
@@ -122,8 +122,8 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | G1 | 窗口落地 + 命名文案（需求 1/2/3/5/7） | ✅ 已完成，已验收 |
 | G2 | 版式与控件细节（需求 4/6/11/16 + 15 删按钮） | ✅ 已完成，已验收 |
 | G3 | 快捷键禁用联动（需求 15 行为部分） | ✅ 已完成，已验收 |
-| G4 | 通用页行为改造（需求 12/13/14） | ✅ 已完成，待验收 |
-| G5 | 数据目录与本地歌词（需求 9/10） | ⏳ 待开始 |
+| G4 | 通用页行为改造（需求 12/13/14） | ✅ 已完成，已验收 |
+| G5 | 数据目录与本地歌词（需求 9/10） | ✅ 已完成，待验收 |
 | G6 | 标题栏更新提示 + 自动检查（需求 8） | ⏳ 待开始 |
 
 ### G1 窗口落地 + 命名文案（已完成）
@@ -163,6 +163,19 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 - **需求 14「双击三档」**：`DoubleClickAction{none, open_main, open_settings}`（`Default = OpenMain`，手写 `Serialize` 字符串 + `Deserialize` Visitor 同时接受 `bool`（true→open_main、false→none）与字符串），字段名 `general.double_click` 挂 `#[serde(alias = "double_click_open_settings")]`。`App::double_click_effects` 仍是唯一读点（`none` → 空 `Vec` = 零动作）。设置页由开关改为 `seg data-seg="double-click"` 三档，`setSegValue` / `bindSeg(..., "str")`。
 - **测试**：**748 passed + 1 ignored**（G4b 删掉 24 条只测 × 的用例、新增 3 条留白契约），clippy 0 警告。新增 `double_click_row_is_three_state_seg`、`start_minimized_row_exists_and_widget_toggle_is_gone`、`hotkey_page_lists_five_actions`（assets.rs）、`run_value_parsing_strips_quotes_and_flags` / `run_command_carries_autostart_flag` / `test_process_is_not_flagged_as_autostart_launch`（autostart.rs）、`tray_menu_has_no_toggle_widget_item`（tray.rs）；`double_click_action_truth_table` 覆盖三档真值表，`double_click_action_is_persisted_and_legacy_bool_is_accepted` 覆盖旧 `bool` 兼容；改写热键/托盘/`GeneralConfig` 相关 6 处断言（6 组 → 5 组、`toggle_checked` 删除）。
 - **验收要点**：设置「通用」页 → ① 三行（开机自启动 / 启动时最小化 / 双击小组件）顺序与文案；② 双击三档拨动后重开窗口仍保持；③ 托盘右键只剩「设置 / 拉黑或恢复 / 退出」；④ 快捷键页 5 行、无「显示 / 隐藏小组件」；⑤ 小组件右上角**不再有 ×**，原来那块留空（总宽与三键位置不变），双击那块等同双击空白；⑥ 勾掉「启动时最小化」并重启（自启拉起）才看得到主界面自动打开——手动启动不应弹窗。
+
+### G5 数据目录与本地歌词（已完成，待验收）
+
+- **需求 9「默认数据目录 / 歌词目录改到 exe 同级」**：
+  - `platform::default_data_dir()` = `<exe 同级>\data`；`platform::lyrics_dir()` = `<exe 同级>\lyrics`。两者都用「在父目录写探针文件」判可写（**故意不先把 `data/`、`lyrics/` 建出来**——`move_item` 见到已存在的目标会按「两份都保留」跳过，先建目录等于把迁移废掉）。exe 目录不可写时分别回退 `%LOCALAPPDATA%\Barline` 与 `<数据目录>\lyrics`。
+  - `config.json` **不动**：仍永远在 `%LOCALAPPDATA%\Barline`（用户裁决）。`storage::init_from_config` 的迁移源仍是这个老默认根，新默认目标换成 `default_data_dir()`。
+  - **老用户静默迁移**（用户裁决「只搬不删」）：`data_dir` 为空 + `active_data_dir == 老默认根` + 没有待执行的 `pending_*` 三条同时成立 → 自动 `migrate_dirs`（`lyrics-cache` / `WebView2`）+ `migrate_lyrics_dir`（`lyrics` → `<exe>\lyrics`）+ 日志搬迁，旧文件夹原样留着。用户明确点过「不迁移」时 `active_data_dir` 已是自定义目录，不会落进这条分支。
+  - `MIGRATE_DIRS` 去掉 `lyrics`（参见 `migrate_lyrics_dir`）。目录创建挪到迁移之后、`config.save()` 之后。
+  - 卸载询问（`installer\barline.nsi`）：`IfFileExists "$INSTDIR\data\*.*"` → `MessageBox ... IDYES data_done`，选「否」`RMDir /r "$INSTDIR\data"`。**`lyrics`（用户自己的 .lrc）永不删**，`RMDir "$INSTDIR"` 因此会失败、安装目录保留。
+- **需求 9「本地歌词默认目录」**：`lyric::locate::search_dirs` 改为「用户目录 → `platform::lyrics_dir()`」，**删掉 `%USERPROFILE%\Music`** 与旧的 `data_dir()/lyrics`；用户手动添加同一路径时去重。设置页「本地歌词目录」卡新增只读「默认目录」行（`#lyrics-default-dir`，点击 → `openLyricsDefaultDir` 打开文件夹），路径来自 `state.lyricsDir`（Rust 下发，JS 不拼）。
+- **需求 10「缓存卡片并入数据目录」**：删掉歌词分区整张「歌词磁盘缓存」卡；`#lyrics-cache-dir` / `-usage` / `-clear` / `-open` 原样搬进通用页新分组「数据与缓存」的同一张卡（数据目录在上、缓存在下）。`requestCacheStats` 的触发点从 `group-lyrics` 改到 `group-general`（`activateNav` 与首帧 state 两处）。
+- **测试**：**756 passed + 1 ignored**（共 757），clippy 0 警告。新增 `default_data_dir_is_exe_data_or_config_root` / `lyrics_dir_ends_with_lyrics`（platform）、`migrate_lyrics_dir_moves_to_the_lyrics_root` / `migrate_lyrics_dir_noop_when_target_is_itself`（storage）、`search_dirs_has_no_music_folder_and_keeps_user_first` / `search_dirs_dedupes_the_default_lyrics_dir`（locate）、`cache_card_is_merged_into_the_general_storage_card` / `lyrics_default_dir_row_is_wired`（assets）、`state_json` 增 `lyricsDir` 断言；改写 `migrate_moves_dirs_and_keeps_old_on_cross_volume`（`lyrics` 换成 `WebView2`）。
+- **验收要点**：① 便携版解压后首次启动，exe 同级出现 `data\` 与 `lyrics\`；`%LOCALAPPDATA%\Barline` 只剩 `config.json`（老用户的 `lyrics-cache` / `lyrics` / `WebView2` 已被搬走、旧文件仍在）；② 「通用 → 数据与缓存」卡：数据目录在上、缓存位置与占用在下，点路径能开文件夹，「清空缓存」可用；③ 歌词页「本地歌词目录」卡多一行「默认目录」，点开是 `<exe>\lyrics`；④ 往 `<exe>\lyrics` 放一个 `歌手 - 歌名.lrc` 能命中（不再读 `我的音乐`）；⑤ 卸载选「否」时 `data\` 被删、`lyrics\` 仍在。
 
 ---
 
@@ -309,7 +322,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **749 个测试**（748 passed + 1 ignored）。
+- 当前 **757 个测试**（756 passed + 1 ignored）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ---
