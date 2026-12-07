@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-07 · 当前 **v1.19.0**（已发布）· 测试 **757 passed + 1 ignored（共 758）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-08 · 当前 **v1.19.0**（v1.20.0 开发中）· 测试 **758 passed + 1 ignored（共 759）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/QuLan-Barline.git` · 分支 **main** |
 | 当前版本 | **v1.19.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc` 4 处 + `installer/barline.nsi` 默认值，必须同步） |
-| 质量 | 测试 **758 个**（757 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
+| 质量 | 测试 **759 个**（758 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → `target\nsis\曲栏Barline_v<版本>_setup.exe` + `.sha256`；发布包放 `dist\` |
@@ -196,6 +196,25 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
   - 自动更新用 `曲栏Barline_v1.19.0_setup.exe` + `.sha256`（与安装版同一文件）
 - **Release**：tag `v1.19.0` → 发布提交；GitHub 过滤中文前缀后资产为 `Barline_v1.19.0.exe`、`Barline_v1.19.0_portable.exe`、`Barline_v1.19.0_setup.exe`、`Barline_v1.19.0_setup.exe.sha256`；页面 https://github.com/Yi-One1/QuLan-Barline/releases/tag/v1.19.0 。
 - **旧客户端兼容**：自动更新仍按 `Barline_v<版本>_setup.exe` + `.sha256` 精确匹配；v1.17.0 起客户端优先读 GitHub 资产 digest。
+
+### 1.8 v1.20.0 分批改造（进行中，2026-12-08）
+
+用户提出 3 条界面改造，拆成 4 组，逐组「实现 → 补测试 → 全绿 → 文档 → 单提交 → 用户验收」。收尾、版本 bump、打包与 Release 等用户另行安排。
+
+| 组 | 内容 | 状态 |
+|---|---|---|
+| G1 | 外观主题色块改 32×24、圆角 8px 的 Apple 风格圆角矩形 | 🟡 待验收（测试 758 passed） |
+| G2 | 托盘右键菜单改为「主界面 / 设置 / 版本 vX.X.X（禁用） / 退出」 | ⬜ 未开始 |
+| G3 | 小组件菜单保留「显示歌词」，删 4 个背景项，底部改「主界面 / 设置 / 版本（禁用） / 退出」 | ⬜ 未开始 |
+| G4 | 小组件菜单按 Win11 任务栏菜单重做弹出位置、亚克力外观、动画与 hover | ⬜ 未开始 |
+
+#### G1 主题色块改圆角矩形（待验收）
+
+- `assets/ui/index.html`：`.accent-swatch` 从 `26×26`、`border-radius: 50%` 改为 `32×24`、`border-radius: 8px`；去掉 2px 透明边框，色块本体即 32×24；加 `flex: 0 0 auto` 防挤压，内描边用 `color-mix` 保持深浅主题都有轮廓。
+- 五块间距 `10px → 8px`（`5×32 + 4×8 = 192px`），仍在一行内；hover 缩放 `1.08 → 1.06`，避免相邻色块视觉重叠。
+- `src/settings/assets.rs` 新增 `accent_swatches_are_rounded_rectangles` 契约测试：锁 32×24、8px 圆角、禁止退回 50%、间距 8px。
+- 门禁：`-Task test` = **758 passed / 0 failed / 1 ignored（共 759）**；`-Task clippy` 0 警告。
+- 文档：`docs/PRD.md` §7.1「5 色圆点」改为「5 个圆角矩形色块（32×24、圆角 8px）」。
 
 ---
 

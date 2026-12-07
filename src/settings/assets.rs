@@ -95,6 +95,38 @@ mod tests {
         }
     }
 
+    /// v1.20.0 / G1：主题色块从圆形改为 Apple 风格圆角矩形。
+    ///
+    /// 尺寸与圆角是用户明确指定的观感（32×24、8px）；这里锁死 CSS，
+    /// 防止后续调布局时又退回 `border-radius: 50%` 或把色块压小。
+    #[test]
+    fn accent_swatches_are_rounded_rectangles() {
+        let at = INDEX_HTML
+            .find(".accent-swatch {")
+            .expect("缺 .accent-swatch 规则");
+        let block = &INDEX_HTML[at..(at + 320).min(INDEX_HTML.len())];
+        assert!(
+            block.contains("width: 32px; height: 24px"),
+            "主题色块必须是 32×24"
+        );
+        assert!(
+            block.contains("border-radius: 8px"),
+            "主题色块圆角必须是 8px（Apple 风格圆角矩形）"
+        );
+        assert!(
+            !block.contains("border-radius: 50%"),
+            "主题色块不得退回圆形"
+        );
+        let picker_at = INDEX_HTML
+            .find(".accent-picker {")
+            .expect("缺 .accent-picker 规则");
+        let picker = &INDEX_HTML[picker_at..(picker_at + 120).min(INDEX_HTML.len())];
+        assert!(
+            picker.contains("gap: 8px"),
+            "五个 32px 色块之间应为 8px 间距"
+        );
+    }
+
     /// v1.18.0 / G1：「自定义」磁贴的预览圆点必须跟随当前强调色，
     /// 与色块共用 `--raw-*`，不能再写死橙色。
     #[test]
