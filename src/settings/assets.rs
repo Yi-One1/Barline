@@ -646,6 +646,98 @@ mod tests {
 
     /// v1.19.0（需求 9）：本地歌词默认目录（`<exe 同级>\lyrics`）在设置页可见、可打开，
     /// 且路径由 Rust 下发（`state.lyricsDir`），JS 不拼路径。
+    /// v1.19.0（需求 8）：标题栏「新版本 vX.Y.Z」胶囊 +「更新」按钮 + 后台检查。
+    ///
+    /// 四件事一起锁：① 位置（版本号右侧、拖动区之前）；② 默认隐藏；
+    /// ③ 两个拖动处理器都跳过 `.titlebar-update`（否则点按钮 = 拖窗口）；
+    /// ④ 自动检查是「10 分钟节流 + 成功才写时间戳」，且没有定时器。
+    #[test]
+    fn titlebar_update_pill_and_auto_check_contract() {
+        // ① 版本号 → 胶囊 → 拖动区，顺序即「版本号右侧、在拖动条之前」
+        let version_at = INDEX_HTML.find("id=\"titlebar-version\"").expect("缺版本号");
+        let pill_at = INDEX_HTML.find("id=\"titlebar-update\"").expect("缺标题栏更新块");
+        let drag_at = INDEX_HTML.find("class=\"titlebar-drag\"").expect("缺拖动区");
+        assert!(version_at < pill_at && pill_at < drag_at, "胶囊必须在版本号右侧");
+        // ② 默认隐藏，只有发现新版本才显示
+        assert!(
+            INDEX_HTML.contains("id=\"titlebar-update\" hidden"),
+            "胶囊块默认必须 hidden"
+        );
+        for id in ["titlebar-update-pill", "titlebar-update-btn"] {
+            assert!(INDEX_HTML.contains(&format!("id=\"{id}\"")), "缺少 #{id}");
+        }
+        // ③ 拖动区外：mousedown 与 dblclick 两个处理器都要跳过
+        assert!(
+            INDEX_HTML.matches("closest(\".titlebar-update\")").count() >= 2,
+            "标题栏拖动 / 双击处理器必须都跳过 .titlebar-update"
+        );
+        // ④ 中英词条（胶囊是动态文本，词条供 JS 用，不挂 data-i18n）
+        for (key, zh, en) in [
+            ("update.pill", "新版本 v{version}", "New version v{version}"),
+            ("update.go", "更新", "Update"),
+        ] {
+            assert!(
+                INDEX_HTML.contains(&format!("\"{key}\": \"{zh}\"")),
+                "zh 缺词条 {key}"
+            );
+            assert!(
+                INDEX_HTML.contains(&format!("\"{key}\": \"{en}\"")),
+                "en 缺词条 {key}"
+            );
+        }
+        assert!(
+            INDEX_HTML.contains("data-i18n=\"update.go\""),
+            "「更新」按钮必须走 i18n"
+        );
+        // ⑤ 节流口径：10 分钟、成功才写、键名固定
+        assert!(
+            INDEX_HTML.contains("const UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000;"),
+            "节流必须是 10 分钟"
+        );
+        assert!(
+            INDEX_HTML.contains("const UPDATE_CHECK_KEY = \"barline.update.last_check_at\";"),
+            "缺节流时间戳键"
+        );
+        // 失败重试退避：不写 10 分钟时间戳，但 60 秒内不再重打 API（state 推送会反复调）
+        assert!(
+            INDEX_HTML.contains("const UPDATE_CHECK_RETRY_MS = 60 * 1000;"),
+            "缺失败重试退避"
+        );
+        assert!(
+            INDEX_HTML.contains("updateAutoCheckAttemptAt"),
+            "缺重试闸门变量"
+        );
+        // markUpdateChecked 只在 fetchLatestRelease 成功解析后调用一次
+        let fetch_fn = INDEX_HTML
+            .find("async function fetchLatestRelease()")
+            .expect("缺共享的拉取函数");
+        let auto_fn = INDEX_HTML
+            .find("async function autoCheckForUpdates()")
+            .expect("缺后台检查函数");
+        let fetch_body = &INDEX_HTML[fetch_fn..auto_fn];
+        assert!(
+            fetch_body.contains("markUpdateChecked();"),
+            "成功检查必须在 fetchLatestRelease 里写时间戳"
+        );
+        // ⑥ 触发点：窗口打开（state 分支）+ 聚焦 + 可见性恢复
+        assert!(
+            INDEX_HTML.contains("window.addEventListener(\"focus\", autoCheckForUpdates)"),
+            "缺窗口聚焦触发"
+        );
+        assert!(
+            INDEX_HTML.matches("autoCheckForUpdates();").count() >= 2,
+            "缺「窗口打开 / 可见性恢复」处的调用"
+        );
+        // ⑦ 静默失败：后台分支 catch 里不许改 updateCheckState
+        let catch_body = &INDEX_HTML[auto_fn..];
+        let catch_at = catch_body.find("} catch (_) {").expect("后台检查缺 catch");
+        let finally_at = catch_body.find("} finally {").expect("缺 finally");
+        assert!(
+            !catch_body[catch_at..finally_at].contains("updateCheckState ="),
+            "后台检查失败不许覆盖状态（保持静默）"
+        );
+    }
+
     #[test]
     fn lyrics_default_dir_row_is_wired() {
         assert!(

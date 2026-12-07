@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-07 · 当前 **v1.18.0**（v1.19.0 分批改造进行中，见 §1.6）· 测试 **756 passed + 1 ignored（共 757）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-07 · 当前 **v1.18.0**（v1.19.0 分批改造 6/6 组已完成，待 G6 验收后统一 bump）· 测试 **757 passed + 1 ignored（共 758）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/QuLan-Barline.git` · 分支 **main** |
 | 当前版本 | **v1.18.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc` 4 处 + `installer/barline.nsi` 默认值，必须同步） |
-| 质量 | 测试 **757 个**（756 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
+| 质量 | 测试 **758 个**（757 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → `target\nsis\曲栏Barline_v<版本>_setup.exe` + `.sha256`；发布包放 `dist\` |
@@ -124,7 +124,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | G3 | 快捷键禁用联动（需求 15 行为部分） | ✅ 已完成，已验收 |
 | G4 | 通用页行为改造（需求 12/13/14） | ✅ 已完成，已验收 |
 | G5 | 数据目录与本地歌词（需求 9/10） | ✅ 已完成，待验收 |
-| G6 | 标题栏更新提示 + 自动检查（需求 8） | ⏳ 待开始 |
+| G6 | 标题栏更新提示 + 自动检查（需求 8） | ✅ 已完成，待验收 |
 
 ### G1 窗口落地 + 命名文案（已完成）
 
@@ -176,6 +176,14 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 - **需求 10「缓存卡片并入数据目录」**：删掉歌词分区整张「歌词磁盘缓存」卡；`#lyrics-cache-dir` / `-usage` / `-clear` / `-open` 原样搬进通用页新分组「数据与缓存」的同一张卡（数据目录在上、缓存在下）。`requestCacheStats` 的触发点从 `group-lyrics` 改到 `group-general`（`activateNav` 与首帧 state 两处）。
 - **测试**：**756 passed + 1 ignored**（共 757），clippy 0 警告。新增 `default_data_dir_is_exe_data_or_config_root` / `lyrics_dir_ends_with_lyrics`（platform）、`migrate_lyrics_dir_moves_to_the_lyrics_root` / `migrate_lyrics_dir_noop_when_target_is_itself`（storage）、`search_dirs_has_no_music_folder_and_keeps_user_first` / `search_dirs_dedupes_the_default_lyrics_dir`（locate）、`cache_card_is_merged_into_the_general_storage_card` / `lyrics_default_dir_row_is_wired`（assets）、`state_json` 增 `lyricsDir` 断言；改写 `migrate_moves_dirs_and_keeps_old_on_cross_volume`（`lyrics` 换成 `WebView2`）。
 - **验收要点**：① 便携版解压后首次启动，exe 同级出现 `data\` 与 `lyrics\`；`%LOCALAPPDATA%\Barline` 只剩 `config.json`（老用户的 `lyrics-cache` / `lyrics` / `WebView2` 已被搬走、旧文件仍在）；② 「通用 → 数据与缓存」卡：数据目录在上、缓存位置与占用在下，点路径能开文件夹，「清空缓存」可用；③ 歌词页「本地歌词目录」卡多一行「默认目录」，点开是 `<exe>\lyrics`；④ 往 `<exe>\lyrics` 放一个 `歌手 - 歌名.lrc` 能命中（不再读 `我的音乐`）；⑤ 卸载选「否」时 `data\` 被删、`lyrics\` 仍在。
+
+### G6 标题栏更新提醒 + 后台检查（已完成，待验收）
+
+- **需求 8「标题栏胶囊」**：`titlebar-brand` 内、版本号右侧新增 `#titlebar-update`（默认 `hidden`）：「新版本 v{版本}」胶囊 +「更新」按钮。显示条件唯一 = 发现新版本；`renderTitlebarUpdate()` 挂在 `updateUi()` 开头，语言切换跟着变。
+- **拖动区外**：标题栏 `mousedown` / `dblclick` 都加 `closest(".titlebar-update")` 早退（否则点胶囊会变成拖窗口 / 双击最大化）。胶囊可点（`role=button`，Enter/Space 同效）→ 打开发布页；「更新」按钮 → `checkForUpdates()`，与关于页同一条动作（安装版直接下载安装、便携版开 release 页）。
+- **后台检查 + 节流**：`fetchLatestRelease()` 从 `checkForUpdates` 抽出共用；触发点 = 首次 / 每次 state（窗口打开必推一次）、`window` `focus`、`visibilitychange` 恢复可见。`UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000`，时间戳写 `localStorage["barline.update.last_check_at"]`（WebView2 数据目录持久化，关窗重开不重扫），**只有成功检查才写**；失败不写，但 60 秒 `updateAutoCheckAttemptAt` 闸门挡住「每推一次 state 重打一次 API」。后台失败静默，不覆盖关于页状态。
+- **测试**：**757 passed + 1 ignored**（共 758），clippy 0 警告。新增 `titlebar_update_pill_and_auto_check_contract`（assets.rs）：锁位置顺序（版本号 → 胶囊 → 拖动区）、默认 hidden、两个处理器都排除 `.titlebar-update`、中英词条、10 分钟常量与时间戳键、共享拉取函数里 `markUpdateChecked` 的位置、触发点与失败静默。内联 JS 另外用 `node --check` 过了一遍语法（页面契约测试不解析 JS）。
+- **验收要点**：① 当前已是 v1.18.0 最新版 → 标题栏**不出现**胶囊（这是正常的，别误判没做）；② 想看胶囊：`dist\` 里的旧版更直观——等 v1.19.0 包出来后，用旧版启动并打开设置窗口，聚焦后应出现「新版本 v1.19.0」+「更新」；③ 点胶囊 → 浏览器开发布页；点「更新」（安装版）→ 直接下载安装，便携版 → 开发布页；④ 胶囊和按钮能点、点它们不会拖动窗口，双击它们不会最大化；⑤ 断网后反复开关设置项，日志/网络里不应出现每次 state 都打 GitHub API 的请求。
 
 ---
 
@@ -322,7 +330,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **757 个测试**（756 passed + 1 ignored）。
+- 当前 **758 个测试**（757 passed + 1 ignored）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ---

@@ -2904,6 +2904,16 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 
 ---
 
+### 13.12 v1.19.0 G6：标题栏更新提醒 + 后台检查节流
+
+- **UI**：`titlebar-brand` 内、版本号之后新增 `#titlebar-update`（默认 `hidden`）：`#titlebar-update-pill`（胶囊文案 `update.pill` = 「新版本 v{version}」）+ `#titlebar-update-btn`（`update.go` = 「更新」）。显示条件唯一：`updateCheckState === "available" && latestRelease`，由 `renderTitlebarUpdate()` 在 `updateUi()` 开头刷新（语言切换也会跟着换）。
+- **拖动区外**：标题栏的 `mousedown` 与 `dblclick` 两个处理器都加 `closest(".titlebar-update")` 早退，否则点胶囊会被当作拖窗口 / 双击最大化。胶囊可点（`role=button`，Enter/Space 同效）→ `openReleases`；按钮 → `checkForUpdates()`，与关于页同一条动作（`available` 分支：安装版 `installUpdate`，便携版开 release 页）。
+- **共享拉取**：`checkForUpdates` 里的 `fetch` + 版本择优抽成 `fetchLatestRelease()`（只读 Releases API、`AbortSignal.timeout(10s)`、无定时器）；手动与后台共用，成功解析后统一 `markUpdateChecked()`。
+- **节流**：`UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000`，时间戳写 `localStorage["barline.update.last_check_at"]`（WebView2 数据目录持久化，关窗重开仍有效）。只有**成功检查**（HTTP OK 且解析完成）才写；失败不写，但 `UPDATE_CHECK_RETRY_MS = 60 * 1000` 的 `updateAutoCheckAttemptAt` 闸门挡住「每次 state 推送都重打 API」。
+- **触发**：首次 / 每次 `state` 消息（窗口打开必推一次）、`window` `focus`、`visibilitychange` 恢复可见。`autoCheckForUpdates()` 内部：未拿到 `state.version`、忙（checking/downloading/verifying/installing）、已有 `available`、距上次成功检查 <10 分钟、60 秒重试闸门、in-flight 六道守卫；失败静默（不改 `updateCheckState`，关于页状态不被后台覆盖）。
+
+---
+
 ## 14. 横切关注点
 
 ### 14.1 配置持久化

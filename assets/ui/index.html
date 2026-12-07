@@ -150,6 +150,27 @@ input[type="text"]:focus-visible { outline: none; }
   font-size: 11.5px; color: var(--text-3); white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+/* v1.19.0（需求 8）：标题栏「新版本 vX.Y.Z」胶囊 + 更新按钮。
+   注意它虽然长在 titlebar-brand 里，但**必须算拖动区之外**——标题栏的
+   mousedown / dblclick 两个处理器都跳过 .titlebar-update，否则点按钮会变成拖窗口。 */
+.titlebar-update { display: flex; align-items: center; gap: 6px; margin-left: var(--s2); }
+.titlebar-update[hidden] { display: none; }
+.update-pill {
+  height: 20px; padding: 0 8px; border-radius: 999px;
+  display: inline-flex; align-items: center;
+  font-size: 11.5px; font-weight: 600; white-space: nowrap;
+  color: var(--accent-text); font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  cursor: pointer;
+}
+.update-pill:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.update-go {
+  height: 22px; padding: 0 10px; border-radius: 6px; border: 1px solid transparent;
+  background: var(--accent); color: #fff;
+  font-size: 11.5px; font-weight: 600; cursor: pointer;
+}
+.update-go:hover { filter: brightness(1.06); }
+.update-go:active { filter: brightness(.94); }
 .titlebar-drag { flex: 1; height: 100%; }
 .win-controls { display: flex; height: 100%; }
 .win-btn {
@@ -642,6 +663,12 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
       <svg class="titlebar-logo" viewBox="0 0 96 96"><use href="#barline-logo"/></svg>
       <span class="titlebar-name" data-i18n="app.name">曲栏 Barline</span>
       <span class="titlebar-version" id="titlebar-version">—</span>
+      <!-- v1.19.0（需求 8）：有新版本才显示（默认 hidden）。胶囊点击开发布页，
+           按钮走与关于页一致的动作：安装版直接下载安装，便携版打开发布页 -->
+      <div class="titlebar-update" id="titlebar-update" hidden>
+        <span class="update-pill" id="titlebar-update-pill" role="button" tabindex="0">新版本 —</span>
+        <button type="button" class="update-go" id="titlebar-update-btn" data-i18n="update.go">更新</button>
+      </div>
     </div>
     <div class="titlebar-drag"></div>
     <div class="win-controls">
@@ -1288,7 +1315,9 @@ const I18N = {
     "update.error": "检查更新失败，请稍后重试。",
     "update.retry": "重试",
     "update.notes": "更新内容",
-    "update.noNotes": "未能获取更新内容，请到发布页查看。"
+    "update.noNotes": "未能获取更新内容，请到发布页查看。",
+    "update.pill": "新版本 v{version}",
+    "update.go": "更新"
   },
   en: {
     "app.name": "Barline",
@@ -1428,7 +1457,9 @@ const I18N = {
     "update.error": "Update check failed. Please try again later.",
     "update.retry": "Retry",
     "update.notes": "What's new",
-    "update.noNotes": "Could not load release notes; please check the release page."
+    "update.noNotes": "Could not load release notes; please check the release page.",
+    "update.pill": "New version v{version}",
+    "update.go": "Update"
   }
 };
 
@@ -1876,6 +1907,9 @@ function canAutoInstall() {
 }
 
 function updateUi() {
+  // 标题栏胶囊与关于页状态共用同一份 latestRelease：先刷它，再走到下面的
+  // 早退分支（关于页 DOM 不在也不影响标题栏）。
+  renderTitlebarUpdate();
   const status = document.getElementById("update-status");
   const btn = document.getElementById("check-update");
   const notes = document.getElementById("update-notes");
@@ -1935,6 +1969,120 @@ function updateUi() {
   }
 }
 
+/* ---------------- 标题栏「新版本」胶囊 + 后台检查（v1.19.0 需求 8） ----------------
+   胶囊只在「发现新版本」时出现：左边「新版本 vX.Y.Z」，右边「更新」按钮。
+   自动检查的触发点是窗口打开（首次 state）与窗口聚焦（focus / visibilitychange），
+   节流口径：**距上次成功检查 ≥ 10 分钟才重查**，否则直接用内存里的结果。
+   上次成功检查的时间戳记在 localStorage（WebView2 用户数据目录持久化）：
+   窗口关掉再开不该立刻重扫一次 GitHub API。失败不写时间戳、不弹错——
+   后台检查静默失败，关于页里手动点还有「重试」。 */
+const UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+/* 后台检查失败后的本地退避：失败不写 10 分钟时间戳（下次打开窗口还要再试），
+   但设置页每次推 state 都会调一次 autoCheck——没有这个 60 秒闸门，断网时
+   每次改个开关就会打一次 GitHub API。只挡「重试」，不挡「成功后的 10 分钟」。 */
+const UPDATE_CHECK_RETRY_MS = 60 * 1000;
+const UPDATE_CHECK_KEY = "barline.update.last_check_at";
+let updateAutoCheckInFlight = false;
+let updateAutoCheckAttemptAt = 0;
+
+function lastUpdateCheckAt() {
+  try {
+    return Number(localStorage.getItem(UPDATE_CHECK_KEY)) || 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+function markUpdateChecked() {
+  try {
+    localStorage.setItem(UPDATE_CHECK_KEY, String(Date.now()));
+  } catch (_) {
+    /* localStorage 不可用就退化成「本次页面生命周期内不重查」，不影响功能 */
+  }
+}
+
+function updateBusy() {
+  return (
+    updateCheckState === "checking" ||
+    updateCheckState === "downloading" ||
+    updateCheckState === "verifying" ||
+    updateCheckState === "installing"
+  );
+}
+
+function renderTitlebarUpdate() {
+  const box = document.getElementById("titlebar-update");
+  const pill = document.getElementById("titlebar-update-pill");
+  if (!box || !pill) return;
+  const show = updateCheckState === "available" && !!latestRelease;
+  box.hidden = !show;
+  if (show) {
+    pill.textContent = t("update.pill").replace("{version}", latestRelease.version);
+  }
+}
+
+/* 拉一次 GitHub Releases 并挑出比当前版本新的最高版本（不发通知、不碰 DOM）。
+   失败抛异常，由调用方决定「手动检查报错」还是「后台检查静默」。 */
+async function fetchLatestRelease() {
+  const res = await fetch(RELEASES_API, {
+    headers: { Accept: "application/vnd.github+json" },
+    // 用 AbortSignal.timeout 自带超时：页面契约只允许 toast 那一处定时器。
+    signal: AbortSignal.timeout(10000),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const list = await res.json();
+  const current = (state && parseVersion(state.version)) || [0, 0, 0];
+  let best = null;
+  for (const rel of Array.isArray(list) ? list : []) {
+    if (!rel || rel.draft || rel.prerelease) continue;
+    const parsed = parseVersion(rel.tag_name);
+    if (!parsed || compareVersion(parsed, current) <= 0) continue;
+    if (!best || compareVersion(parsed, best.parsed) > 0) {
+      const version = parsed.join(".");
+      const setupName = "Barline_v" + version + "_setup.exe";
+      const assets = Array.isArray(rel.assets) ? rel.assets : [];
+      const setup = assets.find((a) => a && a.name === setupName);
+      const sha = assets.find((a) => a && a.name === setupName + ".sha256");
+      best = {
+        parsed,
+        version,
+        notes: rel.body || "",
+        setupUrl: setup ? setup.browser_download_url : "",
+        // GitHub 资产元数据自带 digest（sha256:<hex>），优先用它校验
+        digest: setup && typeof setup.digest === "string" ? setup.digest : "",
+        shaUrl: sha ? sha.browser_download_url : "",
+      };
+    }
+  }
+  // 「成功检查」= HTTP 成功且解析完成，无论有没有新版本都记时间戳
+  markUpdateChecked();
+  return best;
+}
+
+/* 窗口打开 / 聚焦时的后台检查：不显示「正在检查」，不覆盖用户已看到的错误。 */
+async function autoCheckForUpdates() {
+  if (!state || !state.version) return;
+  if (updateBusy() || updateAutoCheckInFlight) return;
+  if (updateCheckState === "available") return; // 已经知道有新版本，等用户点更新
+  const last = lastUpdateCheckAt();
+  if (last && Date.now() - last < UPDATE_CHECK_INTERVAL_MS) return;
+  const now = Date.now();
+  if (updateAutoCheckAttemptAt && now - updateAutoCheckAttemptAt < UPDATE_CHECK_RETRY_MS) return;
+  updateAutoCheckAttemptAt = now;
+  updateAutoCheckInFlight = true;
+  try {
+    const best = await fetchLatestRelease();
+    latestRelease = best;
+    updateCheckState = best ? "available" : "latest";
+    updateUi();
+  } catch (_) {
+    // 后台检查静默失败：保持原状态（下次打开窗口会再试，失败不刷新时间戳）
+  } finally {
+    updateAutoCheckInFlight = false;
+  }
+}
+
 async function checkForUpdates() {
   // 发现新版本后，同一个按钮变成「立即更新」（安装版）或「打开发布页」（便携版）
   if (updateCheckState === "available") {
@@ -1971,40 +2119,8 @@ async function checkForUpdates() {
   updateUi();
 
   try {
-    const res = await fetch(RELEASES_API, {
-      headers: { Accept: "application/vnd.github+json" },
-      // 用 AbortSignal.timeout 自带超时：页面契约只允许 toast 那一处定时器。
-      signal: AbortSignal.timeout(10000),
-      cache: "no-store",
-    });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const list = await res.json();
-    const current = (state && parseVersion(state.version)) || [0, 0, 0];
-    let best = null;
-    for (const rel of Array.isArray(list) ? list : []) {
-      if (!rel || rel.draft || rel.prerelease) continue;
-      const parsed = parseVersion(rel.tag_name);
-      if (!parsed || compareVersion(parsed, current) <= 0) continue;
-      if (!best || compareVersion(parsed, best.parsed) > 0) {
-        const version = parsed.join(".");
-        const setupName = "Barline_v" + version + "_setup.exe";
-        const assets = Array.isArray(rel.assets) ? rel.assets : [];
-        const setup = assets.find((a) => a && a.name === setupName);
-        const sha = assets.find((a) => a && a.name === setupName + ".sha256");
-        best = {
-          parsed,
-          version,
-          notes: rel.body || "",
-          setupUrl: setup ? setup.browser_download_url : "",
-          // GitHub 资产元数据自带 digest（sha256:<hex>），优先用它校验
-          digest:
-            setup && typeof setup.digest === "string" ? setup.digest : "",
-          shaUrl: sha ? sha.browser_download_url : "",
-        };
-      }
-    }
-    latestRelease = best;
-    updateCheckState = best ? "available" : "latest";
+    latestRelease = await fetchLatestRelease();
+    updateCheckState = latestRelease ? "available" : "latest";
   } catch (e) {
     updateCheckState = "error";
   } finally {
@@ -2548,6 +2664,25 @@ document.getElementById("open-repo-btn").addEventListener("click", () => post({ 
 document.getElementById("open-issues").addEventListener("click", () => post({ type: "action", payload: "openIssues" }));
 document.getElementById("open-issues-btn").addEventListener("click", () => post({ type: "action", payload: "openIssues" }));
 document.getElementById("check-update").addEventListener("click", checkForUpdates);
+// v1.19.0（需求 8）：标题栏胶囊（开发布页）与「更新」按钮（与关于页同一条动作）
+const titlebarUpdatePill = document.getElementById("titlebar-update-pill");
+if (titlebarUpdatePill) {
+  const openReleasePage = () => post({ type: "action", payload: "openReleases" });
+  titlebarUpdatePill.addEventListener("click", openReleasePage);
+  titlebarUpdatePill.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openReleasePage();
+    }
+  });
+}
+const titlebarUpdateBtn = document.getElementById("titlebar-update-btn");
+if (titlebarUpdateBtn) titlebarUpdateBtn.addEventListener("click", checkForUpdates);
+// 窗口打开（首次 state）/ 聚焦时后台检查；节流与静默失败都在 autoCheckForUpdates 里
+window.addEventListener("focus", autoCheckForUpdates);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) autoCheckForUpdates();
+});
 // v1.8.0 / R2：打开歌词缓存目录（路径点击与按钮同一个动作）
 document.getElementById("lyrics-cache-dir").addEventListener("click", () => post({ type: "action", payload: "openLyricsCacheDir" }));
 document.getElementById("lyrics-cache-open").addEventListener("click", () => post({ type: "action", payload: "openLyricsCacheDir" }));
@@ -2616,6 +2751,8 @@ if (titlebarEl) {
   titlebarEl.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
     if (e.target && e.target.closest && e.target.closest(".win-controls")) return;
+    // v1.19.0（需求 8）：胶囊与「更新」按钮必须算拖动区之外
+    if (e.target && e.target.closest && e.target.closest(".titlebar-update")) return;
     const now = Date.now();
     if (now - lastTitlebarDown < 500) {
       lastTitlebarDown = 0;
@@ -2628,6 +2765,7 @@ if (titlebarEl) {
   });
   titlebarEl.addEventListener("dblclick", (e) => {
     if (e.target && e.target.closest && e.target.closest(".win-controls")) return;
+    if (e.target && e.target.closest && e.target.closest(".titlebar-update")) return;
     if (Date.now() - lastTitlebarToggle < 600) return;
     post({ type: "action", payload: "windowMaximizeToggle" });
   });
@@ -2654,6 +2792,9 @@ if (window.chrome && chrome.webview) {
         if (active && active.dataset.group) showRailPage(PAGE_OF[active.dataset.group]);
         if (active && active.dataset.group === "group-general") requestCacheStats();
       }
+      // v1.19.0（需求 8）：窗口打开 = 首次 state 送到；之后每次 state 推送也顺手
+      // 检一次（autoCheckForUpdates 内部按 10 分钟节流 + in-flight 守卫，只是个廉价判断）
+      autoCheckForUpdates();
     } else if (msg.type === "cacheStats") {
       // 重推直接覆盖（幂等）；这里**不**再发请求，避免自激
       cacheStats = msg.payload;
