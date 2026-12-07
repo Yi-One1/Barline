@@ -139,7 +139,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 
 - **自定义主题选中态**：五套 `--nav-sel` 由淡主题色 tint 改为 `#FFFFFF`，配 `--shadow` 读作白底卡片。
 - **恢复默认常显**：`.section-reset` 改常显描边小按钮（24px / `--ctl` 底 / `--ctl-border` 描边，与 `.btn.compact` 同规格）；`atDefaults` 时 `opacity: .45` + 不可点。
-- **左下「设置」按钮**：`width: fit-content` + `padding: 0 14px`（不再撑满 186px 左栏）；`rail-foot` 底部留 12px。
+- **左下「设置」按钮**：`rail-foot` 改 `padding: var(--s2) var(--s2) var(--s3)` —— 按钮收成 154px、水平居中，离下边界 12px；`.settings-entry` 本体仍 `width: 100%`（设置页「返回」共用同款，不受收窄影响，首轮验收 2026-12-07 纠正过这里）。
 - **不透明度数值**：移到滑轨右侧（定宽 40px 右对齐、等宽数字，带 %），拖动实时刷新，滑轨不被数字宽度带着跳。
 - **删「全部恢复默认」**：快捷键卡底部按钮与其词条删除，`hotkeys.reset` 配置路径同步从白名单移除（写入会被拒并记日志），整节恢复统一走右上角；逐行 `hotkeys.reset.<action>` 保留。
 - **测试**：新增 `layout_details_are_locked`（assets.rs，锁白底选中态 / 常显恢复按钮 / 按钮收窄 / 数值位置 / 按钮删除），改写 `reset_unknown_action_is_rejected`（现在断言整组重置被拒且不改配置）。**767 passed + 1 ignored**，clippy 0 警告。

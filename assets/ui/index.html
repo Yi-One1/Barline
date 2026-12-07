@@ -216,10 +216,13 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
 .settings-entry .ico svg { width: 16px; height: 16px; display: block; }
 .nav button.active .ico { opacity: 1; color: var(--accent-text); }
 .rail-top { display: flex; flex-direction: column; gap: var(--s2); margin-bottom: var(--s2); }
-.rail-foot { margin-top: auto; padding: var(--s2) 0 var(--s3); }
+/* 设置页顶部「返回」用 .settings-entry 原样（满宽 170px）；
+   功能页左下「设置」在带 s2 水平内边距的 .rail-foot 里，自然收成 154px 并水平居中
+   （参照 BarWright：186 左栏 → 16px 两侧留白，比满宽窄、比 fit-content 宽）。 */
+.rail-foot { margin-top: auto; padding: var(--s2) var(--s2) var(--s3); }
 .settings-entry {
   display: flex; align-items: center; gap: var(--s2);
-  width: fit-content; height: 32px; padding: 0 14px;
+  width: 100%; height: 32px; padding: 0 var(--s2);
   border: 1px solid var(--border-strong); border-radius: var(--radius-ctl);
   background: var(--card); color: var(--text-2);
   font-family: var(--font); font-size: 13px; text-align: left; cursor: pointer;

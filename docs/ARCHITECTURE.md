@@ -2873,7 +2873,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 
 - **自定义主题选中态**：五套 `--nav-sel` 由淡主题色 tint 改为 `#FFFFFF`，配合既有 `--shadow` 读作「白底卡片」；深色 / 浅色两档不变。
 - **恢复默认常显**：`.section-reset` 从「透明底 + 仅 hover 出边框」改为常显描边小按钮（24px 高、`--ctl` 底、`--ctl-border` 描边，与 `.btn.compact` 同规格）；`atDefaults` 时 `opacity: .45` + `cursor: default`，按钮仍在原位、只是不可点。
-- **左栏底部**：`.rail-foot` 的 padding 改为 `var(--s2) 0 var(--s3)`（离窗口下边界 12px），`.settings-entry` 改 `width: fit-content` + `padding: 0 14px`（不再撑满 186px）。
+- **左栏底部**：`.rail-foot` 的 padding 改为 `var(--s2) var(--s2) var(--s3)`——功能页「设置」按钮靠这 8px 水平内边距自然收成 154px 并**水平居中**（186 左栏 → 两侧各 16px），同时与窗口下边界留 12px。`.settings-entry` 本体保持 `width: 100%`，因为设置页顶部「返回」共用同一个类，不能为了收窄「设置」而把「返回」一起改窄。
 - **不透明度数值**：从左侧标签下的 `.desc` 移到滑轨右侧（`min-width: 40px` 右对齐、等宽数字），拖动时 `"50%"` 实时刷新；滑轨位置不随数字宽度跳动。
 - **快捷键卡**：删除底部「全部恢复默认」按钮与 `hotkeys.reset` 配置路径（白名单同步收紧，写入会被拒），整节恢复统一走右上角 `resetSection`；逐行 `hotkeys.reset.<action>` 保留。
 

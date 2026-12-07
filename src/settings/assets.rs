@@ -1255,16 +1255,21 @@ mod tests {
             "已是默认值时必须整体变淡且不可点"
         );
 
-        // ③ 设置入口收窄 + 抬高
+        // ③ 设置入口：宽度回满（不再 fit-content），靠底部容器 s2 内边距自然收成 154px 并居中；
+        //    设置页顶部「返回」共用同一个 .settings-entry，绝不能一起被改窄。
         let entry_at = INDEX_HTML.find(".settings-entry {").expect("缺 .settings-entry");
         let entry = &INDEX_HTML[entry_at..(entry_at + 260).min(INDEX_HTML.len())];
         assert!(
-            entry.contains("width: fit-content"),
-            "左下「设置」按钮必须按内容收窄，不能撑满左栏"
+            entry.contains("width: 100%"),
+            "「返回」与「设置」共用 .settings-entry，宽度必须是满宽（收窄只能靠容器内边距）"
         );
         assert!(
-            INDEX_HTML.contains(".rail-foot { margin-top: auto; padding: var(--s2) 0 var(--s3); }"),
-            "左栏底部要给「设置」按钮留出与窗口下边界的间距"
+            !entry.contains("width: fit-content"),
+            "不得再对 .settings-entry 本体做 fit-content 收窄（会把「返回」一起改窄）"
+        );
+        assert!(
+            INDEX_HTML.contains(".rail-foot { margin-top: auto; padding: var(--s2) var(--s2) var(--s3); }"),
+            "左栏底部必须左右各留 8px：设置按钮自然收成 154px 且水平居中，并与下边界留 12px"
         );
 
         // ④ 数值在滑轨右侧：同一行里 slider 之后紧跟百分比元素
