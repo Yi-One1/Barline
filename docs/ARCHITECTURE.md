@@ -2877,6 +2877,12 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **不透明度数值**：从左侧标签下的 `.desc` 移到滑轨右侧（`min-width: 40px` 右对齐、等宽数字），拖动时 `"50%"` 实时刷新；滑轨位置不随数字宽度跳动。
 - **快捷键卡**：删除底部「全部恢复默认」按钮与 `hotkeys.reset` 配置路径（白名单同步收紧，写入会被拒），整节恢复统一走右上角 `resetSection`；逐行 `hotkeys.reset.<action>` 保留。
 
+### 13.9 v1.19.0 G3：快捷键禁用联动
+
+- **联动规则**：`config.hotkeys.enabled == false` 时，`renderHotkeys` 计算 `off`：整行挂 `.dimmed`（opacity .45），行内「更改」与「↺」都写 `disabled`。
+- **录制收尾**：禁用态下若仍在录制，`renderHotkeys` 直接把 `recording` 置空并 `post({type:"record",payload:"stop"})`（Rust 侧热键此时处于挂起状态，漏收会让全局快捷键一直不可用）；`startRecord()` 首行再挡一次 `!state.config.hotkeys.enabled`，键盘或脚本触发也进不了录制。
+- **契约测试**：`hotkey_rows_follow_the_master_switch` 锁四处（`off` 来源、两个按钮 `disabled` + `dimmed`、录制收尾、`startRecord` 守卫）。
+
 ---
 
 ## 14. 横切关注点

@@ -1313,6 +1313,52 @@ mod tests {
         );
     }
 
+    /// **v1.19.0 / G3（需求 15）**：`启用全局快捷键` 关掉时，下方绑定行必须整体禁用。
+    ///
+    /// 这条锁的是「主开关 → 行控件」的联动，不锁具体文案：行内两个按钮都要写
+    /// `disabled`，整行要挂 `.dimmed`（否则看起来还能点），正在录制还要立刻收干净
+    /// （Rust 侧此时热键处于挂起状态，漏收会让全局快捷键一直不可用）。
+    #[test]
+    fn hotkey_rows_follow_the_master_switch() {
+        let at = INDEX_HTML
+            .find("function renderHotkeys(hk) {")
+            .expect("缺 renderHotkeys");
+        let tail: String = INDEX_HTML[at..].chars().take(3000).collect();
+        let body = tail.as_str();
+        assert!(
+            body.contains("const off = !hk.enabled;"),
+            "禁用态必须由主开关决定"
+        );
+        assert!(
+            body.contains("row.className = \"row\" + (off ? \" dimmed\" : \"\");"),
+            "禁用时整行必须挂 .dimmed（否则看不出不可点）"
+        );
+        assert!(body.contains("rec.disabled = off;"), "「更改」按钮必须禁用");
+        assert!(
+            body.contains("resetOne.disabled = off;"),
+            "行内「恢复默认」↺ 也必须禁用"
+        );
+        assert!(
+            body.contains("if (off && recording)")
+                && body.contains("post({ type: \"record\", payload: \"stop\" });"),
+            "关主开关时必须立刻结束正在进行的录制"
+        );
+        assert!(
+            INDEX_HTML.contains(".row.dimmed") || INDEX_HTML.contains(".group.dimmed, .row.dimmed"),
+            "必须存在 .row.dimmed 的视觉降级规则"
+        );
+
+        // 录制入口本身也要挡住禁用态（键盘 / 脚本触发绕不过按钮）
+        let start = INDEX_HTML
+            .find("function startRecord(action) {")
+            .expect("缺 startRecord");
+        let start_tail: String = INDEX_HTML[start..].chars().take(200).collect();
+        assert!(
+            start_tail.contains("if (!state.config.hotkeys.enabled) return;"),
+            "startRecord 必须在禁用态直接返回"
+        );
+    }
+
     #[test]
     fn nav_icons_are_geometric_svgs() {        // G3：左栏图标全部改为同风格的几何 SVG，不再依赖字符字形。
         for id in [

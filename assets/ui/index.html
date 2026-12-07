@@ -2279,10 +2279,17 @@ function renderHotkeys(hk) {
   const box = document.getElementById("hotkey-rows");
   box.innerHTML = "";
   const conflicts = new Set((state.conflicts || []).map((x) => x.action));
+  const off = !hk.enabled;
+  // 需求 15（v1.19.0 G3）：主开关关掉时，行内「更改 / ↺」全部禁用、整行变淡；
+  // 若正好在录制，必须立刻收干净——否则 Rust 侧热键一直挂在「暂停」状态。
+  if (off && recording) {
+    recording = null;
+    post({ type: "record", payload: "stop" });
+  }
 
   ACTIONS.forEach((action) => {
     const row = document.createElement("div");
-    row.className = "row";
+    row.className = "row" + (off ? " dimmed" : "");
 
     const left = document.createElement("div");
     const label = document.createElement("div");
@@ -2307,6 +2314,7 @@ function renderHotkeys(hk) {
     const rec = document.createElement("button");
     rec.className = "btn";
     rec.textContent = t("hotkeys.record");
+    rec.disabled = off;
     rec.addEventListener("click", () => startRecord(action));
 
     // v1.2.3（G4）：本行「恢复默认」——↺ 图标按钮，hover 提示走 title + aria-label
@@ -2318,6 +2326,7 @@ function renderHotkeys(hk) {
     const resetLabel = t("hotkeys.reset_one");
     resetOne.title = resetLabel;
     resetOne.setAttribute("aria-label", resetLabel);
+    resetOne.disabled = off;
     resetOne.addEventListener("click", () => {
       if (recording) stopRecord();
       set("hotkeys.reset." + action, true);
@@ -2334,6 +2343,8 @@ function renderHotkeys(hk) {
 
 /* ---------------- 快捷键录制 ---------------- */
 function startRecord(action) {
+  // 禁用态双保险：按钮已 disabled，这里再挡一次（键盘 / 脚本触发也不会误进录制）
+  if (!state.config.hotkeys.enabled) return;
   if (recording) stopRecord();
   recording = action;
   post({ type: "record", payload: "start" });   // 让 Rust 挂起全局热键

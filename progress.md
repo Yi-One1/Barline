@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-07 · 当前 **v1.18.0**（v1.19.0 分批改造进行中，见 §1.6）· 测试 **767 passed + 1 ignored（共 768）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-07 · 当前 **v1.18.0**（v1.19.0 分批改造进行中，见 §1.6）· 测试 **768 passed + 1 ignored（共 769）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -120,8 +120,8 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 | 组 | 内容 | 状态 |
 |---|---|---|
 | G1 | 窗口落地 + 命名文案（需求 1/2/3/5/7） | ✅ 已完成，已验收 |
-| G2 | 版式与控件细节（需求 4/6/11/16 + 15 删按钮） | ✅ 已完成，待验收 |
-| G3 | 快捷键禁用联动（需求 15 行为部分） | ⏳ 待开始 |
+| G2 | 版式与控件细节（需求 4/6/11/16 + 15 删按钮） | ✅ 已完成，已验收 |
+| G3 | 快捷键禁用联动（需求 15 行为部分） | ✅ 已完成，待验收 |
 | G4 | 通用页行为改造（需求 12/13/14） | ⏳ 待开始 |
 | G5 | 数据目录与本地歌词（需求 9/10） | ⏳ 待开始 |
 | G6 | 标题栏更新提示 + 自动检查（需求 8） | ⏳ 待开始 |
@@ -142,7 +142,14 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 - **左下「设置」按钮**：`rail-foot` 改 `padding: var(--s2) var(--s2) var(--s3)` —— 按钮收成 154px、水平居中，离下边界 12px；`.settings-entry` 本体仍 `width: 100%`（设置页「返回」共用同款，不受收窄影响，首轮验收 2026-12-07 纠正过这里）。
 - **不透明度数值**：移到滑轨右侧（定宽 40px 右对齐、等宽数字，带 %），拖动实时刷新，滑轨不被数字宽度带着跳。
 - **删「全部恢复默认」**：快捷键卡底部按钮与其词条删除，`hotkeys.reset` 配置路径同步从白名单移除（写入会被拒并记日志），整节恢复统一走右上角；逐行 `hotkeys.reset.<action>` 保留。
-- **测试**：新增 `layout_details_are_locked`（assets.rs，锁白底选中态 / 常显恢复按钮 / 按钮收窄 / 数值位置 / 按钮删除），改写 `reset_unknown_action_is_rejected`（现在断言整组重置被拒且不改配置）。**767 passed + 1 ignored**，clippy 0 警告。
+- **测试**：新增 `layout_details_are_locked`（assets.rs，锁白底选中态 / 常显恢复按钮 / 按钮收窄 / 数值位置 / 按钮删除），改写 `reset_unknown_action_is_rejected`（现在断言整组重置被拒且不改配置）。
+- **验收返工（2026-12-07）**：「返回」与「设置」共用 `.settings-entry`，首版 `fit-content` 把「返回」一起改窄。改为本体回满宽、`.rail-foot` 加左右 8px 内边距——「设置」自然收成 154px 水平居中，「返回」恢复 170px。
+
+### G3 快捷键禁用联动（已完成）
+
+- `renderHotkeys` 按 `hk.enabled` 计算 `off`：整行挂 `.dimmed`，「更改」与行内「↺」都 `disabled`。
+- 禁用态下若正在录制 → 立即清 `recording` 并 `post` 停止（Rust 侧热键挂起状态必须收干净）；`startRecord()` 首行再挡一次，键盘/脚本触发也进不了录制。
+- **测试**：新增 `hotkey_rows_follow_the_master_switch`（assets.rs）。**768 passed + 1 ignored**，clippy 0 警告。
 
 ---
 
@@ -289,7 +296,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **768 个测试**（767 passed + 1 ignored）。
+- 当前 **769 个测试**（768 passed + 1 ignored）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ---
