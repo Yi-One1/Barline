@@ -2,11 +2,14 @@
 //!
 //! ## 为什么托盘要自己的窗口
 //!
-//! `Shell_NotifyIconW` 的回调消息发给我们指定的 `HWND`，而右键菜单需要
-//! `SetForegroundWindow` + `TrackPopupMenuEx` 才能「点别处自动消失」。
-//! 小组件窗口是 `WS_EX_NOACTIVATE`（**按设计不抢焦点**），拿它当宿主菜单会飘；
-//! 消息窗是 `HWND_MESSAGE`（没有 Z 序，无法前台化）。
+//! `Shell_NotifyIconW` 的回调消息发给我们指定的 `HWND`，而「点别处自动消失」需要
+//! 一个能前台化的窗口来持有捕获/焦点。小组件窗口是 `WS_EX_NOACTIVATE`
+//! （**按设计不抢焦点**），消息窗是 `HWND_MESSAGE`（没有 Z 序，无法前台化）。
 //! 所以托盘自己建一个**隐藏的普通顶层窗口**，专管图标与菜单。
+//!
+//! v1.20.0（G5）起托盘右键菜单**不再用系统原生 `TrackPopupMenuEx`**，而是复用
+//! [`super::menu`] / [`super::flyout`] 的那一套自绘 Win11 jump list 菜单——两处
+//! 右键菜单逐项一致，只有弹出锚点不同（这里贴托盘图标）。
 //!
 //! ## Explorer 重启
 //!
@@ -14,21 +17,16 @@
 //! 收到（`App::on_taskbar_created`），那里会回调 [`Tray::add`] 重加图标。
 
 use windows::core::{w, PCWSTR, Result};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Shell::{
     Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_WARNING, NIM_ADD,
     NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DefWindowProcW, DestroyMenu, DestroyWindow, GetCursorPos,
-    GetSystemMetrics, GetWindowLongPtrW, LoadImageW, PostMessageW, RegisterClassW,
-    SetForegroundWindow, TrackPopupMenuEx, GWLP_USERDATA, IMAGE_ICON, LR_DEFAULTCOLOR, MF_CHECKED,
-    MF_ENABLED, MF_GRAYED, MF_STRING, MF_UNCHECKED, SM_CXSMICON, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-    WM_DISPLAYCHANGE, WM_LBUTTONDBLCLK, WM_NULL, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_THEMECHANGED,
-    WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    DefWindowProcW, DestroyWindow, GetSystemMetrics, GetWindowLongPtrW, LoadImageW, RegisterClassW,
+    GWLP_USERDATA, IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXSMICON, WM_DISPLAYCHANGE, WM_LBUTTONDBLCLK,
+    WM_RBUTTONUP, WM_SETTINGCHANGE, WM_THEMECHANGED, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
-
-use crate::event::TrayCommand;
 use crate::i18n::{self, Lang};
 use crate::platform::wide::to_wide;
 
@@ -41,51 +39,6 @@ const TRAY_UID: u32 = 1;
 /// `render::icon_geom` 生成，所以托盘上的双音符与小组件里的逐像素同源。
 const ICON_DARK_ID: usize = 1;
 const ICON_LIGHT_ID: usize = 2;
-/// 菜单命令 id。
-const CMD_MAIN: usize = 100;
-const CMD_OPEN: usize = 101;
-/// 只读版本行：永远禁用，`TrackPopupMenuEx` 不会返回它。
-const CMD_VERSION: usize = 102;
-const CMD_QUIT: usize = 103;
-
-/// 一条托盘菜单项。文案与顺序集中在这里，`show_menu` 只负责画。
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct TrayMenuItem {
-    label: String,
-    id: usize,
-    enabled: bool,
-}
-
-/// 托盘菜单的唯一模型（v1.20.0 / G2）。
-///
-/// 四项固定为：主界面 / 设置 / 版本 vX.Y.Z（禁用） / 退出。
-/// 不再有「拉黑/恢复当前应用」——媒体筛选统一在设置页操作。
-fn menu_items(lang: Lang, version: &str) -> [TrayMenuItem; 4] {
-    let version_label = format!("{} v{version}", i18n::t(lang, "menu.version"));
-    [
-        TrayMenuItem {
-            label: i18n::t(lang, "menu.main").to_string(),
-            id: CMD_MAIN,
-            enabled: true,
-        },
-        TrayMenuItem {
-            label: i18n::t(lang, "menu.settings").to_string(),
-            id: CMD_OPEN,
-            enabled: true,
-        },
-        TrayMenuItem {
-            label: version_label,
-            id: CMD_VERSION,
-            enabled: false,
-        },
-        TrayMenuItem {
-            label: i18n::t(lang, "menu.quit").to_string(),
-            id: CMD_QUIT,
-            enabled: true,
-        },
-    ]
-}
-
 /// 按「任务栏是否深色」选图标资源 id。
 ///
 /// 纯函数：深色任务栏必须配**浅色字形**，否则黑色图标在深色托盘上等于隐形。
@@ -283,54 +236,7 @@ impl Tray {
 }
 
 impl Tray {
-    /// 弹出右键菜单并返回选中的命令。
-    ///
-    /// v1.20.0（G2）：菜单固定为「主界面 / 设置 / 版本 vX.Y.Z（禁用） / 退出」，
-    /// 版本行只读，不再有「拉黑/恢复当前应用」。
-    pub fn show_menu(&self, lang: Lang, version: &str) -> Option<TrayCommand> {
-        // SAFETY: 菜单句柄由本函数创建并在末尾销毁；所有字符串缓冲在调用期间存活。
-        unsafe {
-            let menu = CreatePopupMenu().ok()?;
-            for item in menu_items(lang, version) {
-                append(menu, &item.label, item.id, false, item.enabled);
-            }
-
-            // MSDN：弹出前必须把宿主窗口设为前台，否则点别处菜单不消失。
-            // 宿主是隐藏窗口时 SetForegroundWindow 可能失败，这里显式记日志便于诊断。
-            // 先抢前台（用户正在操作别的程序时 SetForegroundWindow 会被拒）
-            crate::platform::force_foreground(self.hwnd);
-            let fg_ok = SetForegroundWindow(self.hwnd).as_bool();
-            let mut pt = POINT::default();
-            let _ = GetCursorPos(&mut pt);
-            crate::log_info!(
-                "托盘菜单：SetForegroundWindow={fg_ok} 光标=({},{})",
-                pt.x,
-                pt.y
-            );
-            let cmd = TrackPopupMenuEx(
-                menu,
-                (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
-                pt.x,
-                pt.y,
-                self.hwnd,
-                None,
-            )
-            .0 as usize;
-            crate::log_info!("托盘菜单返回 cmd={cmd}");
-            // 菜单关闭后补一条空消息，修复「菜单残留」的经典问题
-            let _ = PostMessageW(Some(self.hwnd), WM_NULL, WPARAM(0), LPARAM(0));
-            let _ = DestroyMenu(menu);
-
-            match cmd {
-                CMD_MAIN => Some(TrayCommand::OpenMain),
-                CMD_OPEN => Some(TrayCommand::OpenSettings),
-                CMD_QUIT => Some(TrayCommand::Quit),
-                _ => None,
-            }
-        }
-    }
-
-    /// 组装 `NOTIFYICONDATAW`。
+/// 组装 `NOTIFYICONDATAW`。
     fn data(&self, lang: Lang) -> NOTIFYICONDATAW {
         let mut d = NOTIFYICONDATAW {
             cbSize: core::mem::size_of::<NOTIFYICONDATAW>() as u32,
@@ -363,27 +269,6 @@ fn copy_into(dst: &mut [u16], src: &str) {
     let wide = to_wide(src);
     let n = wide.len().min(dst.len());
     dst[..n].copy_from_slice(&wide[..n]);
-}
-
-/// 追加一个菜单项（v1.9.0 / G7：扩成五参）。
-///
-/// `checked` 为真时带勾；`enabled == false` 时置灰（`MF_GRAYED`）。
-/// `MF_UNCHECKED` 与 `MF_GRAYED` 都是 0 值，直接 `|` 无副作用。
-fn append(
-    menu: windows::Win32::UI::WindowsAndMessaging::HMENU,
-    label: &str,
-    id: usize,
-    checked: bool,
-    enabled: bool,
-) {
-    let wide = to_wide(label);
-    let flags = MF_STRING
-        | if checked { MF_CHECKED } else { MF_UNCHECKED }
-        | if enabled { MF_ENABLED } else { MF_GRAYED };
-    // SAFETY: menu 有效；wide 在调用期间存活且以 NUL 结尾。
-    unsafe {
-        let _ = AppendMenuW(menu, flags, id, PCWSTR(wide.as_ptr()));
-    }
 }
 
 /// child 宿主需要由顶层窗口代收的广播（v1.15.0 / G4）。
@@ -471,53 +356,43 @@ pub fn is_double_click(lparam: LPARAM) -> bool {
 mod tests {
     use super::*;
 
-    /// v1.20.0 / G2：托盘菜单固定四项，顺序与禁用态一起锁死。
+    /// v1.20.0（G5）：托盘右键菜单不再自带一套模型，而是与小组件**共用**
+    /// `ui::menu::menu_items`（逐项一致，只有弹出锚点不同）。
     ///
-    /// v1.3.1 → v1.19.0 的「显示 / 隐藏小组件」菜单项已整项删除；本版又把
-    /// 「拉黑 / 恢复当前应用」移出托盘——媒体筛选只留设置页入口。
+    /// 锁两件事：① 托盘源码里不许再出现系统原生菜单 API（那会绕过自绘 flyout，
+    /// 也会让菜单多出第二份外观/行为）；② 共用模型的五项与顺序保持稳定。
+    /// 历史：v1.3.1 → v1.19.0 的「显示 / 隐藏小组件」已整项删除；G2 又把
+    /// 「拉黑 / 恢复当前应用」移出菜单——媒体筛选只留设置页入口。
     #[test]
-    fn tray_menu_has_exactly_four_items_in_order() {
-        let items = menu_items(Lang::Zh, "1.20.0");
-        assert_eq!(items.len(), 4, "托盘菜单必须恰好四项");
-
-        assert_eq!(items[0].label, "主界面");
-        assert_eq!(items[0].id, CMD_MAIN);
-        assert!(items[0].enabled, "主界面必须可点");
-
-        assert_eq!(items[1].label, "设置");
-        assert_eq!(items[1].id, CMD_OPEN);
-        assert!(items[1].enabled, "设置必须可点");
-
-        assert_eq!(items[2].label, "版本 v1.20.0");
-        assert_eq!(items[2].id, CMD_VERSION);
-        assert!(!items[2].enabled, "版本行必须禁用（只读）");
-
-        assert_eq!(items[3].label, "退出");
-        assert_eq!(items[3].id, CMD_QUIT);
-        assert!(items[3].enabled, "退出必须可点");
-
-        // 旧的托盘入口不能再出现：拉黑/恢复、显示/隐藏
-        for gone in [
-            "拉黑当前应用",
-            "恢复当前应用",
-            "显示小组件",
-            "隐藏小组件",
-        ] {
+    fn tray_menu_shares_the_widget_model() {
+        let src = include_str!("tray.rs");
+        let body = &src[..src.find("#[cfg(test)]").expect("必须有测试模块")];
+        // 注释里会解释「为什么不用 TrackPopupMenuEx」，判据只看代码行。
+        let code: String = body
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for gone in ["CreatePopupMenu", "TrackPopupMenuEx", "AppendMenuW"] {
+            assert!(!code.contains(gone), "托盘不许再用系统原生菜单：{gone}");
+        }
+        let items = super::super::menu::menu_items(
+            &crate::config::Config::default(),
+            Lang::Zh,
+            "1.20.0",
+        );
+        assert_eq!(items.len(), 5, "两处共用的菜单是五项");
+        assert_eq!(items[0].label, "显示歌词");
+        assert_eq!(items[1].label, "主界面");
+        assert_eq!(items[2].label, "设置");
+        assert_eq!(items[3].label, "版本 v1.20.0");
+        assert_eq!(items[4].label, "退出");
+        for gone in ["拉黑当前应用", "恢复当前应用", "显示小组件", "隐藏小组件"] {
             assert!(
                 !items.iter().any(|i| i.label == gone),
-                "托盘菜单仍残留旧项：{gone}"
+                "菜单仍残留旧项：{gone}"
             );
         }
-    }
-
-    /// 托盘菜单英文文案也要跟着语言切换，版本号仍取编译期版本。
-    #[test]
-    fn tray_menu_is_bilingual_and_versioned() {
-        let items = menu_items(Lang::En, "1.20.0");
-        assert_eq!(items[0].label, "Main window");
-        assert_eq!(items[1].label, "Settings");
-        assert_eq!(items[2].label, "Version v1.20.0");
-        assert_eq!(items[3].label, "Quit");
     }
 
     #[test]

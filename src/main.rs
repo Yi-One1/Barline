@@ -81,6 +81,10 @@ fn main() {
 
     // ---- 1. 日志（必须最先）----
     log::init();
+    // panic 也要落盘：这是 Windows GUI 程序，没有控制台，默认的 panic 输出没人看得见。
+    // v1.20.0 / G5 就是靠「日志里没有『菜单弹出』」才定位到 `SetCapture` 那行的
+    // use-after-free——有了这条，下次再有崩溃能直接拿到位置。
+    install_panic_log();
     log_info!(
         "================ 曲栏 Barline v{} 启动 ================",
         env!("CARGO_PKG_VERSION")
@@ -135,6 +139,24 @@ fn main() {
     log_info!("进程退出，退出码 {exit_code}");
     log::flush();
     std::process::exit(exit_code);
+}
+
+/// 把 panic 也写进日志文件，并保留默认输出。
+///
+/// `windows_subsystem = "windows"` 下没有控制台，默认的 panic 打在 stderr 上等于消失；
+/// 真机崩溃时只能看到「日志突然断在某一行」。有了这条，日志里会直接出现
+/// `panic: <message> @ <file>:<line>`，定位不用再靠猜。
+fn install_panic_log() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}", l.file(), l.line()))
+            .unwrap_or_else(|| "?".to_owned());
+        crate::log_err!("panic: {info} @ {location}");
+        log::flush();
+        previous(info);
+    }));
 }
 
 /// 不引入额外依赖地拿到编译器版本：`rustc` 的版本在编译期不可直接读取，

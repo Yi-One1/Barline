@@ -155,15 +155,14 @@ impl HotkeyAction {
     ];
 }
 
-/// 托盘菜单命令。
+/// 托盘图标的非菜单动作。
 ///
-/// v1.20.0（G2）：菜单固定为「主界面 / 设置 / 版本（禁用） / 退出」；
-/// 原「拉黑/恢复当前应用」项已删除，媒体筛选统一走设置页。
+/// v1.20.0（G5）：托盘的右键**菜单**已改成与小组件共用同一套自绘菜单，
+/// 选中结果走 `MenuCommand`（`WM_BARLINE_MENU_DONE`），不再回来这里；
+/// 只剩「左键双击 = 打开设置」这一条，所以枚举收成一个变体。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayCommand {
-    OpenMain,
     OpenSettings,
-    Quit,
 }
 
 /// 小组件窗口内部状态机产出、需要进入 `reduce` 的语义化输入。

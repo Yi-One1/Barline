@@ -30,9 +30,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowLongPtrW, KillTimer, MessageBoxW, PostMessageW, PostQuitMessage, SetTimer,
-    GWL_EXSTYLE, IDYES, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO, WS_EX_TOPMOST,
+    GetCursorPos, GetWindowLongPtrW, KillTimer, MessageBoxW, PostMessageW, PostQuitMessage,
+    SetTimer, GWL_EXSTYLE, IDYES, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO, WS_EX_TOPMOST,
 };
+use windows::Win32::Foundation::POINT;
 
 use crate::config::Config;
 use crate::event::{
@@ -298,6 +299,15 @@ pub struct App {
     /// 右键菜单正在打开（v1.1.14 问题 12）：期间暂停 `ensure_on_top`——
     /// 1s 心跳把 topmost 的小组件抬到菜单之上会遮住菜单内容
     menu_open: bool,
+    /// 当前那份菜单的窗口句柄（v1.20.0 / G5）：0 表示没有。
+    ///
+    /// 用途一：菜单开着时又右键 → `flyout::close_now` 立刻关旧、再按新锚点开新。
+    /// 用途二：`WM_BARLINE_MENU_DONE` 的 `lparam` 会和它比对，对不上说明是**旧菜单**
+    /// 迟到的「已关闭」（被我们直接销毁那份），整条忽略，免得把新菜单的状态打乱。
+    menu_hwnd: HWND,
+    /// 当前这份菜单是从哪儿弹出来的（v1.20.0 / G5）：只用于诊断日志，
+    /// 「该关谁 / 该开谁」已经统一成 `menu_hwnd` 一套。
+    menu_origin: menu::MenuOrigin,
     /// 右键菜单的屏幕锚点（v1.20.0 / G4）：`WM_RBUTTONUP` 只记录锚点并投递
     /// `WM_BARLINE_MENU`，真正的同步菜单循环在后续消息里跑，避免 Explorer 的
     /// `SendMessage` 与抢前台互相等待。
@@ -566,6 +576,8 @@ impl App {
             skipped_frames: 0,
             geom_failed: false,
             menu_open: false,
+            menu_hwnd: HWND::default(),
+            menu_origin: menu::MenuOrigin::Widget,
             pending_menu: None,
             capture_frozen: false,
             capture_name: crate::platform::capture::ProcessNameCache::new(),
@@ -1279,16 +1291,13 @@ impl App {
             return Some(LRESULT(0));
         }
         if crate::ui::tray::is_right_up(lparam) {
-            crate::log_info!("托盘回调：右键抬起，弹菜单");
-            let cmd = self.tray.as_ref().and_then(|t| {
-                // v1.20.0（G2）：托盘菜单固定四项，文案 / 顺序由 `ui::tray` 组装；
-                // 版本号取编译期版本，显示为「版本 vX.Y.Z」且禁用。
-                t.show_menu(self.lang, env!("CARGO_PKG_VERSION"))
-            });
-            if let Some(cmd) = cmd {
-                let effects = self.reduce(AppEvent::TrayCommand(cmd));
-                self.apply(effects);
-            }
+            // v1.20.0（G5）：托盘右键与小组件共用**同一套自绘菜单**（逐项一致），
+            // 唯一差别是弹出锚点——这里取托盘图标上的光标位置。
+            let mut pt = POINT::default();
+            // SAFETY: 纯查询，无副作用；失败时 pt 保持 (0,0)，菜单会落左上角。
+            let _ = unsafe { GetCursorPos(&mut pt) };
+            crate::log_info!("托盘回调：右键抬起，弹菜单 @ ({},{})", pt.x, pt.y);
+            self.show_menu_at((pt.x, pt.y), menu::MenuOrigin::Tray);
         } else if crate::ui::tray::is_double_click(lparam) {
             crate::log_info!("托盘图标双击 → 打开设置");
             let effects = self.reduce(AppEvent::TrayCommand(TrayCommand::OpenSettings));
@@ -1419,12 +1428,12 @@ impl App {
             }
             WM_BARLINE_MENU => {
                 if let Some(screen) = self.pending_menu.take() {
-                    self.show_menu_at(screen);
+                    self.show_menu_at(screen, menu::MenuOrigin::Widget);
                 }
                 Some(LRESULT(0))
             }
             WM_BARLINE_MENU_DONE => {
-                self.on_menu_done(wparam);
+                self.on_menu_done(wparam, lparam);
                 Some(LRESULT(0))
             }
             wam::WM_MOUSEWHEEL => {
@@ -1776,15 +1785,10 @@ impl App {
             AppEvent::IgnoredSession(_) => Vec::new(),
             AppEvent::Hotkey(action) => self.reduce_hotkey(action),
             AppEvent::TrayCommand(cmd) => match cmd {
-                TrayCommand::OpenMain => {
-                    vec![Effect::OpenSettingsAt(SettingsEntry::Widget)]
-                }
+                // v1.20.0（G5）：只剩托盘左键双击。菜单项（主界面 / 设置 / 退出）
+                // 现在都从共用菜单的 `WM_BARLINE_MENU_DONE` 走 `apply_menu_command`。
                 TrayCommand::OpenSettings => {
                     vec![Effect::OpenSettingsAt(SettingsEntry::Settings)]
-                }
-                TrayCommand::Quit => {
-                    crate::log_info!("托盘：退出");
-                    vec![Effect::Quit]
                 }
             },
             // ---------------- 歌词（T2 → T0） ----------------
@@ -3613,16 +3617,20 @@ impl App {
     /// 之所以不在 `WM_RBUTTONUP` 里直接弹：任务栏宿主模式下 Explorer 的 UI 线程正卡在
     /// `SendMessage` 等本次处理返回，先返回再弹能让任务栏先松手。
     ///
-    /// **非模态**：`menu::open` 建完窗口就返回，动画由窗口自己的 `WM_TIMER` 驱动，
+    /// **非模态**：`menu::open` 自己跑完入场动画就返回，
     /// 选中结果通过 `WM_BARLINE_MENU_DONE` 回来（见 [`Self::on_menu_done`]）。
-    fn show_menu_at(&mut self, screen: (i32, i32)) {
+    ///
+    /// v1.20.0（G5）：托盘右键也走这里（`origin = Tray`），两处菜单因此逐项一致、
+    /// 外观与动画完全同一份代码；差别只有宿主窗口与弹出锚点。
+    fn show_menu_at(&mut self, screen: (i32, i32), origin: menu::MenuOrigin) {
         let Some(host) = self.widget.as_ref() else {
             return;
         };
         let hwnd = host.hwnd();
         // 菜单宿主只影响 Z 序归属与「点别处关闭」能否成立：任务栏 child 模式下小组件是
         // `WS_EX_NOACTIVATE`，挂到托盘那个隐藏的 top-level 上；桌面模式用小组件自己。
-        let menu_owner = if host.mode() == HostMode::Taskbar {
+        let from_tray = origin == menu::MenuOrigin::Tray;
+        let menu_owner = if from_tray || host.mode() == HostMode::Taskbar {
             self.tray.as_ref().map(|t| t.hwnd()).unwrap_or(hwnd)
         } else {
             hwnd
@@ -3633,9 +3641,23 @@ impl App {
             return;
         };
 
-        // 已经开着就忽略重复的右键（菜单自己有捕获，正常不会走到这里）。
+        // 已经开着：**立刻关掉旧的**，再按这次的新锚点重开。
+        //
+        // v1.20.0 / G5 第三版：菜单不再 `SetCapture`，所以「开着时再右键」这一下
+        // 会正常落到小组件 / 托盘图标上、进到这里；旧版靠菜单把落点回投，一旦那次
+        // 被别的窗口吃掉就整条失效。
         if self.menu_open {
-            return;
+            crate::ui::flyout::close_now(self.menu_hwnd);
+            self.menu_open = false;
+            self.menu_hwnd = HWND::default();
+        }
+
+        // 托盘点击是 Explorer 转交给我们的回调消息：我们并不持有「最后的输入事件」，
+        // 直接 `SetForegroundWindow` 会被系统拒绝，菜单虽然能靠捕获关闭，但 Esc / ↑↓
+        // 收不到键。v1.19.0 的系统托盘菜单也是这么做的（同一处回调、同一时序，已长期
+        // 验证不会与 Explorer 互锁），所以这里只对托盘来源沿用。
+        if from_tray && !menu_owner.0.is_null() {
+            crate::platform::force_foreground(menu_owner);
         }
 
         // v1.1.14 问题 12：菜单打开期间暂停 1s 心跳的 ensure_on_top（见 on_tick），
@@ -3644,6 +3666,7 @@ impl App {
             menu::MenuTarget {
                 owner: menu_owner,
                 notify: hwnd,
+                origin,
             },
             screen,
             &self.config,
@@ -3655,12 +3678,29 @@ impl App {
             },
             geometry,
         );
-        self.menu_open = opened;
+        self.menu_open = opened.is_some();
+        if let Some(hwnd) = opened {
+            self.menu_hwnd = hwnd;
+            self.menu_origin = origin;
+            crate::log_debug!(
+                "菜单已开：来源={:?} 句柄=0x{:X}",
+                origin,
+                hwnd.0 as usize
+            );
+        }
     }
 
-    /// `WM_BARLINE_MENU_DONE`：自绘菜单关闭。`wparam` 是命令 ID，0 表示取消。
-    fn on_menu_done(&mut self, wparam: WPARAM) {
+    /// `WM_BARLINE_MENU_DONE`：自绘菜单关闭。`wparam` 是命令 ID（0 = 取消），
+    /// `lparam` 是**哪一份菜单**关的（窗口句柄）。
+    fn on_menu_done(&mut self, wparam: WPARAM, lparam: LPARAM) {
+        let hwnd = HWND(lparam.0 as *mut core::ffi::c_void);
+        // 对不上就是旧菜单迟到的「已关闭」（被 `close_now` 直接销毁那份），
+        // 整条忽略——否则会把刚开的新菜单状态打回「已关闭」。
+        if hwnd != self.menu_hwnd {
+            return;
+        }
         self.menu_open = false;
+        self.menu_hwnd = HWND::default();
         let id = wparam.0 as i32;
         let Some(cmd) = MenuCommand::from_id(id) else {
             return;
@@ -4222,25 +4262,35 @@ mod tests {
         );
     }
 
-    /// **v1.20.0（G2）接线锁**：托盘「主界面 / 设置」必须走 `OpenSettingsAt`，
-    /// 由它带 `forceNav` 强制切页；旧「拉黑/恢复」入口的代码必须删干净。
+    /// **v1.20.0（G5）接线锁**：托盘右键不许再走系统原生菜单——它必须和小组件
+    /// 一样调用 `show_menu_at(..., Tray)`，共用同一份自绘菜单；「主界面 / 设置 /
+    /// 退出」由 `apply_menu_command` 负责，且强制落默认页。
     #[test]
-    fn tray_menu_commands_force_default_pages() {
+    fn tray_right_click_opens_the_shared_flyout() {
         let src = include_str!("app.rs");
         let start = src
-            .find("AppEvent::TrayCommand(cmd) =>")
-            .expect("必须处理托盘命令");
-        let body = &src[start..(start + 700).min(src.len())];
+            .find("pub fn on_tray_message(&mut self, lparam: LPARAM)")
+            .expect("必须有托盘回调入口");
+        let body: String = src[start..].chars().take(700).collect();
         assert!(
-            body.contains("TrayCommand::OpenMain =>"),
-            "托盘必须处理「主界面」"
+            body.contains("show_menu_at") && body.contains("MenuOrigin::Tray"),
+            "托盘右键必须弹共用的自绘菜单"
         );
         assert!(
-            body.contains("Effect::OpenSettingsAt(SettingsEntry::Widget)"),
+            !body.contains("t.show_menu("),
+            "不许回到系统原生 TrackPopupMenuEx 链路"
+        );
+
+        let apply = src
+            .find("fn apply_menu_command(&mut self, cmd: MenuCommand)")
+            .expect("必须有菜单命令执行点");
+        let apply_body: String = src[apply..].chars().take(700).collect();
+        assert!(
+            apply_body.contains("Effect::OpenSettingsAt(SettingsEntry::Widget)"),
             "「主界面」必须强制落主界面"
         );
         assert!(
-            body.contains("Effect::OpenSettingsAt(SettingsEntry::Settings)"),
+            apply_body.contains("Effect::OpenSettingsAt(SettingsEntry::Settings)"),
             "「设置」必须强制落设置页第一项"
         );
         assert!(
@@ -4251,14 +4301,59 @@ mod tests {
             !src.contains(concat!("fn toggle_", "ignore_current(")),
             "托盘「拉黑/恢复」代码必须删干净"
         );
+    }
+
+    /// **v1.20.0（G5）接线锁**：菜单不再抢鼠标捕获，所以「开着时再右键」由 App
+    /// 自己处理——`show_menu_at` 必须先把旧菜单 `close_now` 掉，再按新锚点开新的；
+    /// 旧菜单那条迟到的「已关闭」必须因为句柄对不上被整条丢掉。
+    #[test]
+    fn reopening_the_menu_closes_the_previous_one_first() {
+        let src = include_str!("app.rs");
+        let start = src
+            .find("fn show_menu_at(&mut self, screen: (i32, i32), origin: menu::MenuOrigin)")
+            .expect("必须有 show_menu_at");
+        let body: String = src[start..].chars().take(1200).collect();
         assert!(
-            !src.contains(concat!("fn ignore_", "menu_item(")),
-            "托盘菜单文案组装代码必须删干净"
+            body.contains("if self.menu_open {"),
+            "菜单开着时必须走关旧开新"
+        );
+        assert!(
+            body.contains("crate::ui::flyout::close_now(self.menu_hwnd)"),
+            "关旧必须用 close_now（不跑动画，避免和新的入场叠在一起）"
+        );
+        assert!(
+            !body.contains("if self.menu_open {\n            return;"),
+            "不许像旧版那样把第二次右键直接忽略"
+        );
+
+        let done = src
+            .find("fn on_menu_done(&mut self, wparam: WPARAM, lparam: LPARAM)")
+            .expect("必须有 on_menu_done");
+        let done_body: String = src[done..].chars().take(600).collect();
+        assert!(
+            done_body.contains("if hwnd != self.menu_hwnd"),
+            "迟到的旧菜单「已关闭」必须按句柄过滤掉"
+        );
+        assert!(
+            done_body.contains("menu_open = false"),
+            "关闭必须复位 menu_open"
+        );
+
+        // 捕获是这两个真机问题（任务栏失灵 / 进程退出）的同一个根因，直接钉死。
+        let flyout = include_str!("ui/flyout.rs");
+        let head = &flyout[..flyout.find("#[cfg(test)]").expect("必须有测试模块")];
+        let code: String = head
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            !code.contains("SetCapture"),
+            "菜单绝不能再抢鼠标捕获：会把整机鼠标都交给菜单窗口"
         );
     }
 
-    /// **v1.20.0（G4）接线锁**：右键只记锚点并投递 `WM_BARLINE_MENU`，
-    /// 不许在 `WM_RBUTTONUP` 处理里同步跑菜单循环。
+
     #[test]
     fn widget_menu_runs_from_the_posted_message() {
         let src = include_str!("app.rs");
@@ -4296,7 +4391,7 @@ mod tests {
         );
 
         let open_start = src
-            .find("fn show_menu_at(&mut self, screen: (i32, i32))")
+            .find("fn show_menu_at(&mut self, screen: (i32, i32), origin: menu::MenuOrigin)")
             .expect("必须有 show_menu_at");
         let open_body: String = src[open_start..].chars().take(2600).collect();
         assert!(

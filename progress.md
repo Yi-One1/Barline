@@ -263,6 +263,44 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
   - 改法：入场 / 收起各在自己的消息处理里跑**有硬上限的同步帧循环**（`run_open_animation` / `run_close_animation`，8ms 一帧，3 倍时长兜底）。入场约 22 帧、180ms；收起约 13 帧、110ms，并且**反向滑回**（`window → window+slide`）+ 淡出，视觉上就是「往下沉回任务栏」消失。删掉 `ANIM_ON`/`ANIM_HWND`/`pump_frame`/`next_frame_wait_ms` 与 `WM_BARLINE_MENU_TICK`（`WM_APP+8` 号位就此空出）；`ui::run_message_loop` 回到教科书式 `GetMessageW` 循环，不再给动画留钩子。
   - 代价与安全性：动画期间（≤180ms）我们自己的 UI 线程不派发消息，但这段时间 Explorer 不等我们（右键处理早已返回），所以不会复现第一版的整体卡死；`退出` 项跳过收起动画，立刻退出。
   - 测试：`menu_animates_synchronously_without_timer_or_pump`（必须有 `run_open_animation`/`run_close_animation` + `sleep(FRAME_MS)`，禁 `SetTimer`/`pump_frame`/`GetMessageW`/`PeekMessageW`）、`ui::tests::message_loop_stays_a_plain_get_message_loop`（消息泵必须是标准 `GetMessage` 循环，不再推动画）。总数 **774（773 passed + 1 ignored）**，clippy 0 警告。
+- 用户验收结果：**「没问题」**（G4 通过，`6b6ab1c`）。
+
+#### G5 托盘右键菜单复用同一套 flyout（待验收）
+
+- 用户需求：托盘的右键菜单改成和小组件**完全一致**（含「显示歌词」，只有弹出位置不同），顺便共用代码、压体积。
+- 做法：托盘彻底抛弃系统原生 `CreatePopupMenu` + `TrackPopupMenuEx` 链路（删掉 `TrayMenuItem`、`CMD_*`、`append()`、`Tray::show_menu()`）。
+  - `ui::menu::menu_items` 改成 `Vec<MenuItem>`，**两处共用一份模型**；新增 `MenuOrigin { Widget, Tray }` 只表达「宿主 / 锚点」差别。
+  - `ui::tray` 的右键回调不再同步弹菜单，改为取 `GetCursorPos()` 后调 `App::show_menu_at((x, y), MenuOrigin::Tray)`；选中结果仍从 `WM_BARLINE_MENU_DONE` 回到 `apply_menu_command`，与小组件同一条路。
+  - `TrayCommand` 收成一个变体：只剩「左键双击 → 打开设置」，菜单命令全部并入 `MenuCommand`。
+  - 托盘来源额外补一次 `platform::force_foreground(托盘窗口)`：托盘点击是 Explorer 转交的**投递**消息，我们并不持有「最后的输入事件」，不这么做 `SetForegroundWindow` 会被拒，菜单虽然能靠鼠标捕获关闭，但 Esc / ↑↓ 收不到键。这段在 v1.19.0 的原生托盘菜单里就是同一处、同一时序，已长期验证不会与 Explorer 互锁。
+- 测试：`ui::tray::tray_menu_shares_the_widget_model`（托盘源码里禁 `CreatePopupMenu`/`TrackPopupMenuEx`/`AppendMenuW`，共用模型五项顺序锁死）、`app::tests::tray_right_click_opens_the_shared_flyout`（托盘右键必须走 `show_menu_at(..., MenuOrigin::Tray)`，不许回到 `t.show_menu`；`apply_menu_command` 必须强制落主界面 / 设置页）。总数 **774（773 passed + 1 ignored）**，clippy 0 警告，包体 1284 KB（复用一套菜单后比上一版略降）。
+- 文档：README 托盘条目、PRD §4.3 两行、ARCHITECTURE（模块表 `ui/tray.rs` / `ui/menu.rs` / `ui/flyout.rs`、托盘消息表、A8）已同步。
+- **G5 第二轮修正**，两个真机问题：
+  1. **小组件上连按两次右键，第二次不会在新位置立刻弹出**，要先把鼠标移开小组件才行。
+     - 根因：第二次右键被菜单的**鼠标捕获**吃掉了（`SetCapture` 在菜单窗口上），小组件窗口根本收不到 `WM_RBUTTONDOWN/UP`；而菜单的旧逻辑是「右键按下就 `finish`」，抬起时窗口早已销毁，新的锚点也无处可去。用户看到的就是「第二次右键没反应」。
+     - 改法：`WM_RBUTTONDOWN` 一律**不动作**；`WM_RBUTTONUP` 先算落点，`card_contains` 判断是在卡片上还是卡片外——卡片上就 `finish`（只关），卡片外就 `reopen_at()`：投递 `WM_BARLINE_MENU_DONE` + 新增的 `WM_BARLINE_MENU_REOPEN`（`lparam` 打包屏幕坐标，低 32 位 x / 高 32 位 y），再立刻销毁窗口。`App::on_menu_reopen` 解包后做归属检查（小组件查 `target_rect`、托盘查 `geometry.tray_rect`），只在这点仍属于自己时才重开——否则等于把别的程序的右键菜单抢过来。
+  2. **托盘菜单位置不对**：原来沿用了「贴任务栏那一侧、以鼠标水平居中」的小组件定位，卡片会横跨图标、甚至压住任务栏。
+     - 改法：新增 `menu::place_menu_at_cursor`，以右键点为锚，按 **右下 > 右上 > 左下 > 左上** 的优先级挑第一个能完整放下的角；可用区是 `usable_rect`＝显示器减去任务栏条带，所以四个角都差一点放不下时（托盘图标的典型位置）会夹到「贴屏幕右边 + 贴任务栏上沿」，与 Windows 托盘菜单观感一致。入场仍是「从下方 8px 升上来」。
+- 测试新增：`ui::menu::tests::tray_placement_prefers_right_down_then_right_up_and_avoids_the_taskbar`、`tray_placement_slides_up_like_the_widget_menu`、`usable_rect_trims_the_taskbar_band`、`ui::flyout::tests::right_click_outside_closes_and_reopens_at_the_new_point`、`packed_point_roundtrips`、`app::tests::menu_reopen_only_when_the_point_is_still_ours`。总数 **780（779 passed + 1 ignored）**，clippy 0 警告，包体 1285 KB。（注：本轮的「菜单回投落点重开」在第三轮被整体替换，见下。）
+- **G5 第三轮验收修正（本次提交，两个真机问题同一个根因）**：
+  1. **右键任务栏空白后再右键小组件，进程直接退出**；
+  2. **菜单开着时任务栏像被锁住**：悬停高亮与点击全都不响应，必须先点一下把菜单关掉。
+
+  根因是同一个：`flyout::open` 里那句 `SetCapture(菜单窗口)`。
+
+  - 捕获把**整机**鼠标消息都交给菜单窗口，任务栏的 `WM_MOUSEMOVE` / `WM_LBUTTONDOWN` 全被截走 → 悬停高亮不亮、点击不触发；点别处的关闭又发生在「按下」那一下，那次点击本身就被吞了，所以必须先点一下、再点第二下才生效。
+  - 更早的托盘 / 任务栏原生菜单本身也持有捕获。我们抢它的捕获会让它当场抢回去，于是我们在 `SetCapture` 那一行**同步**收到 `WM_CAPTURECHANGED` → `finish` → `DestroyWindow` → `WM_NCDESTROY` 释放 `PopupState`；而 `open()` 手里还攥着那个裸指针继续 `begin()` —— **use-after-free**，进程无声退出（日志停在「菜单弹出」之前，正是这段）。
+
+  改法（净删代码）：
+
+  - **不再 `SetCapture`**。关闭改由 `WM_ACTIVATE(WA_INACTIVE)` 负责：点任务栏 / 桌面 / 别的窗口都会让菜单失焦 → 收起，而那次点击本身照常生效（任务栏图标会正常打开应用）。
+  - 卡片外那圈 10px 阴影改为 `WM_NCHITTEST → HTTRANSPARENT`：点击直接穿到下面的任务栏，压着任务栏边缘也能点图标。
+  - 「菜单开着时再右键换位置」不再需要菜单回投落点：不抢捕获后那次右键本来就落在小组件 / 托盘图标上，`App::show_menu_at` 直接 `flyout::close_now(旧句柄)` 再按新锚点开新的。`WM_BARLINE_MENU_REOPEN`、`reopen_at`、`pack_point` / `unpack_point`、`on_menu_reopen`、`reopen_point_is_ours`、`app::point_in` 全部删除。
+  - `WM_BARLINE_MENU_DONE` 的 `lparam` 改为带**窗口句柄**：`close_now` 销毁那份旧菜单时它已投递的「已关闭」还排在队列里，App 用句柄对不上就整条丢弃，不会把刚开的新菜单状态打回「已关闭」。
+  - 新增 `PopupState::ready`：入场跑完之前收到的任何关闭消息一律忽略，从根上堵住「`open()` 期间窗口被销毁 → 裸指针继续用」这类崩溃。
+  - `flyout::open` / `menu::open` 返回 `Option<HWND>`（App 存进 `menu_hwnd`）；抢前台失败会 `log_warn` 留痕（那种情况下 Esc / 点别处关闭会失效）。
+- 测试：删除 `right_click_outside_closes_and_reopens_at_the_new_point`、`packed_point_roundtrips`、`menu_reopen_only_when_the_point_is_still_ours`；新增 `ui::flyout::tests::menu_never_takes_mouse_capture_and_closes_by_activation`（钉死不许 `SetCapture` / 必须有 `WM_ACTIVATE` + `HTTRANSPARENT` + `ready` 门）、`app::tests::reopening_the_menu_closes_the_previous_one_first`（`show_menu_at` 必须先 `close_now`、`on_menu_done` 必须按句柄过滤）。总数 **779（778 passed + 1 ignored）**，clippy 0 警告。
+
 
 ---
 

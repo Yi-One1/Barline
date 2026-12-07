@@ -57,17 +57,19 @@ use windows::Win32::Graphics::DirectWrite::{
 };
 use windows::Win32::Graphics::Gdi::{ValidateRect, AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    ReleaseCapture, SetCapture, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_DOWN,
-    VK_END, VK_ESCAPE, VK_HOME, VK_RETURN, VK_SPACE, VK_UP,
+    ReleaseCapture, SetFocus, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_DOWN, VK_END,
+    VK_ESCAPE, VK_HOME, VK_RETURN, VK_SPACE, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowLongPtrW, LoadCursorW, PostMessageW,
-    RegisterClassW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-    UpdateLayeredWindow, CREATESTRUCTW, GWLP_USERDATA, HWND_TOPMOST, IDC_ARROW, SWP_NOACTIVATE,
-    SWP_SHOWWINDOW, SW_SHOW, ULW_ALPHA, WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE,
-    WM_CAPTURECHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_NCCREATE, WM_NCDESTROY, WM_PAINT, WM_RBUTTONDOWN, WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetForegroundWindow, GetWindowLongPtrW,
+    IsWindow, LoadCursorW, PostMessageW, RegisterClassW, SetForegroundWindow, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, UpdateLayeredWindow, CREATESTRUCTW, GWLP_USERDATA, HTCLIENT,
+    HTTRANSPARENT,
+    HWND_TOPMOST, IDC_ARROW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_SHOW, ULW_ALPHA, WA_INACTIVE,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_ERASEBKGND, WM_KEYDOWN, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WNDCLASSW, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 
 use crate::media::Rgb;
@@ -76,8 +78,8 @@ use crate::render::text::{FONT_FAMILY, LOCALE};
 use crate::render::theme::Rgba;
 use crate::taskbar::geometry::TaskbarGeometry;
 use crate::ui::menu::{
-    card_width, hit_test, next_enabled, place_menu, MenuCommand, MenuItem, MenuMetrics, MenuStyle,
-    Placement,
+    card_width, hit_test, next_enabled, place_menu, place_menu_at_cursor, MenuCommand, MenuItem,
+    MenuMetrics, MenuOrigin, MenuStyle, Placement,
 };
 
 /// 窗口类名。
@@ -105,7 +107,7 @@ struct PopupState {
     _d2d: D2d,
     frame: Frame,
     buf: HdcBuf,
-    items: [MenuItem; 5],
+    items: Vec<MenuItem>,
     metrics: MenuMetrics,
     placement: Placement,
     hwnd: HWND,
@@ -119,8 +121,15 @@ struct PopupState {
     pressed: Option<usize>,
     /// 按在菜单外面：松开时关闭（不把这次点击传给下层的其它程序）。
     press_outside: bool,
-    /// 已在收尾：防止 `WM_CAPTURECHANGED` / `WM_ACTIVATE` 重入。
+    /// 已在收尾：防止 `WM_ACTIVATE` 重入。
     closing: bool,
+    /// 已经跑完入场：`open()` 收尾前收到的关闭消息一律忽略。
+    ///
+    /// v1.20.0 G5 第二版真机崩溃的根因就在这：窗口创建后、`begin()` 之前如果
+    /// 同步收到一条「关」（旧版是 `WM_CAPTURECHANGED`），`finish` 会在窗口过程里
+    /// `DestroyWindow` → `WM_NCDESTROY` 把状态 `Box` 释放掉，而 `open()` 手里还
+    /// 攥着那个裸指针继续 `begin()` —— 直接 use-after-free，进程无声退出。
+    ready: bool,
     start: Instant,
     anim_done: bool,
     /// 已跑过的动画帧数（诊断用：区分「计时器没跑」和「跑了但没合成」）。
@@ -173,11 +182,12 @@ impl Palette {
 
 impl PopupState {
     fn new(
-        items: [MenuItem; 5],
+        items: Vec<MenuItem>,
         style: MenuStyle,
         geom: &TaskbarGeometry,
         cursor: (i32, i32),
         notify: HWND,
+        origin: MenuOrigin,
     ) -> windows::core::Result<Self> {
         let scale = crate::platform::dpi::scale_for(geom.dpi);
         let d2d = D2d::new()?;
@@ -191,7 +201,12 @@ impl PopupState {
         let measure = |s: &str| measure_text(&d2d.dwrite, &normal, s, scale);
         let card_w = card_width(&labels, &measure, scale);
         let metrics = MenuMetrics::new(card_w, scale);
-        let placement = place_menu(cursor, &metrics, geom);
+        // 两种锚点：小组件贴任务栏四方位（系统原生手感）；托盘按「右下>右上>左下>
+        // 左上」在右键点周围找空位（v1.20.0 / G5 真机验收要求）。
+        let placement = match origin {
+            MenuOrigin::Widget => place_menu(cursor, &metrics, geom),
+            MenuOrigin::Tray => place_menu_at_cursor(cursor, &metrics, geom),
+        };
 
         let w = metrics.window_w.round() as u32;
         let h = metrics.window_h.round() as u32;
@@ -215,6 +230,7 @@ impl PopupState {
             pressed: None,
             press_outside: false,
             closing: false,
+            ready: false,
             start: Instant::now(),
             anim_done: false,
             ticks: 0,
@@ -245,6 +261,8 @@ impl PopupState {
         }
         crate::log_debug!("菜单首帧已呈现：{}x{} @ ({}, {})", self.buf.width(), self.buf.height(), self.current.0, self.current.1);
         self.run_open_animation();
+        // 入场跑完才算「可以关」：此后任何关闭消息都是安全的。
+        self.ready = true;
     }
 
     /// 入场动画：**在本次消息处理里同步跑完**，约 180ms。
@@ -732,19 +750,22 @@ impl PopupState {
     ///
     /// 命令绝不能被收起动画拖延——结果先发出去，动画再慢慢收。
     fn finish(&mut self, cmd: Option<MenuCommand>) {
-        if self.closing {
+        if self.closing || !self.ready {
             return;
         }
         self.closing = true;
         let id = cmd.map_or(0, |c| c.id());
         // SAFETY: notify 是小组件窗口，存活到本消息被处理；投递不阻塞。
+        //
+        // `lparam` 带上本窗口句柄：菜单被 App 直接销毁（连按右键换位置）时，
+        // 旧菜单那条「已关闭」还会排在队列里，App 靠它对不上新句柄就整条忽略。
         unsafe {
             if !self.notify.0.is_null() {
                 let _ = PostMessageW(
                     Some(self.notify),
                     crate::platform::wake::WM_BARLINE_MENU_DONE,
                     WPARAM(id),
-                    LPARAM(0),
+                    LPARAM(self.hwnd.0 as isize),
                 );
             }
         }
@@ -758,14 +779,50 @@ impl PopupState {
         self.teardown();
     }
 
-    /// 真正拆掉窗口：放捕获、销毁。`finish` 里淡出走完就调它。
+    /// 窗口相对卡片的矩形（窗口坐标）：阴影环在外，卡片在里。
+    fn card_window_rect(&self) -> (i32, i32, i32, i32) {
+        let shadow = self.metrics.shadow.round() as i32;
+        (
+            shadow,
+            shadow,
+            self.metrics.card_w.round() as i32,
+            self.metrics.card_h.round() as i32,
+        )
+    }
+
+    /// 该点（客户区坐标）是否落在卡片上。
+    fn card_contains(&self, x: i32, y: i32) -> bool {
+        let (cx, cy, cw, ch) = self.card_window_rect();
+        x >= cx && y >= cy && x < cx + cw && y < cy + ch
+    }
+
+    /// 真正拆掉窗口。`finish` 里淡出走完就调它。
     fn teardown(&mut self) {
-        // SAFETY: 窗口是我们自己创建的；先放捕获再销毁，避免销毁时还锁着鼠标。
+        // SAFETY: 窗口是我们自己创建的。本版不再 `SetCapture`，这里的
+        // `ReleaseCapture` 只是兜底（没持有捕获时它是空操作）。
         unsafe {
             let _ = ReleaseCapture();
             if !self.hwnd.0.is_null() {
                 let _ = DestroyWindow(self.hwnd);
+                self.hwnd = HWND::default();
             }
+        }
+    }
+}
+
+/// 立刻拆掉一份菜单（**不跑动画**）：给「菜单开着时又右键换位置」用。
+///
+/// 能直接 `DestroyWindow` 是因为调用方是 App 的消息循环、和菜单窗口同线程，且不在
+/// 菜单窗口的消息处理栈里，所以 `WM_NCDESTROY` 释放状态时栈上没人攥着指针。
+pub(crate) fn close_now(hwnd: HWND) {
+    if hwnd.0.is_null() {
+        return;
+    }
+    // SAFETY: 句柄由 App 从 `open()` 的返回值保存；先确认还活着再销毁——菜单
+    // 自己已经关掉、App 还没处理那条「已关闭」时就会走到这个 false。
+    unsafe {
+        if IsWindow(Some(hwnd)).as_bool() {
+            let _ = DestroyWindow(hwnd);
         }
     }
 }
@@ -830,18 +887,20 @@ fn ease_out_cubic(t: f32) -> f32 {
     1.0 - inv * inv * inv
 }
 
-/// 弹出菜单（非模态）：创建窗口、显示、启动动画计时器后**立即返回**。
+/// 弹出菜单（非模态）：创建窗口、显示、跑完入场动画后**立即返回**。
 ///
+/// 返回弹出窗口的句柄：App 存下来，用于「菜单开着时再右键 → 立刻关旧开新」。
 /// 结果通过 [`crate::platform::wake::WM_BARLINE_MENU_DONE`] 投递给 `notify`
-/// （小组件窗口），`wparam` 是 `MenuCommand::id`，取消为 0。
+/// （小组件窗口），`wparam` 是 `MenuCommand::id`（取消为 0），`lparam` 是窗口句柄。
 pub(crate) fn open(
     owner: HWND,
     notify: HWND,
     cursor: (i32, i32),
-    items: [MenuItem; 5],
+    items: Vec<MenuItem>,
     style: MenuStyle,
     geom: &TaskbarGeometry,
-) -> bool {
+    origin: MenuOrigin,
+) -> Option<HWND> {
     let hinstance = unsafe { windows::Win32::System::LibraryLoader::GetModuleHandleW(None) }
         .map(|h| HINSTANCE(h.0))
         .unwrap_or_default();
@@ -859,11 +918,11 @@ pub(crate) fn open(
         RegisterClassW(&class);
     }
 
-    let state = match PopupState::new(items, style, geom, cursor, notify) {
+    let state = match PopupState::new(items, style, geom, cursor, notify, origin) {
         Ok(s) => s,
         Err(e) => {
             crate::log_err!("菜单资源创建失败：{e}");
-            return false;
+            return None;
         }
     };
     let w = state.buf.width() as i32;
@@ -897,7 +956,7 @@ pub(crate) fn open(
         // SAFETY: CreateWindow 失败时窗口过程不会接管指针。
         unsafe { drop(Box::from_raw(state_ptr)) };
         crate::log_err!("菜单窗口创建失败");
-        return false;
+        return None;
     };
 
     // SAFETY: 指针在窗口销毁前一直有效。顺序很重要：先挂 hwnd、显示、抢焦点，
@@ -912,13 +971,26 @@ pub(crate) fn open(
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(Some(hwnd));
-        let _ = SetCapture(hwnd);
+        // 这里**绝对不要** `SetCapture`（v1.20.0 / G5 两个真机问题的同一个根因）：
+        //
+        // 1. 捕获会把整机鼠标消息都交给本窗口——菜单开着时任务栏的悬停高亮与点击
+        //    全部失灵，用户必须先点一下把菜单关掉才能用任务栏。
+        // 2. 托盘 / 任务栏上还开着 Explorer 自己的原生菜单时，抢它的捕获会让它当场
+        //    抢回去，于是我们在 `SetCapture` 这一行**同步**收到 `WM_CAPTURECHANGED`
+        //    → 关闭 → `DestroyWindow` → `WM_NCDESTROY` 释放状态 → 紧接着下面那句
+        //    `begin()` 就在已释放的内存上跑，进程无声退出。
+        //
+        // 关闭改由 `WM_ACTIVATE`（失焦）+ `WM_NCHITTEST`（阴影环穿透）负责。
         (*state_ptr).begin();
+    }
+    // 抢前台没成功的话，Esc / ↑↓ 收不到键、「点别处关闭」也不会触发，得留痕。
+    if unsafe { GetForegroundWindow() } != hwnd {
+        crate::log_warn!("菜单未取得前台：Esc / 点别处关闭可能失效");
     }
     crate::log_info!("菜单弹出（非模态）：锚点=({}, {})", cursor.0, cursor.1);
     // `begin()` 里已经把 180ms 入场动画同步跑完，窗口此刻就在终态。
-    // 结果由 WM_BARLINE_MENU_DONE 送回小组件。
-    true
+    // 结果由 WM_BARLINE_MENU_DONE 送回小组件，并带上本窗口句柄。
+    Some(hwnd)
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -970,7 +1042,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             unsafe { (*ptr).on_lbutton_up(lparam) };
             LRESULT(0)
         }
-        WM_RBUTTONDOWN | WM_RBUTTONUP => {
+        // 右键按下不动作，抬起就关（系统原生菜单同理）。
+        //
+        // 「在别处右键、菜单跟着换位置」不再由这里负责：本版不再 `SetCapture`，
+        // 那次右键会正常投给小组件 / 托盘图标，由 App 关旧开新（见 `close_now`）。
+        WM_RBUTTONDOWN => LRESULT(0),
+        WM_RBUTTONUP => {
             unsafe { (*ptr).finish(None) };
             LRESULT(0)
         }
@@ -978,16 +1055,26 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             unsafe { (*ptr).on_key(wparam.0 as u16) };
             LRESULT(0)
         }
-        // 失焦 / 捕获被抢：等价于「用户点别处了」，直接关。
+        // 失焦 = 「用户点别处了」：关。这是**唯一的「点外面关闭」触发源**。
+        //
+        // 换成它是因为鼠标捕获会把整机鼠标都交给本窗口：任务栏的悬停高亮与点击
+        // 全部失灵（v1.20.0 / G5 真机验收）；还会和 Explorer 自己的菜单抢捕获，
+        // 对方抢回去时同步回一条 `WM_CAPTURECHANGED`，在 `open()` 收尾前就把窗口
+        // 销毁掉，进程无声退出（同轮真机崩溃）。
         WM_ACTIVATE => {
             if (wparam.0 as u32 & 0xffff) as u16 == WA_INACTIVE as u16 {
                 unsafe { (*ptr).finish(None) };
             }
             LRESULT(0)
         }
-        WM_CAPTURECHANGED => {
-            unsafe { (*ptr).finish(None) };
-            LRESULT(0)
+        // 阴影环（卡片外那 10px）不参与命中：返回 `HTTRANSPARENT`，点击直接落到
+        // 下面的窗口（任务栏），于是卡片压着任务栏边缘时也能点任务栏图标。
+        WM_NCHITTEST => {
+            let (x, y) = lparam_xy(lparam);
+            let (wx, wy) = unsafe { (*ptr).current };
+            // SAFETY: 指针在窗口销毁前有效；只读两个 i32。
+            let inside = unsafe { (*ptr).card_contains(x - wx, y - wy) };
+            LRESULT(if inside { HTCLIENT as isize } else { HTTRANSPARENT as isize })
         }
         WM_PAINT => {
             // 分层窗口由 UpdateLayeredWindow 呈现，不参与 GDI 绘制；验证空区域防死循环。
@@ -1052,14 +1139,56 @@ mod tests {
         assert!(!code.contains("PeekMessageW"), "不许在菜单里跑自建消息循环");
     }
 
-    /// 收起语义：失焦、捕获被抢、右键都要关（掉帧卡住的另一面是关不掉）。
+    /// 关闭语义：失焦就关、右键就关。
+    ///
+    /// **不再有 `WM_CAPTURECHANGED`**（v1.20.0 / G5 第三版）：菜单不抢捕获了。
     #[test]
-    fn menu_closes_on_focus_loss_and_capture_change() {
+    fn menu_closes_on_focus_loss_and_right_click() {
         let full = include_str!("flyout.rs");
         let head = &full[..full.find("#[cfg(test)]").expect("必须有测试模块")];
-        for need in ["WM_ACTIVATE", "WM_CAPTURECHANGED", "WM_RBUTTONDOWN"] {
+        for need in ["WM_ACTIVATE", "WM_RBUTTONUP"] {
             assert!(head.contains(need), "缺少关闭路径：{need}");
         }
+    }
+
+    /// **v1.20.0（G5）真机两个问题的同一个根因**：菜单绝不能 `SetCapture`。
+    ///
+    /// 捕获把整机鼠标消息都交给菜单窗口 → 菜单开着时任务栏的悬停与点击全部失灵
+    /// （「任务栏被锁定了」）；抢走 Explorer 原生菜单的捕获时，对方当场抢回来，
+    /// 我们在 `SetCapture` 那一行同步收到 `WM_CAPTURECHANGED` → 关窗 → 释放状态，
+    /// 而 `open()` 手里还攥着裸指针继续 `begin()`，进程无声退出。
+    ///
+    /// 所以：不许 `SetCapture`；关闭靠 `WM_ACTIVATE`；阴影环用 `HTTRANSPARENT`
+    /// 让点击穿到任务栏；`finish` 必须等入场跑完才认（`ready`）。
+    #[test]
+    fn menu_never_takes_mouse_capture_and_closes_by_activation() {
+        let full = include_str!("flyout.rs");
+        let head = &full[..full.find("#[cfg(test)]").expect("必须有测试模块")];
+        let code: String = head
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            !code.contains("SetCapture"),
+            "menu must never capture the mouse"
+        );
+        assert!(
+            !code.contains("WM_CAPTURECHANGED"),
+            "no capture means no capture-changed handler"
+        );
+        assert!(
+            code.contains("WA_INACTIVE") && code.contains("WM_ACTIVATE"),
+            "失去前台必须关"
+        );
+        assert!(
+            code.contains("HTTRANSPARENT") && code.contains("WM_NCHITTEST"),
+            "阴影环必须穿透，否则会挡住任务栏边缘"
+        );
+        assert!(
+            code.contains("self.closing || !self.ready"),
+            "入场没跑完之前不许接受关闭（否则 open() 会 use-after-free）"
+        );
     }
 
     #[test]

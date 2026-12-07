@@ -39,9 +39,11 @@ pub const WM_BARLINE_APPBAR: u32 = WM_APP + 5;
 /// 抢前台会和它互相等，表现为菜单弹出时整段界面卡住、动画被吃掉。先返回、
 /// 再开菜单，Explorer 就自由了。
 pub const WM_BARLINE_MENU: u32 = WM_APP + 6;
-/// 小组件右键菜单关闭：`wParam` 是 `MenuCommand::id`（0 = 取消）。
+/// 小组件右键菜单关闭：`wParam` 是 `MenuCommand::id`（0 = 取消），`lParam` 是
+/// **哪一份菜单**关的（弹出窗口句柄）。
 ///
 /// v1.20.0 起菜单是**非模态**的，选中结果不能靠函数返回值，只能投递回小组件窗口。
+/// 带上句柄是为了让 App 丢掉「被我直接销毁的旧菜单」那条迟到的关闭消息。
 pub const WM_BARLINE_MENU_DONE: u32 = WM_APP + 7;
 
 /// `HWND` 不实现 `Send`/`Sync`（`#[repr(transparent)] pub struct HWND(pub *mut c_void)`），

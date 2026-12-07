@@ -18,7 +18,7 @@
 //! 裁决删除 4 个背景项与「关于」——背景仍在设置页「外观」里调。版本行永远置灰，
 //! 任何输入都不会返回它。
 
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
 
 use crate::config::Config;
 use crate::i18n::{self, Lang};
@@ -74,12 +74,15 @@ pub(crate) struct MenuItem {
     pub(crate) checked: bool,
 }
 
-/// 小组件菜单的唯一模型（v1.20.0 / G3）。
+/// 菜单的唯一模型（v1.20.0 / G3 / G5）。
 ///
 /// 第一项是歌词开关，其后是四个固定入口；版本行 `enabled=false`。
-pub(crate) fn menu_items(config: &Config, lang: Lang, version: &str) -> [MenuItem; 5] {
+///
+/// v1.20.0（G5）起**小组件与托盘共用这一份**：两处右键菜单逐项一致，只是弹出锚点
+/// 不同（一个贴鼠标点的任务栏位置、一个贴托盘图标），所以不再有第二份菜单模型。
+pub(crate) fn menu_items(config: &Config, lang: Lang, version: &str) -> Vec<MenuItem> {
     let version_label = format!("{} v{version}", i18n::t(lang, "menu.version"));
-    [
+    vec![
         MenuItem {
             label: i18n::t(lang, "menu.toggle_lyrics").to_string(),
             // View（眼睛）
@@ -245,6 +248,65 @@ pub(crate) struct Placement {
     pub(crate) slide: (i32, i32),
 }
 
+/// 托盘菜单定位：以**右键位置**为锚，按「右下 > 右上 > 左下 > 左上」的优先级
+/// 选第一个能完整放下的角（v1.20.0 / G5 真机验收要求）。
+///
+/// 可用区域是「显示器减去任务栏那一条」：托盘图标在任务栏上，若直接用整块显示器，
+/// 「右下」会判定放得下、卡片就压在任务栏上了。
+pub(crate) fn place_menu_at_cursor(
+    cursor: (i32, i32),
+    metrics: &MenuMetrics,
+    geom: &TaskbarGeometry,
+) -> Placement {
+    let area = usable_rect(geom);
+    let cw = metrics.card_w.round() as i32;
+    let ch = metrics.card_h.round() as i32;
+    let gap = (4.0 * metrics.scale).round() as i32;
+    let shadow = metrics.shadow.round() as i32;
+
+    let fits = |x: i32, y: i32| {
+        x >= area.left && y >= area.top && x + cw <= area.right && y + ch <= area.bottom
+    };
+    let candidates = [
+        (cursor.0 + gap, cursor.1 + gap),           // 右下
+        (cursor.0 + gap, cursor.1 - gap - ch),      // 右上
+        (cursor.0 - gap - cw, cursor.1 + gap),      // 左下
+        (cursor.0 - gap - cw, cursor.1 - gap - ch),  // 左上
+    ];
+    let (cx, cy) = candidates
+        .iter()
+        .copied()
+        .find(|&(x, y)| fits(x, y))
+        .unwrap_or_else(|| {
+            // 四个角都放不下（屏幕比菜单还小之类）：退化成夹进可用区。
+            let max_x = (area.right - cw).max(area.left);
+            let max_y = (area.bottom - ch).max(area.top);
+            (
+                cursor.0.clamp(area.left, max_x),
+                (cursor.1 + gap).clamp(area.top, max_y),
+            )
+        });
+
+    Placement {
+        window: (cx - shadow, cy - shadow),
+        card: (cx, cy),
+        // 与小组件菜单同一种入场感：从下方 8px 升上来。
+        slide: (0, (8.0 * metrics.scale).round() as i32),
+    }
+}
+
+/// 显示器减去任务栏条带后的可用矩形。
+pub(crate) fn usable_rect(geom: &TaskbarGeometry) -> RECT {
+    let mut r = geom.monitor_rect;
+    match geom.edge {
+        TaskbarEdge::Bottom => r.bottom = r.bottom.min(geom.bar_rect.top),
+        TaskbarEdge::Top => r.top = r.top.max(geom.bar_rect.bottom),
+        TaskbarEdge::Left => r.left = r.left.max(geom.bar_rect.right),
+        TaskbarEdge::Right => r.right = r.right.min(geom.bar_rect.left),
+    }
+    r
+}
+
 /// 仿 Win11 任务栏菜单定位：贴着任务栏那一侧，水平/垂直围绕鼠标，再夹进显示器。
 ///
 /// - bottom 任务栏：卡片底边贴在任务栏顶上方 8px，水平以鼠标为中心；
@@ -346,17 +408,31 @@ pub(crate) struct MenuStyle {
     pub(crate) accent: Rgb,
 }
 
-/// 菜单窗口的两个窗口句柄：`owner` 决定 Z 序归属与「点别处关闭」，
-/// `notify` 收选中结果（小组件窗口）。收成结构体是为了绕开 clippy 的 7 参上限。
+/// 菜单是从哪儿弹出来的（v1.20.0 / G5）。
+///
+/// 只影响**宿主窗口**与**弹出锚点**，不影响内容、外观、动画——两处菜单是同一份。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MenuOrigin {
+    /// 小组件上右键：锚点是任务栏上的点击点，任务栏 child 模式下宿主挂到托盘窗口。
+    Widget,
+    /// 托盘图标上右键：锚点是托盘图标上的光标位置，宿主恒为托盘窗口。
+    Tray,
+}
+
+/// 菜单的三个「上下文」参数：`owner` 决定 Z 序归属与「点别处关闭」，
+/// `notify` 收选中结果（小组件窗口），`origin` 决定宿主选择与弹出定位规则。
+/// 收成结构体是为了绕开 clippy 的 7 参上限。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MenuTarget {
     pub(crate) owner: HWND,
     pub(crate) notify: HWND,
+    pub(crate) origin: MenuOrigin,
 }
 
 /// 弹出菜单（v1.20.0 起**非模态**）：创建窗口后立即返回，结果通过
-/// `WM_BARLINE_MENU_DONE` 投递给 `target.notify`。
+/// `WM_BARLINE_MENU_DONE` 投递给 `target.notify`（`lparam` 带窗口句柄）。
 ///
+/// 返回弹出窗口句柄：App 保存它，才能「菜单开着时再右键 → 立刻关旧开新」。
 /// `screen` 是右键点击点的屏幕坐标。
 pub(crate) fn open(
     target: MenuTarget,
@@ -366,9 +442,17 @@ pub(crate) fn open(
     version: &str,
     style: MenuStyle,
     geom: &TaskbarGeometry,
-) -> bool {
+) -> Option<HWND> {
     let items = menu_items(config, lang, version);
-    flyout::open(target.owner, target.notify, screen, items, style, geom)
+    flyout::open(
+        target.owner,
+        target.notify,
+        screen,
+        items,
+        style,
+        geom,
+        target.origin,
+    )
 }
 
 /// 卡片坐标 → 屏幕坐标（保留给测试 / 诊断）。
@@ -672,6 +756,86 @@ mod tests {
     #[test]
     fn client_to_screen_adds_origin() {
         assert_eq!(client_to_screen((100, 200), (10, 5)), (110, 205));
+    }
+
+    /// v1.20.0（G5）真机验收：托盘菜单必须以**右键位置**为锚，按
+    /// 「右下 > 右上 > 左下 > 左上」顺序挑第一个放得下的角。
+    #[test]
+    fn tray_placement_prefers_right_down_then_right_up_and_avoids_the_taskbar() {
+        let m = MenuMetrics::new(224.0, 1.0); // 卡 224×197、阴影 10、gap 4
+        let bottom = geom(
+            TaskbarEdge::Bottom,
+            RECT {
+                left: 0,
+                top: 1032,
+                right: 1920,
+                bottom: 1080,
+            },
+        );
+
+        // ① 屏幕中间：右下放得下 → 右下。
+        let p = place_menu_at_cursor((900, 500), &m, &bottom);
+        assert_eq!(p.card, (904, 504), "右下角优先");
+
+        // ② 下方不够（贴着任务栏）但上方够 → 右上。
+        let p = place_menu_at_cursor((900, 1000), &m, &bottom);
+        assert_eq!(p.card, (904, 1000 - 4 - 197), "下方放不下时改为右上");
+
+        // ③ 右侧靠边、上下都不够 → 左下。
+        let p = place_menu_at_cursor((1800, 100), &m, &bottom);
+        assert_eq!(p.card, (1800 - 4 - 224, 104), "右上方也放不下时改为左下");
+
+        // ④ 托盘图标的典型位置（光标落在任务栏条带里，屏幕右下角）：严格说四个角
+        //    都差一点点放不下（左上只差 4px），于是退化成「夹进可用区」——贴屏幕
+        //    右边、贴任务栏上沿。这正是 Windows 托盘菜单的观感。
+        let p = place_menu_at_cursor((1900, 1040), &m, &bottom);
+        assert_eq!(p.card, (1920 - 224, 1032 - 197), "夹进可用区右下");
+        assert_eq!(p.card.0 + 224, 1920, "必须贴屏幕右边");
+        assert_eq!(p.card.1 + 197, 1032, "必须贴任务栏上沿，不压任务栏");
+    }
+
+    /// 托盘菜单的入场方向与小组件一致：从下方 8px 升上来。
+    #[test]
+    fn tray_placement_slides_up_like_the_widget_menu() {
+        let m = MenuMetrics::new(224.0, 1.0);
+        let bottom = geom(
+            TaskbarEdge::Bottom,
+            RECT {
+                left: 0,
+                top: 1040,
+                right: 1920,
+                bottom: 1080,
+            },
+        );
+        let p = place_menu_at_cursor((900, 1000), &m, &bottom);
+        assert_eq!(p.slide, (0, 8));
+        assert_eq!(p.window, (p.card.0 - 10, p.card.1 - 10));
+    }
+
+    /// 可用区 = 显示器减去任务栏条带（四条边都要对）。
+    #[test]
+    fn usable_rect_trims_the_taskbar_band() {
+        let bottom = geom(
+            TaskbarEdge::Bottom,
+            RECT {
+                left: 0,
+                top: 1032,
+                right: 1920,
+                bottom: 1080,
+            },
+        );
+        assert_eq!(usable_rect(&bottom).bottom, 1032);
+
+        let top = geom(
+            TaskbarEdge::Top,
+            RECT {
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 48,
+            },
+        );
+        assert_eq!(usable_rect(&top).top, 48);
     }
 
     #[test]

@@ -520,9 +520,9 @@ debug     = 1            # 行号级调试信息，不进 release
 | `ui/widget_wnd.rs` | WndProc：鼠标/滚轮/定时器/`WM_APP_BARLINE`/`TaskbarCreated` | 420 |
 | `ui/hit.rs` | 纯函数 `hit_test(&WidgetLayout, x, y) -> HitTarget` | 90 |
 | `ui/interaction.rs` | Hover/Seeking/VolumeHUD/双击防抖 状态机 | 260 |
-| `ui/tray.rs` | `Shell_NotifyIconW` 增删改 + `WM_APP` 回调分发 | 220 |
-| `ui/menu.rs` | 菜单模型：五项文案 + 图标字形 + `MenuMetrics` / `card_width` / `place_menu` / 命中与键盘遍历 + 命令映射 + i18n（v1.20.0 G3/G4） | 681 |
-| `ui/flyout.rs` | Win11 jump list 风格自绘分层窗口：圆角卡片 / 贴边轻阴影 / 图标列 / hover、180ms 滑入 + 110ms 下滑淡出、动画同步逐帧（不挂计时器 / 不靠消息泵推帧）、结果用消息回投（v1.20.0 G4） | 1106 |
+| `ui/tray.rs` | `Shell_NotifyIconW` 增删改 + `WM_APP` 回调分发（v1.20.0 G5：不再自带菜单，右键转给共用的 flyout） | 437 |
+| `ui/menu.rs` | 菜单模型（小组件与托盘共用）：五项文案 + 图标字形 + `MenuMetrics` / `card_width` / `place_menu`（贴任务栏四方位）/ `place_menu_at_cursor`（右下>右上>左下>左上）/ 命中与键盘遍历 + `MenuOrigin` + 命令映射 + i18n（v1.20.0 G3/G4/G5） | 845 |
+| `ui/flyout.rs` | Win11 jump list 风格自绘分层窗口：圆角卡片 / 贴边轻阴影 / 图标列 / hover、180ms 滑入 + 110ms 下滑淡出、动画同步逐帧（不挂计时器 / 不靠消息泵推帧）、结果用消息回投；小组件与托盘两处共用；不抢鼠标捕获、失焦关闭、阴影环穿透、`close_now` 关旧开新（v1.20.0 G4/G5） | 1237 |
 | `ui/hotkey.rs` | 注册 6 组、注销、冲突检测（`RegisterHotKey` 返回 `Err` 判定） | 180 |
 | `settings/window.rs` | 宿主窗口、`WM_SIZE` → `SetBounds`、关闭即销毁 | 260 |
 | `settings/webview.rs` | 预检 → 环境 → 控制器 → 导航 → 事件挂载 | 300 |
@@ -2961,7 +2961,7 @@ Shell_NotifyIconW(NIM_ADD, &NOTIFYICONDATAW {
 
 | 事件 | 处理 |
 | --- | --- |
-| `WM_APP_TRAY` + `lParam == WM_RBUTTONUP` | `TrackPopupMenuEx`（必须先 `SetForegroundWindow(hwnd)`，否则菜单不消失） |
+| `WM_APP_TRAY` + `lParam == WM_RBUTTONUP` | v1.20.0（G5）起**不再用 `TrackPopupMenuEx`**：取光标位置后调 `App::show_menu_at((x, y), MenuOrigin::Tray)`，与小组件共用同一份自绘 flyout；结果从 `WM_BARLINE_MENU_DONE` 回来 |
 | `WM_APP_TRAY` + `lParam == WM_LBUTTONDBLCLK` | 打开设置页 |
 | 菜单项 | 主界面 / 设置 / 版本 vX.X.X（只读禁用） / 退出（v1.20.0 起无「拉黑/恢复当前应用」） |
 | 语言切换 | `NIM_MODIFY` 更新 `szTip` + 下次打开菜单用新语言 |
@@ -3148,7 +3148,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build.ps1 -Task check
 | **A5** | 歌词区尺寸只由「歌词是否启用」决定，与加载状态无关（保证 P0-16 零抖动）；**v1.1.1 起信息区分两行（上行歌名+歌手、下行单行歌词），v1.1.2 起歌名/歌手紧凑排列、歌词行上移 1.5px、长歌词跑马灯（纯函数状态机 + 0.5px 量化指纹）** | P0-16 | 无替代方案，这是唯一能同时满足"无抖动"与"有占位文案"的做法 |
 | **A6** | 设置页 HTML 在构建期内联为单文件，用 `NavigateToString` | 设置页体积与实现复杂度 | 若将来需要多页面/资源，改自定义 scheme（约 +200 行） |
 | **A7** | WASAPI 兜底用 **2 秒轮询**而不是 `IAudioSessionNotification` 事件 | P1-08 的 2s 时限 | 若轮询 CPU 不可接受（实测不会），再实现 COM 通知接口 |
-| **A8** | 小组件右键菜单自绘为 Win11 jump list 风格 flyout（`ui/flyout.rs`，D2D + 分层窗口），动画在**自己那次消息处理里同步逐帧跑完**（入场 180ms / 收起 110ms，8ms 一帧，带 3 倍时长硬上限）；弹出发生在右键之后的 `WM_BARLINE_MENU` 里，结果用 `WM_BARLINE_MENU_DONE` 回投 | 原生 `TrackPopupMenuEx` 做不出任务栏菜单的图标行/圆角卡片/滑入（方块、无图标、瞬间出现）；但在 `WM_RBUTTONUP` 里跑自建模态循环又会与任务栏的同步等待互锁（前两版真机卡死）——所以「右键那次处理立刻返回、动画放到后续投递消息里跑」两条都成立。**帧不能等别人来喊**：`SetTimer`/`WM_TIMER` 实测迟到 0.6–1.2 秒（180ms 动画只剩首尾两帧）；改成消息泵空闲推帧实测仍只有 2 帧 / 670ms，因为线程上随时有 600ms 级的活 | 分层窗口拿不到 DWM 亚克力（H2），用近不透明菜单色 + 贴边轻阴影近似；不做真模糊；动画期间（≤180ms）UI 线程不派发其它消息，系统任务栏不受影响 |
+| **A8** | 小组件与托盘两处右键菜单是**同一份**自绘 Win11 jump list 风格 flyout（`ui/flyout.rs`，D2D + 分层窗口），动画在**自己那次消息处理里同步逐帧跑完**（入场 180ms / 收起 110ms，8ms 一帧，带 3 倍时长硬上限）；小组件侧弹出发生在右键之后的 `WM_BARLINE_MENU` 里，结果用 `WM_BARLINE_MENU_DONE` 回投；托盘侧直接在自己的回调里弹（`MenuOrigin::Tray`），结果走同一条回投 | 原生 `TrackPopupMenuEx` 做不出任务栏菜单的图标行/圆角卡片/滑入（方块、无图标、瞬间出现）；但在 `WM_RBUTTONUP` 里跑自建模态循环又会与任务栏的同步等待互锁（前两版真机卡死）——所以「右键那次处理立刻返回、动画放到后续投递消息里跑」两条都成立。**帧不能等别人来喊**：`SetTimer`/`WM_TIMER` 实测迟到 0.6–1.2 秒（180ms 动画只剩首尾两帧）；改成消息泵空闲推帧实测仍只有 2 帧 / 670ms，因为线程上随时有 600ms 级的活。托盘侧保留 v1.19.0 已验证的 `force_foreground`（托盘回调是投递消息，Explorer 不在等我们）。****绝不 `SetCapture`**（G5 第三版真机结论）：捕获会把整机鼠标消息都交给菜单窗口——开着菜单时任务栏的悬停与点击全部失灵；抢走 Explorer 原生菜单的捕获还会被当场抢回，我们在 `SetCapture` 那行同步收到 `WM_CAPTURECHANGED` → 关窗释放状态 → `open()` 手里的裸指针继续 `begin()`，直接 use-after-free、进程无声退出。关闭改由 `WM_ACTIVATE`（失焦）+ 阴影环 `WM_NCHITTEST → HTTRANSPARENT`（点击穿到任务栏）；「开着时再右键」也变成 App 自己处理：`show_menu_at` 先 `close_now` 旧菜单再开新的，关闭消息带窗口句柄、对不上就丢（v1.20.0 / G5） | 分层窗口拿不到 DWM 亚克力（H2），用近不透明菜单色 + 贴边轻阴影近似；不做真模糊；动画期间（≤180ms）UI 线程不派发其它消息，系统任务栏不受影响 |
 
 ### 17.2 需要在 M1 结束时向主理人确认的事项
 
