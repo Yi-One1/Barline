@@ -512,6 +512,8 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 .card > .about-line { padding: 6px var(--s4); }
 .card > .about-line + .about-line { border-top: 1px solid var(--border); }
 .about-line .k { color: var(--text-2); min-width: 88px; }
+/* 产品名后的「（安装版）/（便携版）」：次要色、不抢产品名 */
+.about-kind { color: var(--text-2); font-size: 12.5px; }
 .mono { font-variant-numeric: tabular-nums; }
 .about-value { display: flex; flex: 1; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 /* G5 验收：行尾按钮贴卡片最右，不紧贴链接文字 */
@@ -629,7 +631,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
   <header class="titlebar">
     <div class="titlebar-brand">
       <svg class="titlebar-logo" viewBox="0 0 96 96"><use href="#barline-logo"/></svg>
-      <span class="titlebar-name" data-i18n="app.name">曲栏</span>
+      <span class="titlebar-name" data-i18n="app.name">曲栏 Barline</span>
       <span class="titlebar-version" id="titlebar-version">—</span>
     </div>
     <div class="titlebar-drag"></div>
@@ -662,12 +664,12 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
             <use href="#barline-logo"/>
           </svg>
           <div class="brand-text">
-            <div class="brand-name" data-i18n="app.name">曲栏</div>
+            <div class="brand-name" data-i18n="app.name">曲栏 Barline</div>
             <div class="brand-sub" id="brand-version">—</div>
           </div>
         </div>
         <div class="nav">
-          <button type="button" data-group="group-lyrics"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-music"/></svg></span><span data-i18n="nav.lyrics">歌词</span></button>
+          <button type="button" data-group="group-lyrics" class="active"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-music"/></svg></span><span data-i18n="nav.lyrics">歌词</span></button>
           <button type="button" data-group="group-volume"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-volume"/></svg></span><span data-i18n="nav.volume">音量</span></button>
           <button type="button" data-group="group-blacklist"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-filter"/></svg></span><span data-i18n="nav.blacklist">媒体筛选</span></button>
         </div>
@@ -691,9 +693,9 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           </label>
         </div>
         <div class="nav">
-          <button type="button" data-group="group-appearance" class="active"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-palette"/></svg></span><span data-i18n="nav.appearance">外观</span></button>
-          <button type="button" data-group="group-hotkeys"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-keyboard"/></svg></span><span data-i18n="nav.hotkeys">快捷键</span></button>
           <button type="button" data-group="group-general"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-sliders"/></svg></span><span data-i18n="nav.general">通用</span></button>
+          <button type="button" data-group="group-appearance"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-palette"/></svg></span><span data-i18n="nav.appearance">外观</span></button>
+          <button type="button" data-group="group-hotkeys"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-keyboard"/></svg></span><span data-i18n="nav.hotkeys">快捷键</span></button>
           <button type="button" data-group="group-about"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-info"/></svg></span><span data-i18n="nav.about">关于</span></button>
           <div class="nav-empty" id="settings-search-empty-nav" data-i18n="settings.search.empty" hidden>没有匹配的设置</div>
         </div>
@@ -703,7 +705,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
     <main>
     <div class="search-empty" id="settings-search-empty" data-i18n="settings.search.empty" hidden>没有匹配的设置。</div>
     <!-- ==================== 外观 ==================== -->
-    <section id="group-appearance" class="active">
+    <section id="group-appearance">
       <button type="button" class="section-reset" data-reset="group-appearance">
         <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a5 5 0 1 1 1.4 4.2"/><path d="M3 3v4h4"/></svg>
         <span data-i18n="common.reset">恢复默认设置</span>
@@ -732,7 +734,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           </button>
         </div>
         <div class="row">
-          <div class="label" id="accent-label" data-i18n="appearance.accent">强调色</div>
+          <div class="label" id="accent-label" data-i18n="appearance.accent">主题色</div>
           <div class="right">
             <div class="accent-picker" id="accent-picker" role="group" aria-labelledby="accent-label" aria-disabled="true">
               <button type="button" class="accent-swatch" data-accent="orange" data-i18n-aria="appearance.accent.orange" data-i18n-title="appearance.accent.orange" aria-pressed="true" disabled></button>
@@ -781,7 +783,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
     </section>
 
     <!-- ==================== 歌词 ==================== -->
-    <section id="group-lyrics">
+    <section id="group-lyrics" class="active">
       <button type="button" class="section-reset" data-reset="group-lyrics">
         <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a5 5 0 1 1 1.4 4.2"/><path d="M3 3v4h4"/></svg>
         <span data-i18n="common.reset">恢复默认设置</span>
@@ -1050,7 +1052,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
       <div class="group">
         <div class="group-head"><h2 class="group-title" data-i18n="about.group.info">版本与作者</h2></div>
         <div class="card">
-          <div class="about-line"><span class="k" data-i18n="about.product">产品</span><span data-i18n="about.product.name">曲栏 Barline</span></div>
+          <div class="about-line"><span class="k" data-i18n="about.product">产品</span><span data-i18n="about.product.name">曲栏 Barline</span><span class="about-kind" id="about-product-kind"></span></div>
           <div class="about-line"><span class="k" data-i18n="about.version">版本</span><span class="mono" id="about-version">—</span></div>
           <div class="about-line"><span class="k" data-i18n="about.author">作者</span><span>Yi-One1</span></div>
         </div>
@@ -1127,7 +1129,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
    ============================================================ */
 const I18N = {
   zh: {
-    "app.name": "曲栏",
+    "app.name": "曲栏 Barline",
     "nav.appearance": "外观", "nav.lyrics": "歌词", "nav.volume": "音量",
     "nav.hotkeys": "快捷键", "nav.general": "通用", "nav.about": "关于",
     "nav.settings": "设置", "nav.back": "返回",
@@ -1150,7 +1152,7 @@ const I18N = {
     "appearance.theme.light": "浅色",
     "appearance.theme.dark": "深色",
     "appearance.theme.custom": "自定义",
-    "appearance.accent": "强调色",
+    "appearance.accent": "主题色",
     "appearance.accent.orange": "橙色",
     "appearance.accent.pink": "粉色",
     "appearance.accent.green": "绿色",
@@ -1234,6 +1236,7 @@ const I18N = {
     "general.dblclick.desc": "双击空白、歌曲信息或歌词区域打开本窗口。",
     "about.sub": "曲栏 Barline —— Windows 11 任务栏媒体播控小组件。",
     "about.product": "产品", "about.product.name": "曲栏 Barline",
+    "about.product.kind.installed": "（安装版）", "about.product.kind.portable": "（便携版）",
     "about.version": "版本", "about.author": "作者",
     "about.group.info": "版本与作者",
     "about.group.repo": "仓库与许可",
@@ -1285,7 +1288,7 @@ const I18N = {
     "appearance.theme.light": "Light",
     "appearance.theme.dark": "Dark",
     "appearance.theme.custom": "Custom",
-    "appearance.accent": "Accent color",
+    "appearance.accent": "Theme color",
     "appearance.accent.orange": "Orange",
     "appearance.accent.pink": "Pink",
     "appearance.accent.green": "Green",
@@ -1369,6 +1372,7 @@ const I18N = {
     "general.dblclick.desc": "Double-click empty space, track info or lyrics to open this window.",
     "about.sub": "Barline — a Windows 11 taskbar media widget.",
     "about.product": "Product", "about.product.name": "Barline",
+    "about.product.kind.installed": " (Installed)", "about.product.kind.portable": " (Portable)",
     "about.version": "Version", "about.author": "Author",
     "about.group.info": "Version & author",
     "about.group.repo": "Repository & license",
@@ -2026,10 +2030,10 @@ document.querySelectorAll("nav button[data-group]").forEach((btn) => {
   btn.addEventListener("click", () => activateNav(btn.dataset.group));
 });
 
-/* 「设置」入口 → 设置页第一项；「返回」→ 功能页第一项。 */
+/* 「设置」入口 → 设置页第一项（通用）；「返回」→ 功能页第一项（歌词）。 */
 const openSettingsPage = document.getElementById("open-settings-page");
 if (openSettingsPage) {
-  openSettingsPage.addEventListener("click", () => activateNav("group-appearance"));
+  openSettingsPage.addEventListener("click", () => activateNav("group-general"));
 }
 const backToMain = document.getElementById("back-to-main");
 if (backToMain) {
@@ -2190,6 +2194,9 @@ function render() {
   document.getElementById("titlebar-version").textContent = "v" + state.version;
   document.getElementById("brand-version").textContent = "v" + state.version;
   document.getElementById("about-version").textContent = "v" + state.version;
+  // 产品名后缀：安装版 / 便携版（由 Rust 的 `installed` 决定，前端不猜）
+  document.getElementById("about-product-kind").textContent =
+    t(state.installed ? "about.product.kind.installed" : "about.product.kind.portable");
 
   // G4：按 Rust 下发的 atDefaults 置灰每节的「恢复默认设置」
   syncResetButtons();

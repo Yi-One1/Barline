@@ -214,6 +214,23 @@ pub enum MediaCommandKind {
     Seek,
 }
 
+/// 打开设置窗口的**入口**。
+///
+/// 「进程启动后第一次打开窗口落在哪一页」由它决定——窗口还没开过时没有
+/// `last_section` 可恢复，只能按入口取默认落点：
+/// * [`SettingsEntry::Widget`]（双击小组件）→ 主界面第一项（歌词页）；
+/// * [`SettingsEntry::Settings`]（托盘「设置」/ 右键菜单「设置」/ 第二实例唤起）→ 设置页第一项（通用）。
+///
+/// 进程内已经打开过窗口、用户停在别的分区时，`last_section` 优先——这条
+/// v1.12.0 的「关窗再开回到上次分区」不受影响。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SettingsEntry {
+    /// 双击小组件空白区 / 信息区 / 歌词区
+    Widget,
+    /// 显式「打开设置」类入口
+    Settings,
+}
+
 /// UI 线程需要产生的副作用。`reduce()` 保持纯函数，`App::apply()` 执行这些。
 #[derive(Debug, Clone)]
 pub enum Effect {
@@ -227,8 +244,8 @@ pub enum Effect {
     Lyric(LyricRequest),
     /// 保存配置（**同步**写盘：tmp + 原子 rename；**不做去抖**）
     SaveConfig(Box<Config>),
-    /// 打开设置页
-    OpenSettings,
+    /// 打开设置页（附入口：决定首次打开的落地分区）
+    OpenSettings(SettingsEntry),
     /// 重新注册热键
     RebindHotkeys,
     /// 更新托盘菜单语言

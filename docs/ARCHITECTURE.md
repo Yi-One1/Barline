@@ -2225,7 +2225,7 @@ TIMER_CLICK 到点 → 若 pending_click 且未收到第二次 DOWN → 执行�
 - 命中区模型：`HitTarget::None` 现在统一表示「信息区 / 歌词区 / 空白」三类非交互区（与 `Dismiss`/`Button`/`Cover`/`Progress` 并列）。`on_up` 在 `target == HitTarget::None` 时走空白双击分支。
 - 无定时器双击判定：`Interaction` 持 `last_blank_click: Option<Instant>`；`note_blank_click(now)` 收到空白区 `on_up` 时，与上次间隔 ≤ `limits::DOUBLE_CLICK_MS`(250ms，含端点) 即产生 `WidgetInput::DoubleClickBlank`，否则只更新时间戳。无 `SetTimer`、无实时钟轮询（与 §10.8 的 `TIMER_CLICK` 单击延迟判定并存但互不干扰——空白区永不产生单击动作，故双击与单击不会冲突）。
 - 真实时钟隔离：`on_up(&mut self, layout, now: Instant, x, y)` 注入 `now` 而非读 `Instant::now()`，使判定可在单测里用确定时间戳驱动（杜绝真实时钟带来的 flaky 用例）。
-- 派发与执行：`WidgetInput::DoubleClickBlank` → `App::reduce_input` 第 16 分支调用纯函数 `double_click_effects(&Config)`：开关关 → 空 `Vec`（零动作，且不放任何 Effect）；开关开 → 复用 `Effect::OpenSettings`（不新增 Effect 变体，第二开窗口复用现有路径）。
+- 派发与执行：`WidgetInput::DoubleClickBlank` → `App::reduce_input` 第 16 分支调用纯函数 `double_click_effects(&Config)`：开关关 → 空 `Vec`（零动作，且不放任何 Effect）；开关开 → `Effect::OpenSettings(SettingsEntry::Widget)`（v1.19.0 起该 Effect 带入口，用于决定首次打开的落地分区；第二开窗口仍复用同一条执行路径）。
 - 三层测试锁定（防「测试全绿但功能没做」）：① 手势层 interaction.rs 7 条（含 `double_click_on_dismiss_fires_twice`、`double_click_produces_no_action`、`reset_forgets_a_half_finished_blank_double_click`、`seeking_blocks_blank_double_click`）；② 派发层 `reduce_input_wires_blank_double_click_through_the_toggle` 源码静态断言（读 `app.rs` 自身，断言 `DoubleClickBlank => double_click_effects` 映射存在且读 `general.double_click_open_settings`）；③ 执行层 QA 补 `open_settings_effect_is_executed_in_apply`（锁 `Effect::OpenSettings` 在 `apply()` 真打开窗口）。
 
 ---
@@ -2843,7 +2843,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 ### 13.5 v1.16.0 设置窗口重做（G1–G6）
 
 - **窗口壳**：保留 `WS_OVERLAPPEDWINDOW`，`WM_NCCALCSIZE` 去掉系统非客户区；`WM_NCHITTEST` 把四边 / 四角 8px 映射回 `HT*` 缩放区；页面自绘 40px 标题栏。拖动走页面 `mousedown` → `windowDragStart` → `begin_drag()`（`ReleaseCapture` + `WM_NCLBUTTONDOWN / HTCAPTION`），双击用两次 `mousedown` 500ms 间隔判定；`WM_GETMINMAXINFO` 最小 720×520（按 DPI 换算），默认 880×620。
-- **两页结构**：功能页（歌词 / 音量 / 媒体筛选）+ 设置页（外观 / 快捷键 / 通用 / 关于），左侧 186px 导航；7 个 section id、全部设置项与中英双语保留。
+- **两页结构**：功能页（歌词 / 音量 / 媒体筛选）+ 设置页（**通用 / 外观 / 快捷键 / 关于**，2026-12-07 起「通用」排第一），左侧 186px 导航；7 个 section id、全部设置项与中英双语保留。
 - **窗口主题**：`config.ui.theme` = `follow / light / dark / custom`；`ui.accent` = `orange / pink / green / blue / purple`（仅 `custom` 生效）。页面由 `[data-theme]` 驱动，Rust 同步 DWM 明暗；只写 `cfg.ui`，不碰小组件 `cfg.appearance`。
 - **搜索**：`Ctrl+F` 聚焦设置页搜索框，只过滤分区（不拆卡片）；匹配分区标题 / 副标题 / 组标题 / 行标签与说明。
 - **恢复默认**：`resetSection` 按节恢复，并补齐自启注册表、DWM 明暗、热键重绑、托盘语言、小组件可见性等系统副作用；`atDefaults` 随 state 下发控制置灰。
@@ -2860,6 +2860,14 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **Win11 控件规格**：`:focus-visible` 2px 强调色 + 2px 偏移；`prefers-reduced-motion` 降级；开关 40×23（滑块 15、行程 17）；滑条 168px、行右侧控件区最小 168px、下拉 28px、常规按钮 30px / 紧凑 24px。
 - **少选项控件**：选项 ≤3 的下拉改为 `.seg` 分段控件（`role="radio"` + `aria-checked` + 方向键 + 单个 tabIndex）；单选项（调节范围）改为静态值文本。
 - **契约测试**：`src/settings/assets.rs` 锁住图标 sprite、组标题数量、Win11 规格、分段控件与 `.bat` 字节级约束（CRLF / 无 BOM / 全 ASCII）。
+
+### 13.7 v1.19.0 G1：窗口落地与命名
+
+- **首次打开落主界面**：`Effect::OpenSettings` 带入口 `SettingsEntry`（`Widget` = 双击小组件，`Settings` = 托盘 / 右键菜单 / 第二实例）。窗口未开过时按入口取默认分区：`Widget → group-lyrics`（主界面第一项），`Settings → group-general`（设置页第一项）；已开过且用户停在别的分区时仍以 `last_section` 优先（v1.12.0 契约不变）。HTML 首帧 `section.active` 同步改成 `group-lyrics`，避免闪一下设置页。
+- **中英双名**：`app.name` 中文词条改为「曲栏 Barline」，英文保持「Barline」；标题栏与功能页品牌区共用同一条词条，两处天然同步。
+- **导航顺序**：设置页左栏改为 通用 / 外观 / 快捷键 / 关于；「设置」入口与 `SETTINGS_FIRST_SECTION` 都指向 `group-general`。
+- **文案**：「强调色」行标签改「主题色」（英文 Theme color），只改标签，`ui.accent` 字段与色值不变。
+- **关于页产品后缀**：产品名右侧新增 `#about-product-kind`，由 `state.installed`（即 `update::is_installed()`）决定显示「（安装版）」或「（便携版）」。
 
 ---
 

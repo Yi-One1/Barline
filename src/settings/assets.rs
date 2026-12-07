@@ -1170,9 +1170,55 @@ mod tests {
         }
     }
 
+    /// **v1.19.0 / G1**：命名与导航顺序（需求 2、3、5、7）。
+    ///
+    /// 这些全是「文案/顺序」类改动，行为测试抓不到，只能靠 DOM + 词条契约锁住：
+    /// ① 标题栏与主界面品牌区都是「曲栏 Barline」；
+    /// ② 设置页左栏第一项是「通用」（改版前是「外观」）；
+    /// ③ 「强调色」已改名为「主题色」；
+    /// ④ 关于页产品名后面有「（安装版）/（便携版）」后缀位。
     #[test]
-    fn nav_icons_are_geometric_svgs() {
-        // G3：左栏图标全部改为同风格的几何 SVG，不再依赖字符字形。
+    fn naming_and_nav_order_are_locked() {
+        // ① 双名：默认文本 + 两份词条
+        assert!(INDEX_HTML.contains("data-i18n=\"app.name\">曲栏 Barline</span>"));
+        assert!(INDEX_HTML.contains("data-i18n=\"app.name\">曲栏 Barline</div>"));
+        assert!(INDEX_HTML.contains("\"app.name\": \"曲栏 Barline\""));
+        assert!(INDEX_HTML.contains("\"app.name\": \"Barline\""));
+
+        // ② 设置页左栏顺序：通用在最前，外观随后
+        let set_at = INDEX_HTML.find("id=\"nav-settings\"").expect("缺少设置页左栏");
+        let settings = &INDEX_HTML[set_at..];
+        let general = settings.find("data-group=\"group-general\"").expect("缺通用");
+        let appearance = settings.find("data-group=\"group-appearance\"").expect("缺外观");
+        let hotkeys = settings.find("data-group=\"group-hotkeys\"").expect("缺快捷键");
+        let about = settings.find("data-group=\"group-about\"").expect("缺关于");
+        assert!(
+            general < appearance && appearance < hotkeys && hotkeys < about,
+            "设置页左栏顺序必须是 通用 → 外观 → 快捷键 → 关于"
+        );
+        // 「设置」入口必须进通用（改版前进外观）
+        assert!(INDEX_HTML.contains("activateNav(\"group-general\")"));
+
+        // ③ 改名：标签与词条都是「主题色」，英文用 Theme color
+        assert!(INDEX_HTML.contains("data-i18n=\"appearance.accent\">主题色</div>"));
+        assert!(INDEX_HTML.contains("\"appearance.accent\": \"主题色\""));
+        assert!(INDEX_HTML.contains("\"appearance.accent\": \"Theme color\""));
+        // 旧标签「强调色」不得作为**行标签**残留（色块英文名 Accent 仍可保留）
+        assert!(!INDEX_HTML.contains(">强调色<"), "行标签不得再写「强调色」");
+
+        // ④ 产品名后缀位：元素 + 双语词条 + Rust 下发的 installed 决定内容
+        assert!(INDEX_HTML.contains("id=\"about-product-kind\""));
+        for key in [
+            "about.product.kind.installed",
+            "about.product.kind.portable",
+        ] {
+            assert!(INDEX_HTML.contains(&format!("\"{key}\": \"")), "zh 缺词条 {key}");
+        }
+        assert!(INDEX_HTML.contains("state.installed ? \"about.product.kind.installed\""));
+    }
+
+    #[test]
+    fn nav_icons_are_geometric_svgs() {        // G3：左栏图标全部改为同风格的几何 SVG，不再依赖字符字形。
         for id in [
             "music", "volume", "filter", "gear", "palette", "keyboard", "sliders", "info",
             "back", "search",

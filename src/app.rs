@@ -34,7 +34,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::config::Config;
 use crate::event::{
-    AppEvent, Effect, LyricRequest, MediaCommand, TrayCommand, UpdateEvent, WidgetInput,
+    AppEvent, Effect, LyricRequest, MediaCommand, SettingsEntry, TrayCommand, UpdateEvent,
+    WidgetInput,
 };
 use crate::i18n::{self, Lang};
 use crate::lyric::service::LyricService;
@@ -392,21 +393,33 @@ pub const LYRIC_SLIDE_PX: f32 = 6.0;
 /// 必须与 `assets/ui/index.html` 里 `<section id="...">` 一致：
 /// v1.12.0 / G1 的空白页事故就是「Rust 传的分区名不是真实 DOM id」——
 /// `activateNav()` 先把所有分区的 `active` 摘掉，再找不到目标，于是一个分区都没激活。
-const FIRST_SECTION: &str = "group-appearance";
+/// 「进程启动后第一次打开设置窗口」的两个默认落点（v1.19.0 / G1）。
+///
+/// 窗口没开过时没有 `last_section` 可恢复，落点只能按入口定：
+/// * 双击小组件 → 主界面第一项（歌词）。**这是需求 1 的修复点**：
+///   改版前这里写死 `group-appearance`，于是启动后第一次双击看到的是设置页。
+/// * 托盘 / 右键菜单「设置」→ 设置页第一项（通用，2026-12-07 起排第一）。
+///
+/// 两个常量都必须真实存在于 [`SETTINGS_SECTIONS`]，否则
+/// [`accept_section`] 会把 `openSection` 丢掉、页面退回 HTML 首帧。
+const MAIN_FIRST_SECTION: &str = "group-lyrics";
+const SETTINGS_FIRST_SECTION: &str = "group-general";
 
 /// 设置页的全部分区 id（与 `index.html` 的 nav `data-group` / `<section id>` 一一对应）。
 ///
 /// 用途有二：① 校验前端上报的「当前分区」（脏值不落到 [`App::last_section`]）；
 /// ② 给 `settings_sections_all_exist_in_dom` 一份可枚举的清单，加分区忘了同步 HTML
 /// 会直接测试变红。新增分区时**必须**同时改这里和 HTML。
+///
+/// 顺序与设置页左栏导航一致（通用 / 外观 / 快捷键 / 关于），功能页三项随后。
 const SETTINGS_SECTIONS: [&str; 7] = [
+    "group-general",
     "group-appearance",
+    "group-hotkeys",
+    "group-about",
     "group-lyrics",
     "group-volume",
     "group-blacklist",
-    "group-hotkeys",
-    "group-general",
-    "group-about",
 ];
 
 /// 校验并归一化前端上报的分区名：只接受 [`SETTINGS_SECTIONS`] 里的值。
@@ -1717,7 +1730,7 @@ impl App {
             }
             AppEvent::WidgetInput(input) => self.reduce_input(input),
             AppEvent::SettingsOpenRequest => {
-                vec![Effect::OpenSettings]
+                vec![Effect::OpenSettings(SettingsEntry::Settings)]
             }
             AppEvent::SettingsClosed => {
                 crate::log_info!("设置页已关闭");
@@ -3017,12 +3030,17 @@ impl App {
                     }
                     None => crate::log_warn!("媒体线程未启动，命令 {cmd:?} 丢弃"),
                 },
-                Effect::OpenSettings => {
+                Effect::OpenSettings(entry) => {
                     // v1.12.0 / G1b（用户裁决）：窗口停在上次关窗时看的分区；
-                    // 本进程还没打开过设置（或记录被丢弃）→ 第一个分区。
+                    // 本进程还没打开过设置（或记录被丢弃）→ 按入口取默认落点
+                    // （双击小组件 → 主界面，显式「设置」→ 设置页第一项）。
                     // 分区名一律来自 `SETTINGS_SECTIONS`，不会再把错误 id 送进
                     // `activateNav()`（G1 的空白页事故）。
-                    let open_section = Some(self.last_section.unwrap_or(FIRST_SECTION));
+                    let default_section = match entry {
+                        SettingsEntry::Widget => MAIN_FIRST_SECTION,
+                        SettingsEntry::Settings => SETTINGS_FIRST_SECTION,
+                    };
+                    let open_section = Some(self.last_section.unwrap_or(default_section));
                     let json = self.settings_state_json_with(open_section);
                     // v1.16.0（G2）：标题栏明暗来自设置窗口主题（follow 读系统，
                     // custom 固定浅色），与页面 `data-theme` 同源。
@@ -3925,10 +3943,10 @@ fn displayed_session_hit(index: &MediaIndex, playing: &NowPlaying) -> bool {
 /// = **零动作**（连 `Redraw` 都不给：v1.9.3 及以前的双击空白是完全无声的，
 /// 关掉开关就得逐字节回到那个状态）。
 ///
-/// 打开 → 复用**唯一**的「打开设置」副作用 `Effect::OpenSettings`：
+/// 打开 → 复用**唯一**的「打开设置」副作用 `Effect::OpenSettings(SettingsEntry::Widget)`：
 /// 它的执行点（`App::apply`）已经包含两件必须共享的语义——
 /// ① 设置窗口已开着时只前置 + 抢前台（不建第二个窗口）；
-/// ② 当前无会话时顺带导航到「黑名单」分区（G7 P1-03）。
+/// ② 首次打开的落点按入口决定（双击 → 主界面第一项）。
 /// 另立一个 "OpenSettingsFromDoubleClick" 会把这两条复制一份，早晚分叉。
 ///
 /// 抽成纯函数是为了可单测：`App` 需要真实 Win32 句柄、无法在单测里构造，
@@ -3938,7 +3956,7 @@ fn double_click_effects(config: &Config) -> Vec<Effect> {
     if !config.general.double_click_open_settings {
         return Vec::new();
     }
-    vec![Effect::OpenSettings]
+    vec![Effect::OpenSettings(SettingsEntry::Widget)]
 }
 
 /// 交互态（悬停目标 / 按下目标）变化是否**必须**补一帧重绘。
@@ -4244,7 +4262,7 @@ mod tests {
         );
         // 2) OpenSettings 臂：dark 必须来自配置
         let open_start = src
-            .find(concat!("Effect::", "OpenSettings =>"))
+            .find(concat!("Effect::", "OpenSettings(entry) =>"))
             .expect("找不到 OpenSettings 臂");
         let rest = &src[open_start..];
         let open_end = rest
@@ -4402,16 +4420,21 @@ mod tests {
 
     /// **G8-③（v1.10.0）**：空白 / 信息区 / 歌词区双击 → 打开设置（默认开）。
     ///
-    /// 断言的是"**恰好**一个 `Effect::OpenSettings`"：多一个 `Redraw` 之类的
+    /// 断言的是"**恰好**一个 `Effect::OpenSettings(Widget)`"：多一个 `Redraw` 之类的
     /// 副作用都算偏离（双击空白在 v1.9.3 是完全无声的，新功能不该顺带引入
     /// 额外的重绘 / 配置写盘）。
+    ///
+    /// 入口必须是 `Widget`——它决定首次打开的落点是**主界面**（v1.19.0 / G1 需求 1）。
     #[test]
     fn blank_double_click_opens_settings_by_default() {
         let cfg = Config::default();
         let effects = double_click_effects(&cfg);
         assert!(
-            matches!(effects.as_slice(), [Effect::OpenSettings]),
-            "默认配置下空白双击必须恰好产生 OpenSettings：{effects:?}"
+            matches!(
+                effects.as_slice(),
+                [Effect::OpenSettings(SettingsEntry::Widget)]
+            ),
+            "默认配置下空白双击必须恰好产生 OpenSettings(Widget)：{effects:?}"
         );
     }
 
@@ -4528,7 +4551,7 @@ mod tests {
         let body = &rest[..end];
 
         let arm_start = body
-            .find(concat!("Effect::", "OpenSettings =>"))
+            .find(concat!("Effect::", "OpenSettings(entry) =>"))
             .unwrap_or_else(|| {
                 panic!("App::apply 必须处理 Effect::OpenSettings（执行点被拆了）")
             });
@@ -4792,8 +4815,8 @@ mod tests {
             );
         }
         assert!(
-            SETTINGS_SECTIONS.contains(&FIRST_SECTION),
-            "初始分区 {FIRST_SECTION:?} 不在分区清单里"
+            SETTINGS_SECTIONS.contains(&SETTINGS_FIRST_SECTION),
+            "设置页默认分区 {SETTINGS_FIRST_SECTION:?} 不在分区清单里"
         );
     }
 
@@ -4830,9 +4853,9 @@ mod tests {
             "分区上报必须落进 last_section，否则关窗再开恢复不了"
         );
 
-        // ② 打开设置 → 读 last_section，缺省 FIRST_SECTION
+        // ② 打开设置 → 读 last_section，缺省按入口取默认落点
         let o = src
-            .find("Effect::OpenSettings =>")
+            .find("Effect::OpenSettings(entry) =>")
             .expect("必须有打开设置分支");
         let rest = &src[o..];
         let end = rest
@@ -4840,8 +4863,39 @@ mod tests {
             .expect("分支里必须真的开窗");
         let obody = &rest[..end];
         assert!(
-            obody.contains("self.last_section.unwrap_or(FIRST_SECTION)"),
-            "打开设置必须优先用 last_section，缺省才回第一个分区"
+            obody.contains("self.last_section.unwrap_or(default_section)"),
+            "打开设置必须优先用 last_section，缺省才按入口取默认落点"
+        );
+        assert!(
+            obody.contains("SettingsEntry::Widget => MAIN_FIRST_SECTION")
+                && obody.contains("SettingsEntry::Settings => SETTINGS_FIRST_SECTION"),
+            "双击小组件必须落主界面、显式「设置」必须落设置页第一项"
+        );
+    }
+
+    /// **v1.19.0 / G1 需求 1**：两个默认落点常量与 HTML 首帧必须一致。
+    ///
+    /// 「启动后第一次双击打开主界面」是三处联动的结果：双击入口 → `Widget` →
+    /// `MAIN_FIRST_SECTION`；以及 HTML 首帧 `section.active`（页面还没收到 state
+    /// 时的第一眼）也必须是同一个分区。少一处就会出现「首帧闪一下设置页」。
+    #[test]
+    fn first_open_lands_on_main_page_and_defaults_exist() {
+        assert!(
+            SETTINGS_SECTIONS.contains(&MAIN_FIRST_SECTION),
+            "主界面默认分区 {MAIN_FIRST_SECTION:?} 不在分区清单里"
+        );
+        assert!(
+            SETTINGS_SECTIONS.contains(&SETTINGS_FIRST_SECTION),
+            "设置页默认分区 {SETTINGS_FIRST_SECTION:?} 不在分区清单里"
+        );
+        let html = include_str!("../assets/ui/index.html");
+        assert!(
+            html.contains(&format!("<section id=\"{MAIN_FIRST_SECTION}\" class=\"active\">")),
+            "HTML 首帧激活分区必须是 {MAIN_FIRST_SECTION}（双击后看到的就是主界面）"
+        );
+        assert!(
+            !html.contains(&format!("<section id=\"{SETTINGS_FIRST_SECTION}\" class=\"active\">")),
+            "设置页默认分区不得是 HTML 首帧激活分区"
         );
     }
 

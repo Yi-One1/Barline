@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-07 · 当前 **v1.18.0** · 测试 **764 passed + 1 ignored（共 765）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-07 · 当前 **v1.18.0**（v1.19.0 分批改造进行中，见 §1.6）· 测试 **766 passed + 1 ignored（共 767）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -110,6 +110,30 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
   - 自动更新用 `曲栏Barline_v1.18.0_setup.exe` + `.sha256`（与安装版同一文件）
 - **Release**：tag `v1.18.0` → `bb6c5ab`；资产经 GitHub 过滤中文前缀后为 `Barline_v1.18.0.exe`、`Barline_v1.18.0_portable.exe`、`Barline_v1.18.0_setup.exe`、`Barline_v1.18.0_setup.exe.sha256`；页面 https://github.com/Yi-One1/QuLan-Barline/releases/tag/v1.18.0 。
   - 旧客户端兼容：v1.16.x 只认 `.sha256`，所以本版必须带 `Barline_v1.18.0_setup.exe.sha256`；v1.17.0 起客户端优先读 GitHub digest。
+
+---
+
+## 1.6 v1.19.0 分批改造（进行中）
+
+用户 2026-12-07 一次提出 16 条问题 / 修改 / 新增，合并为 6 组，逐组「实现 → 补测试 → 全绿 → 文档 → 单提交 → 用户验收」。**版本号在本轮全部分组完成后统一 bump 到 v1.19.0**（新增能力 = MINOR；数据目录默认位置变更带静默迁移与回退，不破坏既有数据，按用户裁决不走 MAJOR）。
+
+| 组 | 内容 | 状态 |
+|---|---|---|
+| G1 | 窗口落地 + 命名文案（需求 1/2/3/5/7） | ✅ 已完成，待验收 |
+| G2 | 版式与控件细节（需求 4/6/11/16 + 15 删按钮） | ⏳ 待开始 |
+| G3 | 快捷键禁用联动（需求 15 行为部分） | ⏳ 待开始 |
+| G4 | 通用页行为改造（需求 12/13/14） | ⏳ 待开始 |
+| G5 | 数据目录与本地歌词（需求 9/10） | ⏳ 待开始 |
+| G6 | 标题栏更新提示 + 自动检查（需求 8） | ⏳ 待开始 |
+
+### G1 窗口落地 + 命名文案（已完成）
+
+- **首次打开落主界面**：`Effect::OpenSettings` 改带入口 `SettingsEntry`（`Widget` = 双击小组件，`Settings` = 托盘 / 右键菜单 / 第二实例）。未开过窗口时 `Widget → group-lyrics`（主界面第一项）、`Settings → group-general`（设置页第一项）；已开过且停在别的分区时 `last_section` 优先（v1.12.0 契约不变）。HTML 首帧 `section.active` 同步改为 `group-lyrics`。
+- **中英双名**：`app.name` 中文改为「曲栏 Barline」，英文「Barline」；标题栏与功能页品牌区共用一条词条。
+- **导航顺序**：设置页左栏 通用 / 外观 / 快捷键 / 关于；「设置」入口指向 `group-general`；`SETTINGS_SECTIONS` 顺序同步。
+- **改名**：「强调色」行标签 → 「主题色」（英文 Theme color）；`ui.accent` 字段与色值不变。
+- **关于页产品后缀**：`#about-product-kind` 按 `state.installed`（`update::is_installed()`）显示「（安装版）/（便携版）」。
+- **测试**：新增 `first_open_lands_on_main_page_and_defaults_exist`（app.rs，锁两个默认分区 + HTML 首帧）与 `naming_and_nav_order_are_locked`（assets.rs，锁双名 / 导航顺序 / 改名 / 产品后缀）；改写 4 条 `Effect::OpenSettings` 静态断言以适配入口参数。**766 passed + 1 ignored**，clippy 0 警告。
 
 ---
 
@@ -256,7 +280,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **765 个测试**（764 passed + 1 ignored）。
+- 当前 **767 个测试**（766 passed + 1 ignored）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ---
