@@ -492,17 +492,11 @@ pub fn apply_set(cfg: &mut Config, path: &str, value: &Value) -> bool {
             cfg.hotkeys.enabled = v;
             true
         }
-        "hotkeys.reset" => {
-            let enabled = cfg.hotkeys.enabled;
-            let notified = cfg.hotkeys.conflict_notified;
-            cfg.hotkeys = crate::config::HotkeyConfig::default();
-            cfg.hotkeys.enabled = enabled;
-            cfg.hotkeys.conflict_notified = notified;
-            true
-        }
         _ => {
-            // v1.2.3（G4）：逐行「恢复默认」——`hotkeys.reset.<action>`
-            // （整组重置是上面的 `hotkeys.reset`，两者前缀重叠，所以必须**先**判这条）
+            // v1.2.3（G4）：逐行「恢复默认」——`hotkeys.reset.<action>`。
+            // v1.19.0（G2）：整组重置的 `hotkeys.reset` 已删除（快捷键卡底部的
+            // 「全部恢复默认」按钮随需求 15 一起去掉，整节重置走右上角
+            // `resetSection`），所以这里只剩逐行重置这一种写法。
             if let Some(action) = path.strip_prefix("hotkeys.reset.") {
                 let Some(action) = crate::event::HotkeyAction::parse(action) else {
                     crate::log_warn!("设置页请求恢复未知快捷键动作：{path}");
@@ -1051,10 +1045,17 @@ mod tests {
         assert!(!apply_set(&mut c, "hotkeys.reset.bogus", &json!(true)));
         assert!(!apply_set(&mut c, "hotkeys.reset.", &json!(true)));
         assert!(!apply_set(&mut c, "hotkeys.reset.PlayPause", &json!(true)));
-        // 整组重置仍然可用（不能被新前缀抢走）
+        // v1.19.0（G2）：整组重置路径已删除（需求 15 去掉「全部恢复默认」按钮），
+        // 写进来必须被白名单拒掉，不能悄悄把热键全打回默认值。
         c.hotkeys.prev.vk = 0x51;
-        assert!(apply_set(&mut c, "hotkeys.reset", &json!(true)));
-        assert_eq!(c.hotkeys.prev, HotkeyConfig::default_binding(crate::event::HotkeyAction::Prev));
+        assert!(!apply_set(&mut c, "hotkeys.reset", &json!(true)));
+        assert_eq!(c.hotkeys.prev.vk, 0x51, "被拒的整组重置不得改动配置");
+        // 逐行重置仍然可用
+        assert!(apply_set(&mut c, "hotkeys.reset.prev", &json!(true)));
+        assert_eq!(
+            c.hotkeys.prev,
+            HotkeyConfig::default_binding(crate::event::HotkeyAction::Prev)
+        );
     }
 
     /// `default_binding` 必须与 `HotkeyConfig::default()` 逐项一致（防两处漂移）。

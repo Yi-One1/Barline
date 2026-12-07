@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-07 · 当前 **v1.18.0**（v1.19.0 分批改造进行中，见 §1.6）· 测试 **766 passed + 1 ignored（共 767）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-07 · 当前 **v1.18.0**（v1.19.0 分批改造进行中，见 §1.6）· 测试 **767 passed + 1 ignored（共 768）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -119,8 +119,8 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 
 | 组 | 内容 | 状态 |
 |---|---|---|
-| G1 | 窗口落地 + 命名文案（需求 1/2/3/5/7） | ✅ 已完成，待验收 |
-| G2 | 版式与控件细节（需求 4/6/11/16 + 15 删按钮） | ⏳ 待开始 |
+| G1 | 窗口落地 + 命名文案（需求 1/2/3/5/7） | ✅ 已完成，已验收 |
+| G2 | 版式与控件细节（需求 4/6/11/16 + 15 删按钮） | ✅ 已完成，待验收 |
 | G3 | 快捷键禁用联动（需求 15 行为部分） | ⏳ 待开始 |
 | G4 | 通用页行为改造（需求 12/13/14） | ⏳ 待开始 |
 | G5 | 数据目录与本地歌词（需求 9/10） | ⏳ 待开始 |
@@ -133,7 +133,16 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 - **导航顺序**：设置页左栏 通用 / 外观 / 快捷键 / 关于；「设置」入口指向 `group-general`；`SETTINGS_SECTIONS` 顺序同步。
 - **改名**：「强调色」行标签 → 「主题色」（英文 Theme color）；`ui.accent` 字段与色值不变。
 - **关于页产品后缀**：`#about-product-kind` 按 `state.installed`（`update::is_installed()`）显示「（安装版）/（便携版）」。
-- **测试**：新增 `first_open_lands_on_main_page_and_defaults_exist`（app.rs，锁两个默认分区 + HTML 首帧）与 `naming_and_nav_order_are_locked`（assets.rs，锁双名 / 导航顺序 / 改名 / 产品后缀）；改写 4 条 `Effect::OpenSettings` 静态断言以适配入口参数。**766 passed + 1 ignored**，clippy 0 警告。
+- **测试**：新增 `first_open_lands_on_main_page_and_defaults_exist`（app.rs，锁两个默认分区 + HTML 首帧）与 `naming_and_nav_order_are_locked`（assets.rs，锁双名 / 导航顺序 / 改名 / 产品后缀）；改写 4 条 `Effect::OpenSettings` 静态断言以适配入口参数。
+
+### G2 版式与控件细节（已完成）
+
+- **自定义主题选中态**：五套 `--nav-sel` 由淡主题色 tint 改为 `#FFFFFF`，配 `--shadow` 读作白底卡片。
+- **恢复默认常显**：`.section-reset` 改常显描边小按钮（24px / `--ctl` 底 / `--ctl-border` 描边，与 `.btn.compact` 同规格）；`atDefaults` 时 `opacity: .45` + 不可点。
+- **左下「设置」按钮**：`width: fit-content` + `padding: 0 14px`（不再撑满 186px 左栏）；`rail-foot` 底部留 12px。
+- **不透明度数值**：移到滑轨右侧（定宽 40px 右对齐、等宽数字，带 %），拖动实时刷新，滑轨不被数字宽度带着跳。
+- **删「全部恢复默认」**：快捷键卡底部按钮与其词条删除，`hotkeys.reset` 配置路径同步从白名单移除（写入会被拒并记日志），整节恢复统一走右上角；逐行 `hotkeys.reset.<action>` 保留。
+- **测试**：新增 `layout_details_are_locked`（assets.rs，锁白底选中态 / 常显恢复按钮 / 按钮收窄 / 数值位置 / 按钮删除），改写 `reset_unknown_action_is_rejected`（现在断言整组重置被拒且不改配置）。**767 passed + 1 ignored**，clippy 0 警告。
 
 ---
 
@@ -280,7 +289,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **767 个测试**（766 passed + 1 ignored）。
+- 当前 **768 个测试**（767 passed + 1 ignored）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ---

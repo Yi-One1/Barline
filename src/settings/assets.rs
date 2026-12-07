@@ -1217,6 +1217,97 @@ mod tests {
         assert!(INDEX_HTML.contains("state.installed ? \"about.product.kind.installed\""));
     }
 
+    /// **v1.19.0 / G2**：版式与控件细节（需求 4、6、11、16 与 15 的删按钮）。
+    ///
+    /// 全是观感改动，行为测试抓不到；用 DOM/CSS 契约锁住「改成了什么样」，
+    /// 避免以后有人改别的样式时顺手把这里的约定带回去：
+    /// ① 自定义主题下左栏选中态是白底卡片（不是主题色 tint）；
+    /// ② 「恢复默认设置」常显描边按钮（hover 才出现实心边框是旧行为）；
+    /// ③ 左下「设置」按钮不再撑满 186px 左栏，且离底边更远；
+    /// ④ 不透明度数值在滑轨右侧（不再挂在左侧标签下方）；
+    /// ⑤ 快捷键卡的「全部恢复默认」按钮已删除。
+    #[test]
+    fn layout_details_are_locked() {
+        // ① 五套自定义主题的 nav-sel 都是纯白
+        for accent in ["orange", "pink", "green", "blue", "purple"] {
+            let marker = format!(":root[data-theme=\"custom\"][data-accent=\"{accent}\"]");
+            let at = INDEX_HTML.find(&marker).expect("缺自定义主题块");
+            let block = &INDEX_HTML[at..(at + 220).min(INDEX_HTML.len())];
+            assert!(
+                block.contains("--nav-sel: #FFFFFF;"),
+                "自定义主题 {accent} 的左栏选中态应为白底卡片"
+            );
+        }
+
+        // ② 恢复默认按钮：常显（有底色 + 描边），禁用在默认值态只降不透明度
+        let reset_at = INDEX_HTML.find(".section-reset {").expect("缺 .section-reset 规则");
+        let reset = &INDEX_HTML[reset_at..(reset_at + 400).min(INDEX_HTML.len())];
+        assert!(
+            reset.contains("border: 1px solid var(--ctl-border)"),
+            "恢复默认必须常显描边（不能只在 hover 时才出现）"
+        );
+        assert!(
+            reset.contains("background: var(--ctl)"),
+            "恢复默认必须常显底色"
+        );
+        assert!(
+            INDEX_HTML.contains(".section-reset:disabled { opacity: .45"),
+            "已是默认值时必须整体变淡且不可点"
+        );
+
+        // ③ 设置入口收窄 + 抬高
+        let entry_at = INDEX_HTML.find(".settings-entry {").expect("缺 .settings-entry");
+        let entry = &INDEX_HTML[entry_at..(entry_at + 260).min(INDEX_HTML.len())];
+        assert!(
+            entry.contains("width: fit-content"),
+            "左下「设置」按钮必须按内容收窄，不能撑满左栏"
+        );
+        assert!(
+            INDEX_HTML.contains(".rail-foot { margin-top: auto; padding: var(--s2) 0 var(--s3); }"),
+            "左栏底部要给「设置」按钮留出与窗口下边界的间距"
+        );
+
+        // ④ 数值在滑轨右侧：同一行里 slider 之后紧跟百分比元素
+        for (slider, value) in [
+            ("bg-idle-alpha", "idle-alpha-val"),
+            ("bg-hover-alpha", "hover-alpha-val"),
+        ] {
+            let slider_at = INDEX_HTML
+                .find(&format!("id=\"{slider}\""))
+                .expect("缺不透明度滑条");
+            let value_at = INDEX_HTML
+                .find(&format!("id=\"{value}\""))
+                .expect("缺不透明度数值");
+            assert!(
+                value_at > slider_at,
+                "{value} 必须在 {slider} 之后（数值紧贴滑轨右侧）"
+            );
+            assert!(
+                value_at - slider_at < 200,
+                "{value} 必须与 {slider} 在同一行内，不能回到左侧标签下方"
+            );
+            assert!(
+                INDEX_HTML.contains(&format!("id=\"{value}\">"))
+                    && INDEX_HTML.contains("textContent = e.target.value + \"%\""),
+                "{value} 必须由拖动实时更新并自带 % 号"
+            );
+        }
+
+        // ⑤ 快捷键卡底部不再有整组重置按钮
+        assert!(
+            !INDEX_HTML.contains("id=\"hotkeys-reset\""),
+            "「全部恢复默认」按钮应已删除（右上角已有整节恢复）"
+        );
+        assert!(
+            !INDEX_HTML.contains("\"hotkeys.reset\": \"全部恢复默认\""),
+            "对应词条也应一并删除"
+        );
+        assert!(
+            INDEX_HTML.contains("data-i18n=\"hotkeys.hint\""),
+            "冲突提示文案必须保留"
+        );
+    }
+
     #[test]
     fn nav_icons_are_geometric_svgs() {        // G3：左栏图标全部改为同风格的几何 SVG，不再依赖字符字形。
         for id in [

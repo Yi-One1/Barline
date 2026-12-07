@@ -82,27 +82,27 @@
 /* 自定义：固定浅色底 + 五套 tint（底色 / 侧栏 / 描边 / 强调色一起换）。 */
 :root[data-theme="custom"][data-accent="orange"] {
   --bg: #FDF6EF; --rail: #F8EFE4; --border: #EFE2D2; --border-strong: #DDCBB6;
-  --accent: #E8730C; --accent-text: #B45309; --nav-sel: #FDF0E3;
+  --accent: #E8730C; --accent-text: #B45309; --nav-sel: #FFFFFF;
   --nav-hover: rgba(232,115,12,.08); --track: #DDCBB6; --ctl-border: #DDCBB6;
 }
 :root[data-theme="custom"][data-accent="pink"] {
   --bg: #FDF4F8; --rail: #F9EDF3; --border: #F0DCE7; --border-strong: #E2C3D4;
-  --accent: #D6336C; --accent-text: #B02A5B; --nav-sel: #FDEEF4;
+  --accent: #D6336C; --accent-text: #B02A5B; --nav-sel: #FFFFFF;
   --nav-hover: rgba(214,51,108,.08); --track: #E2C3D4; --ctl-border: #E2C3D4;
 }
 :root[data-theme="custom"][data-accent="green"] {
   --bg: #F3F8F4; --rail: #EAF3ED; --border: #DBE9DF; --border-strong: #C2D8C9;
-  --accent: #15803D; --accent-text: #166534; --nav-sel: #EEF7F0;
+  --accent: #15803D; --accent-text: #166534; --nav-sel: #FFFFFF;
   --nav-hover: rgba(21,128,61,.08); --track: #C2D8C9; --ctl-border: #C2D8C9;
 }
 :root[data-theme="custom"][data-accent="blue"] {
   --bg: #F2F6FC; --rail: #E9F0F9; --border: #DBE6F3; --border-strong: #C3D5EA;
-  --accent: #2563EB; --accent-text: #1D4ED8; --nav-sel: #EEF4FF;
+  --accent: #2563EB; --accent-text: #1D4ED8; --nav-sel: #FFFFFF;
   --nav-hover: rgba(37,99,235,.08); --track: #C3D5EA; --ctl-border: #C3D5EA;
 }
 :root[data-theme="custom"][data-accent="purple"] {
   --bg: #F7F4FD; --rail: #EFEAF9; --border: #E4DCF3; --border-strong: #D0C3EA;
-  --accent: #7C5CD6; --accent-text: #6D28D9; --nav-sel: #F3EFFC;
+  --accent: #7C5CD6; --accent-text: #6D28D9; --nav-sel: #FFFFFF;
   --nav-hover: rgba(124,92,214,.08); --track: #D0C3EA; --ctl-border: #D0C3EA;
 }
 * { box-sizing: border-box; }
@@ -216,10 +216,10 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
 .settings-entry .ico svg { width: 16px; height: 16px; display: block; }
 .nav button.active .ico { opacity: 1; color: var(--accent-text); }
 .rail-top { display: flex; flex-direction: column; gap: var(--s2); margin-bottom: var(--s2); }
-.rail-foot { margin-top: auto; padding: var(--s2) 0 0; }
+.rail-foot { margin-top: auto; padding: var(--s2) 0 var(--s3); }
 .settings-entry {
   display: flex; align-items: center; gap: var(--s2);
-  width: 100%; height: 32px; padding: 0 var(--s2);
+  width: fit-content; height: 32px; padding: 0 14px;
   border: 1px solid var(--border-strong); border-radius: var(--radius-ctl);
   background: var(--card); color: var(--text-2);
   font-family: var(--font); font-size: 13px; text-align: left; cursor: pointer;
@@ -259,20 +259,22 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
 }
 .search-empty[hidden], .nav-empty[hidden] { display: none; }
 
-/* ---------------- 每节「恢复默认设置」（G4） ----------------
-   固定在分区右上角；已是默认值时置灰不可点（atDefaults 由 Rust 下发）。 */
+/* ---------------- 每节「恢复默认设置」（G4 / v1.19.0 G2） ----------------
+   固定在分区右上角，**常显**描边小按钮（与「添加」同款 .btn.compact 规格）；
+   已是默认值时置灰禁用（atDefaults 由 Rust 下发）。 */
 .section-reset {
   position: absolute; top: -2px; right: 0;
   display: inline-flex; align-items: center; gap: 6px;
-  height: 26px; padding: 0 9px;
-  border: 1px solid transparent; border-radius: 6px;
-  background: transparent; color: var(--text-2);
+  height: 24px; padding: 0 10px;
+  border: 1px solid var(--ctl-border); border-radius: var(--radius-ctl);
+  background: var(--ctl); color: var(--text-2);
   font-family: var(--font); font-size: 12px; cursor: pointer;
+  transition: background-color .12s ease, color .12s ease;
 }
 .section-reset:hover:not(:disabled) {
-  background: var(--nav-hover); border-color: var(--border); color: var(--text);
+  background: var(--nav-hover); color: var(--text);
 }
-.section-reset:disabled { opacity: .4; cursor: default; }
+.section-reset:disabled { opacity: .45; cursor: default; }
 .section-reset svg { flex: none; }
 
 /* 确认框：只在「恢复默认」时出现 */
@@ -445,6 +447,10 @@ select:focus, input[type="text"]:focus { border-color: var(--accent); }
 
 /* v1.1.12：不透明度滑条（Fluent 观感，强调色填充） */
 input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex: 0 0 auto; }
+/* v1.19.0 G2：不透明度数值挪到滑轨右侧（定宽右对齐，拖动时滑轨不会被数字宽度带着跳） */
+#idle-alpha-val, #hover-alpha-val {
+  min-width: 40px; text-align: right; font-variant-numeric: tabular-nums;
+}
 
 /* ToggleSwitch：Win11 规格 40×23，滑块 15px，开态用强调色 */
 .switch { position: relative; width: 40px; height: 23px; flex: 0 0 auto; }
@@ -758,9 +764,11 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           </div></div>
         </div>
         <div class="row">
-          <div><div class="label" data-i18n="appearance.bg.idle.alpha">常规不透明度</div>
-            <div class="desc"><span id="idle-alpha-val">50</span>%</div></div>
-          <div class="right"><input type="range" id="bg-idle-alpha" class="slider" min="1" max="100" step="1"></div>
+          <div class="label" data-i18n="appearance.bg.idle.alpha">常规不透明度</div>
+          <div class="right">
+            <input type="range" id="bg-idle-alpha" class="slider" min="1" max="100" step="1">
+            <span class="value mono" id="idle-alpha-val">50%</span>
+          </div>
         </div>
         <div class="row">
           <div class="label" data-i18n="appearance.bg.hover">悬停背景</div>
@@ -770,9 +778,11 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           </div></div>
         </div>
         <div class="row">
-          <div><div class="label" data-i18n="appearance.bg.hover.alpha">悬停不透明度</div>
-            <div class="desc"><span id="hover-alpha-val">70</span>%</div></div>
-          <div class="right"><input type="range" id="bg-hover-alpha" class="slider" min="1" max="100" step="1"></div>
+          <div class="label" data-i18n="appearance.bg.hover.alpha">悬停不透明度</div>
+          <div class="right">
+            <input type="range" id="bg-hover-alpha" class="slider" min="1" max="100" step="1">
+            <span class="value mono" id="hover-alpha-val">70%</span>
+          </div>
         </div>
         <div class="row">
           <div class="label" data-i18n="appearance.monitor">显示显示器</div>
@@ -991,10 +1001,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
         <div class="group-head"><h2 class="group-title" data-i18n="hotkeys.list">按键绑定</h2></div>
         <div class="card">
           <div id="hotkey-rows"></div>
-          <div class="row">
-            <div class="desc" data-i18n="hotkeys.hint">冲突项会标红，但不会生效。</div>
-            <button class="btn" id="hotkeys-reset" data-i18n="hotkeys.reset">全部恢复默认</button>
-          </div>
+          <div class="desc" data-i18n="hotkeys.hint">冲突项会标红，但不会生效。</div>
         </div>
       </div>
     </section>
@@ -1221,7 +1228,6 @@ const I18N = {
     "hotkeys.enabled": "启用全局快捷键", "hotkeys.list": "按键绑定",
     "hotkeys.group": "全局快捷键",
     "hotkeys.hint": "冲突项会标红，但不会生效。",
-    "hotkeys.reset": "全部恢复默认",
     "hotkeys.record": "更改", "hotkeys.recording": "请按组合键…",
     "hotkeys.reset_one": "恢复默认",
     "hotkeys.conflict": "被其它程序占用",
@@ -1357,7 +1363,6 @@ const I18N = {
     "hotkeys.enabled": "Enable global hotkeys", "hotkeys.list": "Bindings",
     "hotkeys.group": "Global hotkeys",
     "hotkeys.hint": "Conflicts are highlighted but won't fire.",
-    "hotkeys.reset": "Restore defaults",
     "hotkeys.record": "Change", "hotkeys.recording": "Press keys…",
     "hotkeys.reset_one": "Restore default",
     "hotkeys.conflict": "Taken by another app",
@@ -2141,8 +2146,8 @@ function render() {
   setSegValue("bg-idle-mode", c.appearance.idle_mode);
   document.getElementById("bg-hover-alpha").value = c.appearance.hover_alpha;
   document.getElementById("bg-idle-alpha").value = c.appearance.idle_alpha;
-  document.getElementById("hover-alpha-val").textContent = c.appearance.hover_alpha;
-  document.getElementById("idle-alpha-val").textContent = c.appearance.idle_alpha;
+  document.getElementById("hover-alpha-val").textContent = c.appearance.hover_alpha + "%";
+  document.getElementById("idle-alpha-val").textContent = c.appearance.idle_alpha + "%";
   document.getElementById("monitor").value = String(c.appearance.monitor_index);
 
   // 歌词
@@ -2463,10 +2468,10 @@ bind("bg-hover-alpha", "appearance.hover_alpha", "int");
 bind("bg-idle-alpha", "appearance.idle_alpha", "int");
 // 滑条拖动时实时刷新百分比标签（change 事件松手才发 set）
 document.getElementById("bg-hover-alpha").addEventListener("input", (e) => {
-  document.getElementById("hover-alpha-val").textContent = e.target.value;
+  document.getElementById("hover-alpha-val").textContent = e.target.value + "%";
 });
 document.getElementById("bg-idle-alpha").addEventListener("input", (e) => {
-  document.getElementById("idle-alpha-val").textContent = e.target.value;
+  document.getElementById("idle-alpha-val").textContent = e.target.value + "%";
 });
 bind("monitor", "appearance.monitor_index", "int");
 bind("lyrics-enabled", "lyrics.enabled", "bool");
@@ -2492,7 +2497,6 @@ document.getElementById("widget-visible").addEventListener("change", (e) => {
 
 document.getElementById("dir-add").addEventListener("click", () => post({ type: "action", payload: "addLyricsDirBrowse" }));
 
-document.getElementById("hotkeys-reset").addEventListener("click", () => set("hotkeys.reset", true));
 document.getElementById("storage-dir").addEventListener("click", () => post({ type: "action", payload: "openLogDir" }));
 document.getElementById("storage-browse").addEventListener("click", () => post({ type: "action", payload: "browseStorageDir" }));
 document.getElementById("storage-reset").addEventListener("click", () => post({ type: "action", payload: "resetStorageDir" }));
