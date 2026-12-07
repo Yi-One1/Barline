@@ -30,8 +30,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowLongPtrW, KillTimer, MessageBoxW, PostQuitMessage, SetTimer, GWL_EXSTYLE, IDYES,
-    MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO, WS_EX_TOPMOST,
+    GetWindowLongPtrW, KillTimer, MessageBoxW, PostMessageW, PostQuitMessage, SetTimer,
+    GWL_EXSTYLE, IDYES, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO, WS_EX_TOPMOST,
 };
 
 use crate::config::Config;
@@ -45,7 +45,9 @@ use crate::lyric::{LyricDraw, LyricStatus, LyricView};
 use crate::media::blacklist::MediaIndex;
 use crate::media::{self, MediaService, Ms, NowPlaying, PlaybackState};
 use crate::platform::dpi::scale_for;
-use crate::platform::wake::{EventSink, WakeHwnd, WM_BARLINE_APPBAR};
+use crate::platform::wake::{
+    EventSink, WakeHwnd, WM_BARLINE_APPBAR, WM_BARLINE_MENU, WM_BARLINE_MENU_DONE,
+};
 use crate::platform::wide::to_wide;
 use crate::render::layout::{self, TaskbarEdge, WidgetForm, WidgetLayout};
 use crate::render::sampler::{CoverageMap, SampleRequest, Sampler};
@@ -296,6 +298,10 @@ pub struct App {
     /// 右键菜单正在打开（v1.1.14 问题 12）：期间暂停 `ensure_on_top`——
     /// 1s 心跳把 topmost 的小组件抬到菜单之上会遮住菜单内容
     menu_open: bool,
+    /// 右键菜单的屏幕锚点（v1.20.0 / G4）：`WM_RBUTTONUP` 只记录锚点并投递
+    /// `WM_BARLINE_MENU`，真正的同步菜单循环在后续消息里跑，避免 Explorer 的
+    /// `SendMessage` 与抢前台互相等待。
+    pending_menu: Option<(i32, i32)>,
     /// 截图态（v1.2.0 / G5 问题 2）：前景窗口是截图工具时冻结「跟屏幕变」的两件事
     /// （背景采样 + 任务栏几何重排），其余刷新（进度 / 歌词 / 封面 / 动画）照常
     capture_frozen: bool,
@@ -560,6 +566,7 @@ impl App {
             skipped_frames: 0,
             geom_failed: false,
             menu_open: false,
+            pending_menu: None,
             capture_frozen: false,
             capture_name: crate::platform::capture::ProcessNameCache::new(),
             logged_rect: target_rect,
@@ -1389,14 +1396,35 @@ impl App {
                 Some(LRESULT(0))
             }
             wam::WM_RBUTTONUP => {
-                // v1.4.4（G2-A1）：先把 span 结算掉再进菜单的模态循环——
-                // 否则「用户开着菜单看了 7.5 分钟」会被记成 `msg.mouse 耗时=450001ms`，
-                // 让之后每一次看日志的人（包括我自己）都误判成卡顿。
-                // 这里量到的是「弹菜单之前那点活儿」，菜单期间的耗时不再计入。
+                // 菜单是同步模态循环：先把 span 结算掉，免得「用户开着菜单看很久」
+                // 被记成 `msg.mouse` 慢记录。
                 if let Some(sp) = sp.take() {
                     sp.finish();
                 }
-                self.show_menu(lparam);
+                // v1.20.0 / G4：这里只记锚点并投递 `WM_BARLINE_MENU`。
+                // 任务栏 child 模式下 Explorer 的 UI 线程正卡在 `SendMessage` 等本次
+                // 处理返回，如果在这里直接弹菜单并抢前台，两边会互相等——表现就是
+                // 菜单弹出时整段界面卡住、180ms 动画被吃掉。先返回，再开菜单。
+                let (cx, cy) = client_xy(lparam);
+                let origin = (self.target_rect.left, self.target_rect.top);
+                let screen = menu::client_to_screen(origin, (cx as i32, cy as i32));
+                self.pending_menu = Some(screen);
+                if let Some(h) = self.widget.as_ref() {
+                    // SAFETY: hwnd 有效；PostMessage 只入队，不等待目标处理。
+                    unsafe {
+                        let _ = PostMessageW(Some(h.hwnd()), WM_BARLINE_MENU, WPARAM(0), LPARAM(0));
+                    }
+                }
+                Some(LRESULT(0))
+            }
+            WM_BARLINE_MENU => {
+                if let Some(screen) = self.pending_menu.take() {
+                    self.show_menu_at(screen);
+                }
+                Some(LRESULT(0))
+            }
+            WM_BARLINE_MENU_DONE => {
+                self.on_menu_done(wparam);
                 Some(LRESULT(0))
             }
             wam::WM_MOUSEWHEEL => {
@@ -3579,39 +3607,70 @@ impl App {
 
     // ---------------------------------------------------------------- 菜单 / 对话框
 
-    fn show_menu(&mut self, lparam: LPARAM) {
+    /// `WM_BARLINE_MENU`：在 `WM_RBUTTONUP` 返回之后创建并显示自绘菜单（v1.20.0 / G4）。
+    ///
+    /// `screen` 是右键点击点的屏幕坐标（`WM_RBUTTONUP` 当场算好存进 `pending_menu`）。
+    /// 之所以不在 `WM_RBUTTONUP` 里直接弹：任务栏宿主模式下 Explorer 的 UI 线程正卡在
+    /// `SendMessage` 等本次处理返回，先返回再弹能让任务栏先松手。
+    ///
+    /// **非模态**：`menu::open` 建完窗口就返回，动画由窗口自己的 `WM_TIMER` 驱动，
+    /// 选中结果通过 `WM_BARLINE_MENU_DONE` 回来（见 [`Self::on_menu_done`]）。
+    fn show_menu_at(&mut self, screen: (i32, i32)) {
         let Some(host) = self.widget.as_ref() else {
             return;
         };
         let hwnd = host.hwnd();
-        // v1.15.0 / G4：child 窗口**不能**成为前台窗口，而 `TrackPopupMenuEx`
-        // 要求 owner 在前台才能「点别处自动消失」。child 模式把 owner 换成
-        // 托盘窗口（隐藏的 top-level，与托盘菜单同一套做法）。
+        // 菜单宿主只影响 Z 序归属与「点别处关闭」能否成立：任务栏 child 模式下小组件是
+        // `WS_EX_NOACTIVATE`，挂到托盘那个隐藏的 top-level 上；桌面模式用小组件自己。
         let menu_owner = if host.mode() == HostMode::Taskbar {
             self.tray.as_ref().map(|t| t.hwnd()).unwrap_or(hwnd)
         } else {
             hwnd
         };
-        let (cx, cy) = client_xy(lparam);
-        let origin = (self.target_rect.left, self.target_rect.top);
-        let screen = menu::client_to_screen(origin, (cx as i32, cy as i32));
+
+        let Some(geometry) = self.geometry.as_ref() else {
+            crate::log_debug!("右键菜单：任务栏几何尚未就绪，忽略本次弹出");
+            return;
+        };
+
+        // 已经开着就忽略重复的右键（菜单自己有捕获，正常不会走到这里）。
+        if self.menu_open {
+            return;
+        }
 
         // v1.1.14 问题 12：菜单打开期间暂停 1s 心跳的 ensure_on_top（见 on_tick），
-        // 关闭后无论是否选中都要复位
-        self.menu_open = true;
-        let cmd = menu::show(
-            menu_owner,
+        // 关闭时在 `on_menu_done` 复位。
+        let opened = menu::open(
+            menu::MenuTarget {
+                owner: menu_owner,
+                notify: hwnd,
+            },
             screen,
             &self.config,
             self.lang,
             env!("CARGO_PKG_VERSION"),
+            menu::MenuStyle {
+                dark: self.config.ui.theme.is_dark(),
+                accent: self.state.theme.accent,
+            },
+            geometry,
         );
+        self.menu_open = opened;
+    }
+
+    /// `WM_BARLINE_MENU_DONE`：自绘菜单关闭。`wparam` 是命令 ID，0 表示取消。
+    fn on_menu_done(&mut self, wparam: WPARAM) {
         self.menu_open = false;
-        let Some(cmd) = cmd else {
+        let id = wparam.0 as i32;
+        let Some(cmd) = MenuCommand::from_id(id) else {
             return;
         };
         crate::log_info!("右键菜单：{}", menu::command_name(cmd));
+        self.apply_menu_command(cmd);
+    }
 
+    /// 菜单命令的实际动作（小组件菜单与测试共用）。
+    fn apply_menu_command(&mut self, cmd: MenuCommand) {
         match cmd {
             MenuCommand::ToggleLyrics => {
                 self.config.lyrics.enabled = !self.config.lyrics.enabled;
@@ -3791,11 +3850,12 @@ fn probe_geometry(config: &Config) -> Option<TaskbarGeometry> {
 /// v1.4.1~v1.4.3 的日志里 `msg.mouse` 有三条慢记录，**全是假阳性**：
 /// `843ms` / `882ms` 与同一毫秒的 `[app] 收到 Quit` / `[app] 右键菜单：Quit` 重合，
 /// 而 `450001ms` 那条是**用户把右键菜单开着放了 7.5 分钟**——
-/// `WM_RBUTTONUP` 会同步进 `TrackPopupMenuEx` 的**模态消息循环**，
+/// v1.4.4 时 `WM_RBUTTONUP` 会同步进 `TrackPopupMenuEx` 的**模态消息循环**，
 /// 菜单开着的每一毫秒都被算进了这个 span。
 ///
 /// 这不是卡顿。v1.4.4 起 `WM_RBUTTONUP` 分支在弹菜单**之前**就显式
-/// `Span::finish()`，菜单模态时间不再计入；看到 `msg.mouse` 慢记录时请先确认
+/// `Span::finish()`；v1.20.0（G4）起菜单改为投递 `WM_BARLINE_MENU` 后再跑，
+/// 菜单模态时间同样不计入；看到 `msg.mouse` 慢记录时请先确认
 /// 日志里没有菜单相关行，再怀疑真的卡。
 /// v1.14.1（真人验收 Bug 1）诊断：假 `WM_MOUSELEAVE` 是否已经报过。
 ///
@@ -4197,15 +4257,67 @@ mod tests {
         );
     }
 
-    /// **v1.20.0（G3）接线锁**：小组件菜单的「主界面 / 设置」必须走强制切页；
+    /// **v1.20.0（G4）接线锁**：右键只记锚点并投递 `WM_BARLINE_MENU`，
+    /// 不许在 `WM_RBUTTONUP` 处理里同步跑菜单循环。
+    #[test]
+    fn widget_menu_runs_from_the_posted_message() {
+        let src = include_str!("app.rs");
+        let start = src.find("wam::WM_RBUTTONUP =>").expect("必须有右键分支");
+        let end = src[start..]
+            .find("WM_BARLINE_MENU =>")
+            .map(|i| start + i)
+            .expect("必须有 WM_BARLINE_MENU 分支");
+        let body = &src[start..end];
+        assert!(body.contains("PostMessageW"), "右键必须投递菜单消息");
+        assert!(body.contains("WM_BARLINE_MENU"), "右键必须用 WM_BARLINE_MENU");
+        assert!(
+            !body.contains("show_menu_at"),
+            "右键处理里不许同步弹菜单（会卡住 Explorer 的 SendMessage）"
+        );
+    }
+
+    /// **v1.20.0（G4）接线锁**：非模态菜单的选中结果必须从 `WM_BARLINE_MENU_DONE`
+    /// 回来，不能靠 `menu::show` 的返回值（那就又变成模态循环了）。
+    #[test]
+    fn menu_result_returns_as_a_message() {
+        let src = include_str!("app.rs");
+        assert!(
+            src.contains("WM_BARLINE_MENU_DONE =>"),
+            "必须处理菜单关闭消息"
+        );
+        let start = src
+            .find("fn on_menu_done(&mut self, wparam: WPARAM)")
+            .expect("必须有 on_menu_done");
+        let body: String = src[start..].chars().take(600).collect();
+        assert!(body.contains("menu_open = false"), "关闭必须复位 menu_open");
+        assert!(
+            body.contains("MenuCommand::from_id"),
+            "必须把 wparam 还原成命令"
+        );
+
+        let open_start = src
+            .find("fn show_menu_at(&mut self, screen: (i32, i32))")
+            .expect("必须有 show_menu_at");
+        let open_body: String = src[open_start..].chars().take(2600).collect();
+        assert!(
+            open_body.contains("menu::open("),
+            "菜单必须走非模态 menu::open"
+        );
+        assert!(
+            !open_body.contains("menu::show("),
+            "不许回到阻塞式 menu::show"
+        );
+    }
+
+    /// **v1.20.0（G3/G4）接线锁**：小组件菜单的「主界面 / 设置」必须走强制切页；
     /// 4 个背景项与「关于」的代码必须删干净。
     #[test]
     fn widget_menu_commands_open_forced_pages() {
         let src = include_str!("app.rs");
         let start = src
-            .find("fn show_menu(&mut self, lparam: LPARAM)")
+            .find("fn apply_menu_command(&mut self, cmd: MenuCommand)")
             .expect("必须处理小组件右键菜单");
-        let body: String = src[start..].chars().take(2600).collect();
+        let body: String = src[start..].chars().take(1400).collect();
         assert!(
             body.contains("MenuCommand::OpenMain"),
             "小组件菜单必须处理「主界面」"

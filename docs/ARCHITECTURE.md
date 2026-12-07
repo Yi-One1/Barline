@@ -464,7 +464,8 @@ debug     = 1            # 行号级调试信息，不进 release
     │   ├── hit.rs                    # 纯函数：点 → HitTarget
     │   ├── interaction.rs            # 悬停/拖动/HUD/双击防抖 状态机
     │   ├── tray.rs                   # 托盘图标 + 消息处理
-    │   ├── menu.rs                   # 右键菜单构建与命令映射
+    │   ├── menu.rs                   # 菜单模型：文案 / 图标 / 尺寸 / 定位 / 命中 / 键盘遍历
+    │   ├── flyout.rs                 # Win11 jump list 风格自绘弹出层（分层窗口 + 非模态）
     │   └── hotkey.rs                 # RegisterHotKey 注册/注销/冲突检测
     │
     └── settings/
@@ -520,7 +521,8 @@ debug     = 1            # 行号级调试信息，不进 release
 | `ui/hit.rs` | 纯函数 `hit_test(&WidgetLayout, x, y) -> HitTarget` | 90 |
 | `ui/interaction.rs` | Hover/Seeking/VolumeHUD/双击防抖 状态机 | 260 |
 | `ui/tray.rs` | `Shell_NotifyIconW` 增删改 + `WM_APP` 回调分发 | 220 |
-| `ui/menu.rs` | 右键菜单模型 + `TrackPopupMenuEx` + 命令映射 + i18n（v1.20.0 G3 固定五项；G4 将换 Win11 自绘 flyout） | 180 |
+| `ui/menu.rs` | 菜单模型：五项文案 + 图标字形 + `MenuMetrics` / `card_width` / `place_menu` / 命中与键盘遍历 + 命令映射 + i18n（v1.20.0 G3/G4） | 681 |
+| `ui/flyout.rs` | Win11 jump list 风格自绘分层窗口：圆角卡片 / 贴边轻阴影 / 图标列 / hover、180ms 滑入 + 110ms 下滑淡出、动画同步逐帧（不挂计时器 / 不靠消息泵推帧）、结果用消息回投（v1.20.0 G4） | 1106 |
 | `ui/hotkey.rs` | 注册 6 组、注销、冲突检测（`RegisterHotKey` 返回 `Err` 判定） | 180 |
 | `settings/window.rs` | 宿主窗口、`WM_SIZE` → `SetBounds`、关闭即销毁 | 260 |
 | `settings/webview.rs` | 预检 → 环境 → 控制器 → 导航 → 事件挂载 | 300 |
@@ -1997,7 +1999,7 @@ SetParent(hwnd, Some(parent));    // 显式再写一次意图（创建时已是 
 | `ABM_NEW` 只接受 top-level 窗口 | child 模式不注册 appbar，全屏判定由 1s 心跳的 `foreground_info()` 完成 |
 | `SetWindowPos` 使用**父客户区**坐标 | `to_parent_client()` 做屏幕→客户区平移；`raise()` 每秒顺带纠回位置（Explorer 若重排过子窗口也能自愈） |
 | `UpdateLayeredWindow` 的 `pptDst` 在 child 上坐标语义易混 | child 模式 `pptDst = NULL`（微软文档允许「位置不变」），位置只由 `SetWindowPos` 维护 |
-| child 不能成为前台窗口，右键菜单点别处不消失 | 菜单 owner 改用托盘窗口（top-level），与托盘菜单同一套做法 |
+| child 不能成为前台窗口，菜单点别处不消失 | 菜单 owner 用托盘那个隐藏 top-level；`SetCapture` 抓住鼠标，任何外部点击都落到菜单上并立即关闭（不依赖前台） |
 | 单实例唤起 `FindWindowW` 搜不到子窗口 | 先从 `Shell_TrayWnd` 下 `FindWindowExW` 查找，再回退顶层查找 |
 
 **`WS_EX_LAYERED` + child**：微软文档明确「Windows 8 起 `WS_EX_LAYERED` 支持 top-level 和 child 窗口」，
@@ -3146,7 +3148,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build.ps1 -Task check
 | **A5** | 歌词区尺寸只由「歌词是否启用」决定，与加载状态无关（保证 P0-16 零抖动）；**v1.1.1 起信息区分两行（上行歌名+歌手、下行单行歌词），v1.1.2 起歌名/歌手紧凑排列、歌词行上移 1.5px、长歌词跑马灯（纯函数状态机 + 0.5px 量化指纹）** | P0-16 | 无替代方案，这是唯一能同时满足"无抖动"与"有占位文案"的做法 |
 | **A6** | 设置页 HTML 在构建期内联为单文件，用 `NavigateToString` | 设置页体积与实现复杂度 | 若将来需要多页面/资源，改自定义 scheme（约 +200 行） |
 | **A7** | WASAPI 兜底用 **2 秒轮询**而不是 `IAudioSessionNotification` 事件 | P1-08 的 2s 时限 | 若轮询 CPU 不可接受（实测不会），再实现 COM 通知接口 |
-| **A8** | 托盘菜单与右键菜单用原生 Win32 菜单（`CreatePopupMenu`），不是自绘 | 视觉一致性（Fluent 风格） | 原生菜单在 Win11 下自动是 Fluent 圆角风格，与系统一致；自绘菜单不值得 |
+| **A8** | 小组件右键菜单自绘为 Win11 jump list 风格 flyout（`ui/flyout.rs`，D2D + 分层窗口），动画在**自己那次消息处理里同步逐帧跑完**（入场 180ms / 收起 110ms，8ms 一帧，带 3 倍时长硬上限）；弹出发生在右键之后的 `WM_BARLINE_MENU` 里，结果用 `WM_BARLINE_MENU_DONE` 回投 | 原生 `TrackPopupMenuEx` 做不出任务栏菜单的图标行/圆角卡片/滑入（方块、无图标、瞬间出现）；但在 `WM_RBUTTONUP` 里跑自建模态循环又会与任务栏的同步等待互锁（前两版真机卡死）——所以「右键那次处理立刻返回、动画放到后续投递消息里跑」两条都成立。**帧不能等别人来喊**：`SetTimer`/`WM_TIMER` 实测迟到 0.6–1.2 秒（180ms 动画只剩首尾两帧）；改成消息泵空闲推帧实测仍只有 2 帧 / 670ms，因为线程上随时有 600ms 级的活 | 分层窗口拿不到 DWM 亚克力（H2），用近不透明菜单色 + 贴边轻阴影近似；不做真模糊；动画期间（≤180ms）UI 线程不派发其它消息，系统任务栏不受影响 |
 
 ### 17.2 需要在 M1 结束时向主理人确认的事项
 

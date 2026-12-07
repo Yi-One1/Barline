@@ -205,8 +205,8 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 |---|---|---|
 | G1 | 外观主题色块改 32×24、圆角 8px 的 Apple 风格圆角矩形 | ✅ 已验收（提交 `38d999d`） |
 | G2 | 托盘右键菜单改为「主界面 / 设置 / 版本 vX.X.X（禁用） / 退出」 | ✅ 已验收（提交 `1cce1ad`） |
-| G3 | 小组件菜单保留「显示歌词」，删 4 个背景项，底部改「主界面 / 设置 / 版本（禁用） / 退出」 | 🟡 待验收（测试 759 passed） |
-| G4 | 小组件菜单按 Win11 任务栏菜单重做弹出位置、亚克力外观、动画与 hover | ⬜ 未开始 |
+| G3 | 小组件菜单保留「显示歌词」，删 4 个背景项，底部改「主界面 / 设置 / 版本（禁用） / 退出」 | ✅ 已验收（提交 `3ac89a8`） |
+| G4 | 小组件菜单按 Win11 任务栏 jump list 重做（自绘 + 非模态 + 图标行） | 🟢 已实现，待验收（本次提交） |
 
 #### G1 主题色块改圆角矩形（已验收）
 
@@ -226,13 +226,43 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明分层
 - README「系统托盘」条目同步为四项菜单，并移除「托盘项随筛选模式换口径」的旧说明。
 - 用户已按验收步骤确认并回复「没问题」；本地提交 `1cce1ad`。
 
-#### G3 小组件菜单内容改造（待验收）
+#### G3 小组件菜单内容改造（已验收）
 
 - `src/ui/menu.rs`：菜单模型固定五项「✓ 显示歌词 / ─── / 主界面 / 设置 / 版本 vX.Y.Z（禁用） / 退出」，`menu_items` 纯函数锁顺序、勾选态与禁用态；`show` 只负责 AppendMenu 与 `TrackPopupMenuEx`。
 - 删除 4 个背景项与「关于」入口：`MenuCommand::IdleTransparent / IdleTranslucent / HoverTransparent / HoverTranslucent / ShowAbout`、`BgSlot`、`bg_target()`、`App::set_background()`、`App::show_about()` 及 `menu.bg.*`、`menu.about`、`about.title/text` 词条与相关测试全部删除；背景仍在设置页「外观」里调。
 - 「主界面 / 设置」复用 G2 的 `Effect::OpenSettingsAt` + `forceNav`，窗口已开也强制切页；「显示歌词」保持最上方并保留勾选态。
 - 测试：`menu_has_exactly_five_items_in_order`、`menu_is_bilingual_and_lyrics_check_follows_config`、`ids_are_unique_and_roundtrip`、`widget_menu_commands_open_forced_pages` 等；总数 **760（759 passed + 1 ignored）**，`clippy -D warnings` 0 警告。
-- 本版仍是 Windows 原生菜单；G4 才换成 Win11 自绘 flyout。
+- 本版仍是 Windows 原生菜单；G4 改为自绘 jump list 风格 flyout（见下）。
+- 用户已按验收步骤确认并回复「没问题」；本地提交 `3ac89a8`。
+
+#### G4 小组件菜单改 Win11 jump list 风格 flyout（待验收）
+
+- **结论：回到自绘，但改成「非模态 + 定时器驱动」**。G4 一共三轮：① 自绘模态循环 → 真机卡住；② 改用原生 `TrackPopupMenuEx` → 不卡，但用户明确表示要的是截图里那种任务栏 jump list 风格（圆角卡片 + 图标行 + 淡入上滑），原生菜单做不出来；③ 本轮：自绘外观 + 去掉模态循环，两个问题一起解决。
+- **卡住的真正根因**：任务栏宿主模式下小组件是 `Shell_TrayWnd` 的 child，Explorer 的 UI 线程会同步等我们的右键处理返回；自绘旧版在这段处理里创建分层窗口、抢前台、再跑自建 `PeekMessage/GetMessage` 循环，两边互相拖 → 界面卡住，要等鼠标移到菜单上、输入队列被冲刷才恢复，180ms 动画早跑完。
+- **新结构（关键改动）**：`flyout::open()` 创建窗口 → `ShowWindow` → `SetForegroundWindow` → `SetFocus` → `SetCapture` → `begin()`（内含入场动画，见第六轮）→ 返回。关闭时 `finish()` 先 `PostMessage(WM_BARLINE_MENU_DONE, id)` 再跑收起动画，最后 `DestroyWindow`。右键那次 `WM_RBUTTONUP` 早就已经返回给 Explorer，动画跑在后续投递的 `WM_BARLINE_MENU` 里，所以不与任务栏互相等。
+- **关闭路径**：`WM_ACTIVATE(WA_INACTIVE)` / `WM_CAPTURECHANGED` / Esc / 右键 / 点菜单外（按下即关，`closing` 标记防重入）。结果不再用返回值，`app.rs` 新增 `on_menu_done(wparam)` + `apply_menu_command(cmd)`，`WM_BARLINE_MENU_DONE = WM_APP + 7`。
+- **外观对齐 jump list**：行高 36px、左内边距 16px、20px 图标槽 + 14px 图标文字间隔、`Segoe Fluent Icons`（缺失退回 `Segoe MDL2 Assets` / `Segoe UI Symbol`）；图标码位 E890（歌词/眼睛）、E80F（主界面/房子）、E713（设置/齿轮）、E946（版本/信息）、E7E8（退出/电源）；勾选态用 E73E CheckMark 画强调色；卡片浅色 245/245/245 alpha 247、深色 32/32/32 alpha 240；边框 1px、圆角 8px、7 层贴边轻阴影（近边约 7% 黑）；hover 圆角 4px 内缩。
+- `menu.rs` 保留模型 + 几何：`MenuItem` 新增 `glyph`，`MenuMetrics` 新增 `icon_w` / `text_gap` / `text_x()`，行高 32→36、`pad_x` 8→16、卡高 197、窗口 244×217；新增 `MenuTarget { owner, notify }` 收两个句柄，绕开 clippy 7 参上限。
+- 测试：`menu_metrics_are_locked`（新尺寸 + `text_gap`）、`card_width_clamps_and_uses_measure`、`placement_follows_taskbar_edge_and_clamps`、`placement_clamps_near_screen_corners`、`hit_test_skips_disabled_and_separator`、`keyboard_navigation_skips_disabled_and_wraps`、`every_item_carries_an_icon_glyph`、`menu_closes_on_focus_loss_and_capture_change`、`easing_starts_fast_and_ends_exactly`、`menu_result_returns_as_a_message`、`widget_menu_runs_from_the_posted_message`；`clippy -D warnings` 0 警告。
+- **第四轮验收修正（本次提交）**，三个真机问题：
+  1. **右键没反应、鼠标一移开菜单才瞬间出现、动画全无**：根因是首帧用 `alpha = 0` 呈现——全透明的分层窗口会被 DWM 当成空窗口延后合成，中间帧全丢，等下一次输入才刷出来；同时窗口先建成 1×1 再靠 `UpdateLayeredWindow` 撑大，也拖慢首帧。改法：创建时就用最终尺寸 + 入场起点位置；首帧直接 `alpha = 255` 呈现后 `DwmFlush()` 等一帧合成；每帧 `SetWindowPos` 带尺寸并真正重新置顶（原先带 `SWP_NOZORDER` 等于没动 Z 序）；`SetTimer` 失败就直接落终态。入场改由 8px 滑入承担，收起补 110ms 淡出。
+  2. **图标与文字太挤**：`pad_x` 12→16、新增 `text_gap = 14`（`text_x = 16+20+14 = 50`），`card_width` 的 leading 同步为 16+20+14；卡片宽度下限仍是 224。
+  3. **勾选态图标是豆腐块**：代码用 `"✓"`（U+2713）配图标字体，Segoe Fluent Icons / MDL2 里没这个码位 → 渲染成方框。改成图标字体自带的 CheckMark 码位 `E73E`，并用 `ICON_CHECK` 常量钉住。
+  - 加了两条源码锁测试：`check_mark_uses_the_icon_font_codepoint`、`first_frame_is_opaque_and_close_hands_the_result_first`（后者同时锁「结果消息先于收起动画」）。总数 **773（772 passed + 1 ignored）**。
+- **第五轮验收修正（本次提交）**：入场/收起动画彻底改驱动方式。
+  - 现象：右键后菜单**瞬间出现**、没有入场动画；鼠标离开小组件的一瞬间菜单**上移一下**；点外面关也没有收起动画。
+  - 根因（日志实证）：动画帧原来挂在 `SetTimer` + `WM_TIMER` 上，而 `WM_TIMER` 是「消息队列空了才合成」的**低优先级消息**。埋点里首帧的 `t` 反复是 `1.000`，`菜单弹出` 到 `菜单动画首帧` 间隔 0.6–1.2 秒——180ms 的动画在计时器还没送到时就已经「过期」了，于是直接跳到终态：用户先看到第一帧（滑入起点），等下一帧到达时已经 t=1，位置再一跳到终点 = 「上移一下」。收起同理，淡出帧全被吃掉。
+  - 改法：动画不再用计时器。消息泵（`ui::run_message_loop`）在队列排空后，若 `flyout::next_frame_wait_ms()` 返回 `Some(8)` 就先睡 8ms 再调 `flyout::pump_frame()`，后者同步 `SendMessageW(WM_BARLINE_MENU_TICK)` 给菜单窗口推一帧；没有动画时仍然走 `GetMessageW` 阻塞，语义不变。菜单侧删掉 `SetTimer`/`KillTimer`/`timer_on`，改用 `ANIM_ON` + `ANIM_HWND` 两个原子变量广播「现在有动画」。
+  - 顺带保留：首帧不透明、创建即最终尺寸、每帧带尺寸重新置顶、结果消息先于收起动画投递、`SetTimer` 相关的失败兜底已不再需要。
+  - 测试：`menu_is_non_modal_and_pump_driven`（禁 `SetTimer`/`GetMessageW`，必须提供 `pump_frame` + `next_frame_wait_ms`）、`ui::mod::tests::message_loop_pumps_menu_frames`（消息泵必须真的推帧）。总数 **774（773 passed + 1 ignored）**。
+- 限制：分层窗口拿不到 DWM 亚克力（ARCH H2），卡片近乎不透明 + 贴边轻阴影来近似，不做真模糊。
+- 文档：README、PRD §4.3、ARCHITECTURE（模块树 / 模块表 / A8 取舍 / child 前台历史）已同步为 jump list 自绘口径。
+- **第六轮验收修正（本次提交）**：消息泵推帧也没用，改成「动画同步跑完」。
+  - 现象：仍然瞬间出现、无入场动画；鼠标离开小组件的一瞬间菜单上移一下。用户同时明确：**入场要上滑出现、退出要下滑退出**。
+  - 实证（读了用户 05:35 那一轮的日志）：首帧 `t=0.104` 距 `菜单弹出` 只有 10ms（首帧已经很快），但 `菜单入场动画结束：2 帧 / 670ms`——两帧之间隔了 650ms，中间日志一片空白，说明 **UI 线程被别的活占住了**（主题采样、心跳、`UpdateLayeredWindow`，单条 100–250ms 级）。结论：只要帧是「靠别人来喊我」（`WM_TIMER` 也好、消息泵空闲推也好），就一定会被这些活挤掉，180ms 的动画永远只剩首尾两帧。
+  - 改法：入场 / 收起各在自己的消息处理里跑**有硬上限的同步帧循环**（`run_open_animation` / `run_close_animation`，8ms 一帧，3 倍时长兜底）。入场约 22 帧、180ms；收起约 13 帧、110ms，并且**反向滑回**（`window → window+slide`）+ 淡出，视觉上就是「往下沉回任务栏」消失。删掉 `ANIM_ON`/`ANIM_HWND`/`pump_frame`/`next_frame_wait_ms` 与 `WM_BARLINE_MENU_TICK`（`WM_APP+8` 号位就此空出）；`ui::run_message_loop` 回到教科书式 `GetMessageW` 循环，不再给动画留钩子。
+  - 代价与安全性：动画期间（≤180ms）我们自己的 UI 线程不派发消息，但这段时间 Explorer 不等我们（右键处理早已返回），所以不会复现第一版的整体卡死；`退出` 项跳过收起动画，立刻退出。
+  - 测试：`menu_animates_synchronously_without_timer_or_pump`（必须有 `run_open_animation`/`run_close_animation` + `sleep(FRAME_MS)`，禁 `SetTimer`/`pump_frame`/`GetMessageW`/`PeekMessageW`）、`ui::tests::message_loop_stays_a_plain_get_message_loop`（消息泵必须是标准 `GetMessage` 循环，不再推动画）。总数 **774（773 passed + 1 ignored）**，clippy 0 警告。
 
 ---
 

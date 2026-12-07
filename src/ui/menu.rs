@@ -7,34 +7,26 @@
 //!   主界面 / 设置 / 版本 vX.Y.Z（只读禁用） / 退出
 //! ```
 //!
-//! 历史变更：v1.1.16 删除随机/循环；v1.2.1 曾把背景扩成 4 项；v1.20.0 按用户
-//! 裁决**删除 4 个背景项与「关于」**——背景仍在设置页「外观」里调，小组件菜单
-//! 只保留最高频的歌词开关与四个固定入口。版本行由 `ui::tray` 同款词条拼出，
-//! 永远置灰，`TrackPopupMenuEx` 不会返回它。
+//! **v1.20.0（G4）外观**：不再用 `TrackPopupMenuEx` 的系统原生菜单，改成
+//! [`super::flyout`] 里的自绘 Win11 任务栏风格 flyout——圆角、半透明亚克力色、
+//! 阴影、180ms 淡入 + 上滑、hover 高亮、键盘上下/回车/Esc。
 //!
-//! 本版仍是 Windows 原生菜单；v1.20.0 的 G4 会把它整体换成 Win11 任务栏风格的
-//! 自绘 flyout（圆角、亚克力、阴影、淡入/滑动、hover 高亮、键盘导航）。
+//! 本模块只负责**菜单模型**（文案 / 顺序 / 尺寸 / 命中 / 弹出位置），绘制与窗口
+//! 过程在 `flyout.rs`。这样位置、尺寸、键盘遍历都能用纯函数单测，不必创建真窗口。
 //!
-//! 文案一律走 `i18n::t(lang, "menu.*")`，与托盘菜单共用同一套词条
-//! （v1.1.22 起 `menu.settings` 中文为「设置」，不再是「显示设置」）。
-//!
-//! ## 两个必须照做的细节
-//!
-//! 1. **`TrackPopupMenuEx` 之前要 `SetForegroundWindow`**，否则菜单点外面不消失
-//!    （这是 Win32 菜单的经典坑，MSDN 明确要求）。之后补一条 `WM_NULL` 更稳。
-//! 2. 用 `TPM_RETURNCMD` 同步取回命令号，**不用** `WM_COMMAND`——
-//!    我们的窗口没有菜单栏，走 `WM_COMMAND` 会和任务栏的消息流混在一起。
+//! 历史：v1.1.16 删除随机/循环；v1.2.1 曾把背景扩成 4 项；v1.20.0（G3）按用户
+//! 裁决删除 4 个背景项与「关于」——背景仍在设置页「外观」里调。版本行永远置灰，
+//! 任何输入都不会返回它。
 
-use windows::core::PCWSTR;
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, PostMessageW, SetForegroundWindow, TrackPopupMenuEx,
-    HMENU, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_NULL,
-};
+use windows::Win32::Foundation::HWND;
 
 use crate::config::Config;
-use crate::i18n;
-use crate::platform::wide::to_wide;
+use crate::i18n::{self, Lang};
+use crate::media::Rgb;
+use crate::render::layout::TaskbarEdge;
+use crate::taskbar::geometry::TaskbarGeometry;
+
+use super::flyout;
 
 /// 菜单命令。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,7 +40,7 @@ pub enum MenuCommand {
 }
 
 impl MenuCommand {
-    /// 菜单项 ID（同时是 `TrackPopupMenuEx` 的返回值）。
+    /// 菜单项 ID（同时是 `MenuCommand::from_id` 的输入）。
     pub fn id(self) -> usize {
         match self {
             MenuCommand::ToggleLyrics => 1,
@@ -71,47 +63,59 @@ impl MenuCommand {
     }
 }
 
-/// 一条菜单项：文案、命令、可用态、勾选态。
+/// 一条菜单项：文案、图标字形、命令、可用态、勾选态。
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct MenuItem {
-    label: String,
-    cmd: MenuCommand,
-    enabled: bool,
-    checked: bool,
+pub(crate) struct MenuItem {
+    pub(crate) label: String,
+    /// Segoe Fluent Icons / MDL2 码位（`\u{E713}` 这种形式），空则只画文字。
+    pub(crate) glyph: String,
+    pub(crate) cmd: MenuCommand,
+    pub(crate) enabled: bool,
+    pub(crate) checked: bool,
 }
 
 /// 小组件菜单的唯一模型（v1.20.0 / G3）。
 ///
 /// 第一项是歌词开关，其后是四个固定入口；版本行 `enabled=false`。
-fn menu_items(config: &Config, lang: i18n::Lang, version: &str) -> [MenuItem; 5] {
+pub(crate) fn menu_items(config: &Config, lang: Lang, version: &str) -> [MenuItem; 5] {
     let version_label = format!("{} v{version}", i18n::t(lang, "menu.version"));
     [
         MenuItem {
             label: i18n::t(lang, "menu.toggle_lyrics").to_string(),
+            // View（眼睛）
+            glyph: "\u{E890}".to_string(),
             cmd: MenuCommand::ToggleLyrics,
             enabled: true,
             checked: config.lyrics.enabled,
         },
         MenuItem {
             label: i18n::t(lang, "menu.main").to_string(),
+            // Home（房子）
+            glyph: "\u{E80F}".to_string(),
             cmd: MenuCommand::OpenMain,
             enabled: true,
             checked: false,
         },
         MenuItem {
             label: i18n::t(lang, "menu.settings").to_string(),
+            // Settings（齿轮）
+            glyph: "\u{E713}".to_string(),
             cmd: MenuCommand::OpenSettings,
             enabled: true,
             checked: false,
         },
         MenuItem {
             label: version_label,
+            // Info
+            glyph: "\u{E946}".to_string(),
             cmd: MenuCommand::ShowVersion,
             enabled: false,
             checked: false,
         },
         MenuItem {
             label: i18n::t(lang, "menu.quit").to_string(),
+            // PowerButton
+            glyph: "\u{E7E8}".to_string(),
             cmd: MenuCommand::Quit,
             enabled: true,
             checked: false,
@@ -119,76 +123,255 @@ fn menu_items(config: &Config, lang: i18n::Lang, version: &str) -> [MenuItem; 5]
     ]
 }
 
-/// 弹出菜单并返回用户选择的命令（取消返回 `None`）。
+/// Win11 flyout 的尺寸规格（逻辑 px，最终乘以 DPI scale）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct MenuMetrics {
+    pub(crate) scale: f32,
+    /// 卡片（不含阴影）宽 / 高
+    pub(crate) card_w: f32,
+    pub(crate) card_h: f32,
+    /// 卡片四角圆角 / 四周阴影留白
+    pub(crate) radius: f32,
+    pub(crate) shadow: f32,
+    pub(crate) pad_x: f32,
+    pub(crate) pad_y: f32,
+    pub(crate) item_h: f32,
+    /// 图标列宽（图标槽本身）
+    pub(crate) icon_w: f32,
+    /// 图标槽与文字之间的间隔（v1.20.0 修正：原先图标贴着文字，比系统菜单挤）
+    pub(crate) text_gap: f32,
+    /// 分隔线 y（相对卡片顶）
+    pub(crate) sep_y: f32,
+    /// 分隔线之后第一项的 y
+    pub(crate) bottom_y: f32,
+    /// 分层窗口总尺寸（含阴影）
+    pub(crate) window_w: f32,
+    pub(crate) window_h: f32,
+}
+
+impl MenuMetrics {
+    /// `card_w` 由 [`card_width`] 量出；高度是固定 5 项 + 1 条分隔线。
+    ///
+    /// v1.20.0 修正为任务栏 jump list 的尺寸：36px 行高、16px 左右内边距、20px 图标
+    /// 槽 + 14px 图标与文字的间隔。原先的 32px 行高 + 8px 内边距更像旧式上下文菜单，
+    /// 且图标紧贴文字，和系统任务栏菜单差得很明显。
+    pub(crate) fn new(card_w: f32, scale: f32) -> Self {
+        let item_h = 36.0 * scale;
+        let pad_x = 16.0 * scale;
+        let pad_y = 4.0 * scale;
+        let icon_w = 20.0 * scale;
+        let text_gap = 14.0 * scale;
+        let radius = 8.0 * scale;
+        let shadow = 10.0 * scale;
+        let sep_gap = 4.0 * scale;
+        let sep_y = pad_y + item_h + sep_gap;
+        let bottom_y = sep_y + 1.0 * scale + sep_gap;
+        let card_h = bottom_y + 4.0 * item_h + pad_y;
+        Self {
+            scale,
+            card_w,
+            card_h,
+            radius,
+            shadow,
+            pad_x,
+            pad_y,
+            item_h,
+            icon_w,
+            text_gap,
+            sep_y,
+            bottom_y,
+            window_w: card_w + 2.0 * shadow,
+            window_h: card_h + 2.0 * shadow,
+        }
+    }
+
+    /// 文字列起点（相对卡片左边缘）：左边距 + 图标槽 + 图标与文字的间隔。
+    pub(crate) fn text_x(&self) -> f32 {
+        self.pad_x + self.icon_w + self.text_gap
+    }
+
+    /// 第 `idx` 项的顶边（相对卡片顶）。
+    pub(crate) fn item_top(&self, idx: usize) -> f32 {
+        if idx == 0 {
+            self.pad_y
+        } else {
+            self.bottom_y + (idx - 1) as f32 * self.item_h
+        }
+    }
+
+    /// 第 `idx` 项在卡片坐标系里的矩形：`(x, y, w, h)`。
+    pub(crate) fn item_rect(&self, idx: usize) -> (f32, f32, f32, f32) {
+        (
+            self.pad_x,
+            self.item_top(idx),
+            self.card_w - 2.0 * self.pad_x,
+            self.item_h,
+        )
+    }
+
+    /// 卡片矩形（相对分层窗口，含阴影偏移）。
+    pub(crate) fn card_rect(&self) -> (f32, f32, f32, f32) {
+        (self.shadow, self.shadow, self.card_w, self.card_h)
+    }
+}
+
+/// 按最长标签量卡片宽度。
 ///
-/// `screen` 是弹出位置的屏幕坐标（一般是右键点击点）。
-pub fn show(
-    hwnd: HWND,
+/// `measure` 由 flyout 注入 DirectWrite 的真实文本宽度；单测用等宽估算即可。
+/// 宽度夹在 224..320 逻辑 px：Win11 任务栏菜单大约 240–280，太窄会挤，太宽会飘。
+pub(crate) fn card_width(
+    labels: &[&str],
+    measure: &dyn Fn(&str) -> f32,
+    scale: f32,
+) -> f32 {
+    let label_w = labels
+        .iter()
+        .map(|s| measure(s))
+        .fold(0.0_f32, f32::max);
+    // 左内边距 + 图标槽 + 图标与文字的间隔 + 右内边距
+    let leading = 16.0 * scale + 20.0 * scale + 14.0 * scale;
+    let trailing = 12.0 * scale;
+    (label_w + leading + trailing).clamp(224.0 * scale, 320.0 * scale)
+}
+
+/// 弹出位置（物理像素）。
+///
+/// `window` 是分层窗口左上角（含阴影），`card` 是卡片左上角；`slide` 是入场
+/// 动画的起始偏移（收尾时归零）：bottom 从下方 +8px 升上来，top 从上方 -8px 落下来。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Placement {
+    pub(crate) window: (i32, i32),
+    pub(crate) card: (i32, i32),
+    pub(crate) slide: (i32, i32),
+}
+
+/// 仿 Win11 任务栏菜单定位：贴着任务栏那一侧，水平/垂直围绕鼠标，再夹进显示器。
+///
+/// - bottom 任务栏：卡片底边贴在任务栏顶上方 8px，水平以鼠标为中心；
+/// - top：卡片顶边贴任务栏底下方 8px；
+/// - left：卡片左边贴任务栏右方 8px，垂直以鼠标为中心；
+/// - right：卡片右边贴任务栏左方 8px。
+pub(crate) fn place_menu(
+    cursor: (i32, i32),
+    metrics: &MenuMetrics,
+    geom: &TaskbarGeometry,
+) -> Placement {
+    let cw = metrics.card_w.round() as i32;
+    let ch = metrics.card_h.round() as i32;
+    let gap = (8.0 * metrics.scale).round() as i32;
+    let (mut cx, mut cy) = match geom.edge {
+        TaskbarEdge::Bottom => (
+            cursor.0 - cw / 2,
+            geom.bar_rect.top - gap - ch,
+        ),
+        TaskbarEdge::Top => (
+            cursor.0 - cw / 2,
+            geom.bar_rect.bottom + gap,
+        ),
+        TaskbarEdge::Left => (
+            geom.bar_rect.right + gap,
+            cursor.1 - ch / 2,
+        ),
+        TaskbarEdge::Right => (
+            geom.bar_rect.left - gap - cw,
+            cursor.1 - ch / 2,
+        ),
+    };
+
+    // 夹进显示器；任务栏本身可能在 autohide 时贴边，仍以 monitor 为硬边界。
+    let min_x = geom.monitor_rect.left + gap;
+    let max_x = (geom.monitor_rect.right - cw - gap).max(min_x);
+    let min_y = geom.monitor_rect.top + gap;
+    let max_y = (geom.monitor_rect.bottom - ch - gap).max(min_y);
+    cx = cx.clamp(min_x, max_x);
+    cy = cy.clamp(min_y, max_y);
+
+    let slide = match geom.edge {
+        TaskbarEdge::Bottom => (0, gap),
+        TaskbarEdge::Top => (0, -gap),
+        TaskbarEdge::Left => (-gap, 0),
+        TaskbarEdge::Right => (gap, 0),
+    };
+    let shadow = metrics.shadow.round() as i32;
+    Placement {
+        window: (cx - shadow, cy - shadow),
+        card: (cx, cy),
+        slide,
+    }
+}
+
+/// 卡片坐标里的命中：返回可交互项下标；分隔线 / 阴影 / 禁用项都返回 `None`。
+pub(crate) fn hit_test(metrics: &MenuMetrics, items: &[MenuItem], x: f32, y: f32) -> Option<usize> {
+    if x < 0.0 || y < 0.0 || x > metrics.card_w || y > metrics.card_h {
+        return None;
+    }
+    for (i, item) in items.iter().enumerate() {
+        let top = metrics.item_top(i);
+        if y >= top && y < top + metrics.item_h && item.enabled {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// 键盘上下遍历：跳过禁用项，循环一圈；没有可用项时返回 `None`。
+pub(crate) fn next_enabled(
+    items: &[MenuItem],
+    current: Option<usize>,
+    dir: i32,
+) -> Option<usize> {
+    let n = items.len() as i32;
+    if n == 0 {
+        return None;
+    }
+    let start = match current {
+        Some(i) => i as i32,
+        None if dir > 0 => -1,
+        None => n,
+    };
+    let mut idx = start;
+    for _ in 0..n {
+        idx = (idx + dir).rem_euclid(n);
+        if items[idx as usize].enabled {
+            return Some(idx as usize);
+        }
+    }
+    None
+}
+
+/// 菜单跟随的明暗与强调色（弹出瞬间由 App 取运行时的值）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct MenuStyle {
+    pub(crate) dark: bool,
+    pub(crate) accent: Rgb,
+}
+
+/// 菜单窗口的两个窗口句柄：`owner` 决定 Z 序归属与「点别处关闭」，
+/// `notify` 收选中结果（小组件窗口）。收成结构体是为了绕开 clippy 的 7 参上限。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MenuTarget {
+    pub(crate) owner: HWND,
+    pub(crate) notify: HWND,
+}
+
+/// 弹出菜单（v1.20.0 起**非模态**）：创建窗口后立即返回，结果通过
+/// `WM_BARLINE_MENU_DONE` 投递给 `target.notify`。
+///
+/// `screen` 是右键点击点的屏幕坐标。
+pub(crate) fn open(
+    target: MenuTarget,
     screen: (i32, i32),
     config: &Config,
-    lang: i18n::Lang,
+    lang: Lang,
     version: &str,
-) -> Option<MenuCommand> {
+    style: MenuStyle,
+    geom: &TaskbarGeometry,
+) -> bool {
     let items = menu_items(config, lang, version);
-
-    // SAFETY: 菜单句柄由本函数创建并在末尾销毁；所有字符串缓冲在调用期间保持存活。
-    unsafe {
-        let menu: HMENU = CreatePopupMenu().ok()?;
-
-        // 歌词开关单独一组；下方四个入口是第二组。
-        add(menu, &items[0]);
-        separator(menu);
-        for item in &items[1..] {
-            add(menu, item);
-        }
-
-        // MSDN 要求：弹出前把宿主窗口设为前台，否则点击别处菜单不消失
-        let _ = SetForegroundWindow(hwnd);
-        let cmd = TrackPopupMenuEx(
-            menu,
-            (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
-            screen.0,
-            screen.1,
-            hwnd,
-            None,
-        )
-        .0;
-        // 菜单关闭后补一条空消息，修复「菜单残留在屏幕上」的经典问题
-        let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
-        let _ = DestroyMenu(menu);
-
-        MenuCommand::from_id(cmd)
-    }
+    flyout::open(target.owner, target.notify, screen, items, style, geom)
 }
 
-/// 追加一个菜单项。`enabled == false` 时置灰，`checked` 时打勾。
-fn add(menu: HMENU, item: &MenuItem) {
-    let wide = to_wide(&item.label);
-    let mut flags = MF_STRING;
-    if item.checked {
-        flags |= MF_CHECKED;
-    }
-    if !item.enabled {
-        flags |= MF_GRAYED;
-    }
-    // SAFETY: wide 是 NUL 结尾缓冲，生命周期覆盖调用；menu 由调用方持有。
-    unsafe {
-        let _ = AppendMenuW(menu, flags, item.cmd.id(), PCWSTR(wide.as_ptr()));
-    }
-}
-
-/// 追加分隔线。
-fn separator(menu: HMENU) {
-    // SAFETY: 分隔线不需要字符串，lpnewitem 传 null。
-    unsafe {
-        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-    }
-}
-
-/// 把客户区坐标转成屏幕坐标（菜单需要屏幕坐标）。
-///
-/// 这里不调 `ClientToScreen`，而是由调用方直接给屏幕坐标——因为 `App` 手上已经有
-/// `TaskbarGeometry::target`（屏幕矩形），加一下偏移即可，省一次 API 调用。
+/// 卡片坐标 → 屏幕坐标（保留给测试 / 诊断）。
 pub fn client_to_screen(origin: (i32, i32), client: (i32, i32)) -> (i32, i32) {
     (origin.0 + client.0, origin.1 + client.1)
 }
@@ -207,13 +390,33 @@ pub fn command_name(cmd: MenuCommand) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Foundation::RECT;
+
+    fn geom(edge: TaskbarEdge, bar: RECT) -> TaskbarGeometry {
+        TaskbarGeometry {
+            edge,
+            bar_rect: bar,
+            tray_rect: RECT::default(),
+            monitor_rect: RECT {
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 1080,
+            },
+            dpi: 96,
+            auto_hide: false,
+            collapsed: false,
+            target: RECT::default(),
+            epoch: 0,
+        }
+    }
 
     /// v1.20.0 / G3：菜单固定五项，顺序、勾选态、版本行禁用全部锁死。
     #[test]
     fn menu_has_exactly_five_items_in_order() {
         let mut cfg = Config::default();
         cfg.lyrics.enabled = true;
-        let items = menu_items(&cfg, i18n::Lang::Zh, "1.20.0");
+        let items = menu_items(&cfg, Lang::Zh, "1.20.0");
 
         assert_eq!(items.len(), 5, "小组件菜单必须恰好五项");
         assert_eq!(items[0].label, "显示歌词");
@@ -238,7 +441,6 @@ mod tests {
         assert_eq!(items[4].cmd, MenuCommand::Quit);
         assert!(items[4].enabled);
 
-        // 旧项一个都不能回来
         for gone in [
             "常规背景：透明",
             "常规背景：半透明",
@@ -253,12 +455,11 @@ mod tests {
         }
     }
 
-    /// 歌词关闭时第一项不勾选；英文文案同样跟随语言。
     #[test]
     fn menu_is_bilingual_and_lyrics_check_follows_config() {
         let mut cfg = Config::default();
         cfg.lyrics.enabled = false;
-        let items = menu_items(&cfg, i18n::Lang::En, "1.20.0");
+        let items = menu_items(&cfg, Lang::En, "1.20.0");
         assert_eq!(items[0].label, "Show lyrics");
         assert!(!items[0].checked, "歌词关闭时不得打勾");
         assert_eq!(items[1].label, "Main window");
@@ -285,7 +486,6 @@ mod tests {
         assert_eq!(MenuCommand::from_id(0), None);
         assert_eq!(MenuCommand::from_id(99), None);
 
-        // ID 布局：歌词 1 / 主界面 2 / 设置 3 / 版本 4 / 退出 5
         for (cmd, want) in [
             (MenuCommand::ToggleLyrics, 1),
             (MenuCommand::OpenMain, 2),
@@ -295,6 +495,178 @@ mod tests {
         ] {
             assert_eq!(cmd.id(), want, "{} 的 ID 应为 {want}", command_name(cmd));
         }
+    }
+
+    /// v1.20.0 / G4：尺寸常量必须能被纯函数钉住，UI 改版时先跑测试再验收。
+    ///
+    /// 2026-12 修正为 jump list 尺寸：36px 行高、16px 左右内边距、20px 图标槽 +
+    /// 14px 图标与文字间隔（原先图标贴着文字，真机验收被指出太挤）。
+    #[test]
+    fn menu_metrics_are_locked() {
+        let m = MenuMetrics::new(224.0, 1.0);
+        assert_eq!(m.item_h, 36.0);
+        assert_eq!(m.pad_x, 16.0);
+        assert_eq!(m.pad_y, 4.0);
+        assert_eq!(m.icon_w, 20.0);
+        assert_eq!(m.text_gap, 14.0);
+        assert_eq!(m.text_x(), 50.0, "文字起点 = 16 + 20 + 14");
+        assert_eq!(m.radius, 8.0);
+        assert_eq!(m.shadow, 10.0);
+        assert_eq!(m.sep_y, 44.0);
+        assert_eq!(m.bottom_y, 49.0);
+        assert_eq!(m.card_h, 197.0);
+        assert_eq!(m.window_w, 244.0);
+        assert_eq!(m.window_h, 217.0);
+        assert_eq!(m.item_top(0), 4.0);
+        assert_eq!(m.item_top(1), 49.0);
+        assert_eq!(m.item_top(4), 157.0);
+        assert_eq!(m.card_rect(), (10.0, 10.0, 224.0, 197.0));
+    }
+
+    /// 图标列必须存在：jump list 的辨识度一半来自左列图标。
+    #[test]
+    fn every_item_carries_an_icon_glyph() {
+        let items = menu_items(&Config::default(), Lang::Zh, "1.20.0");
+        for item in &items {
+            assert_eq!(
+                item.glyph.chars().count(),
+                1,
+                "{} 的图标必须是单个字形",
+                item.label
+            );
+        }
+    }
+
+    #[test]
+    fn card_width_clamps_and_uses_measure() {
+        let narrow = |s: &str| s.chars().count() as f32 * 7.0;
+        assert_eq!(card_width(&["退出"], &narrow, 1.0), 224.0, "窄标签夹到下限");
+
+        let wide = |s: &str| s.chars().count() as f32 * 20.0;
+        assert_eq!(
+            card_width(&["Show lyrics and main window settings"], &wide, 1.0),
+            320.0,
+            "超宽标签夹到上限"
+        );
+
+        let mid = |s: &str| s.chars().count() as f32 * 10.0;
+        // 20 个字符 ×10 = 200；200 + 16 + 20 + 14 + 12 = 262，落在夹取区间内
+        assert_eq!(
+            card_width(&["12345678901234567890"], &mid, 1.0),
+            262.0,
+            "中间宽度必须由 measure 决定"
+        );
+        // 6 个中文 ×10 = 60；60 + 62 = 122 → 仍夹到 224
+        assert_eq!(card_width(&["显示歌词"], &mid, 1.0), 224.0);
+    }
+
+    /// 四个任务栏方向都要贴边 + 夹进显示器；位置不能跑到屏幕外。
+    #[test]
+    fn placement_follows_taskbar_edge_and_clamps() {
+        let m = MenuMetrics::new(224.0, 1.0);
+        let bottom = geom(
+            TaskbarEdge::Bottom,
+            RECT {
+                left: 0,
+                top: 1040,
+                right: 1920,
+                bottom: 1080,
+            },
+        );
+        let p = place_menu((500, 1030), &m, &bottom);
+        // 卡高 197：1040 - 8 - 197 = 835；横向 500 - 224/2 = 388
+        assert_eq!(p.card, (388, 835));
+        assert_eq!(p.window, (378, 825));
+        assert_eq!(p.slide, (0, 8));
+
+        let top = geom(
+            TaskbarEdge::Top,
+            RECT {
+                left: 0,
+                top: 0,
+                right: 1920,
+                bottom: 40,
+            },
+        );
+        let p = place_menu((500, 10), &m, &top);
+        assert_eq!(p.card, (388, 48));
+        assert_eq!(p.slide, (0, -8));
+
+        let left = geom(
+            TaskbarEdge::Left,
+            RECT {
+                left: 0,
+                top: 0,
+                right: 60,
+                bottom: 1080,
+            },
+        );
+        let p = place_menu((10, 500), &m, &left);
+        assert_eq!(p.card, (68, 402));
+        assert_eq!(p.slide, (-8, 0));
+
+        let right = geom(
+            TaskbarEdge::Right,
+            RECT {
+                left: 1860,
+                top: 0,
+                right: 1920,
+                bottom: 1080,
+            },
+        );
+        let p = place_menu((1900, 500), &m, &right);
+        assert_eq!(p.card, (1628, 402));
+        assert_eq!(p.slide, (8, 0));
+    }
+
+    #[test]
+    fn placement_clamps_near_screen_corners() {
+        let m = MenuMetrics::new(224.0, 1.0);
+        let bottom = geom(
+            TaskbarEdge::Bottom,
+            RECT {
+                left: 0,
+                top: 1040,
+                right: 1920,
+                bottom: 1080,
+            },
+        );
+        let p = place_menu((1910, 1030), &m, &bottom);
+        assert_eq!(p.card.0, 1920 - 224 - 8, "右边缘必须夹回屏幕内");
+
+        let p = place_menu((0, 1030), &m, &bottom);
+        assert_eq!(p.card.0, 8, "左边缘必须夹回屏幕内");
+    }
+
+    #[test]
+    fn hit_test_skips_disabled_and_separator() {
+        let mut cfg = Config::default();
+        cfg.lyrics.enabled = true;
+        let items = menu_items(&cfg, Lang::Zh, "1.20.0");
+        let m = MenuMetrics::new(224.0, 1.0);
+        // 行高 36：各项 y 区间 4–40 / 49–85 / 85–121 / 121–157（版本）/ 157–193
+        assert_eq!(hit_test(&m, &items, 20.0, 12.0), Some(0));
+        assert_eq!(hit_test(&m, &items, 20.0, 60.0), Some(1));
+        assert_eq!(hit_test(&m, &items, 20.0, 46.0), None, "分隔线不可点");
+        assert_eq!(hit_test(&m, &items, 20.0, 130.0), None, "版本行禁用");
+        assert_eq!(hit_test(&m, &items, 20.0, 160.0), Some(4));
+        assert_eq!(hit_test(&m, &items, -1.0, 12.0), None, "阴影不可点");
+    }
+
+    #[test]
+    fn keyboard_navigation_skips_disabled_and_wraps() {
+        let mut cfg = Config::default();
+        cfg.lyrics.enabled = true;
+        let items = menu_items(&cfg, Lang::Zh, "1.20.0");
+        assert_eq!(next_enabled(&items, None, 1), Some(0));
+        assert_eq!(next_enabled(&items, Some(0), 1), Some(1));
+        assert_eq!(next_enabled(&items, Some(1), 1), Some(2));
+        // 2 → 3 是禁用的版本行，继续跳到 4
+        assert_eq!(next_enabled(&items, Some(2), 1), Some(4));
+        // 4 再向下回绕到 0
+        assert_eq!(next_enabled(&items, Some(4), 1), Some(0));
+        assert_eq!(next_enabled(&items, None, -1), Some(4));
+        assert_eq!(next_enabled(&items, Some(0), -1), Some(4));
     }
 
     #[test]

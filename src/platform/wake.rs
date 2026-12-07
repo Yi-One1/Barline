@@ -31,6 +31,18 @@ pub const WM_BARLINE_WHEEL: u32 = WM_APP + 4;
 /// 注册必须用 **widget 主窗口**：`TaskbarCreated` 是 `HWND_BROADCAST`，`HWND_MESSAGE`
 /// 的消息窗收不到广播，appbar 通知同理只投递给 top-level 窗口。
 pub const WM_BARLINE_APPBAR: u32 = WM_APP + 5;
+/// 小组件右键菜单：`WM_RBUTTONUP` 只记下锚点并投递本消息，菜单窗口在后续消息里
+/// 创建，创建完立即返回（非模态）。
+///
+/// 为什么不在 `WM_RBUTTONUP` 里直接弹：任务栏 child 模式下 Explorer 的 UI 线程
+/// 正卡在 `SendMessage` 等我们的处理返回，此时再创建窗口、`SetForegroundWindow`
+/// 抢前台会和它互相等，表现为菜单弹出时整段界面卡住、动画被吃掉。先返回、
+/// 再开菜单，Explorer 就自由了。
+pub const WM_BARLINE_MENU: u32 = WM_APP + 6;
+/// 小组件右键菜单关闭：`wParam` 是 `MenuCommand::id`（0 = 取消）。
+///
+/// v1.20.0 起菜单是**非模态**的，选中结果不能靠函数返回值，只能投递回小组件窗口。
+pub const WM_BARLINE_MENU_DONE: u32 = WM_APP + 7;
 
 /// `HWND` 不实现 `Send`/`Sync`（`#[repr(transparent)] pub struct HWND(pub *mut c_void)`），
 /// 跨线程持有窗口句柄必须自己包一层。
@@ -104,6 +116,8 @@ mod tests {
             ("SHOW_SETTINGS", WM_BARLINE_SHOW_SETTINGS),
             ("WHEEL", WM_BARLINE_WHEEL),
             ("APPBAR", WM_BARLINE_APPBAR),
+            ("MENU", WM_BARLINE_MENU),
+            ("MENU_DONE", WM_BARLINE_MENU_DONE),
             ("WIDGET_BASE", crate::taskbar::host::WM_BARLINE_WIDGET_BASE),
         ];
         for i in 0..ids.len() {
@@ -120,6 +134,8 @@ mod tests {
         assert_eq!(WM_BARLINE_SHOW_SETTINGS, WM_APP + 3);
         assert_eq!(WM_BARLINE_WHEEL, WM_APP + 4);
         assert_eq!(WM_BARLINE_APPBAR, WM_APP + 5);
+        assert_eq!(WM_BARLINE_MENU, WM_APP + 6);
+        assert_eq!(WM_BARLINE_MENU_DONE, WM_APP + 7);
         assert_eq!(crate::taskbar::host::WM_BARLINE_WIDGET_BASE, WM_APP + 16);
     }
 }
