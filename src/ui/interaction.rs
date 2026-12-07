@@ -409,8 +409,8 @@ impl Interaction {
     ///
     /// ## 开关不在这里
     ///
-    /// 本方法**永远**如实上报"用户双击了空白"；要不要打开设置由 App 侧按
-    /// `general.double_click_open_settings` 决定。把开关塞进 UI 状态机意味着
+    /// 本方法**永远**如实上报"用户双击了空白"；要不要打开窗口由 App 侧按
+    /// `general.double_click` 决定。把开关塞进 UI 状态机意味着
     /// 配置得有第二份镜像，设置页改完还得记得同步——多一个必然漂移的同步点。
     fn note_blank_click(&mut self, now: Instant) -> Vec<WidgetInput> {
         let is_double = self

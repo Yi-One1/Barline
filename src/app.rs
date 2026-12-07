@@ -116,10 +116,10 @@ pub struct AppState {
     pub user_hidden: bool,
     /// **本次运行**内被右上角 × 收起（v1.5.0 / G3）
     ///
-    /// 与 [`general.widget_hidden`](crate::config::GeneralConfig::widget_hidden) 的区别：
-    /// 那个是**持久化**的用户设置（托盘「显示小组件」勾选项），这个是**运行期**标记。
+    /// 这是**唯一的**用户隐藏来源（v1.19.0 起 `general.widget_hidden` 已随需求 13
+    /// 删除：小组件始终显示，托盘也不再提供「隐藏小组件」）。
     /// 点 × 只置它，**绝不写配置**——用户要的语义是「这次收起来，下次启动照常显示」。
-    /// 有效隐藏态 = `widget_hidden || dismissed`（见 [`App::sync_visibility`]）。
+    /// 有效隐藏态 = `dismissed`（见 [`App::sync_visibility`]）。
     pub dismissed: bool,
     /// 任务栏自动隐藏且已收起（门控 2）
     pub taskbar_collapsed: bool,
@@ -661,6 +661,17 @@ impl App {
                 (*ptr).apply(vec![Effect::SaveConfig(Box::new(cfg))]);
             }
             (*ptr).relayout();
+
+            // v1.19.0（G4 需求 12）：「启动时最小化」只对开机自启生效。
+            // 默认开 → 自启拉起后只留托盘 + 任务栏小组件，不弹任何窗口（与旧版一致）；
+            // 关掉 → 自启拉起时直接把主界面摊开，等价于「不最小化」。
+            // 手动启动（无 `--autostart`）不看这个开关，保持「启动不弹窗」的旧行为。
+            if crate::config::autostart::started_by_autostart()
+                && !(*ptr).config.general.start_minimized
+            {
+                crate::log_info!("自启拉起且未勾选「启动时最小化」→ 启动即打开主界面");
+                (*ptr).apply(vec![Effect::OpenSettings(SettingsEntry::Widget)]);
+            }
         }
 
         crate::log_info!("启动完成，进入消息泵");
@@ -1272,17 +1283,11 @@ impl App {
         }
         if crate::ui::tray::is_right_up(lparam) {
             crate::log_info!("托盘回调：右键抬起，弹菜单");
-            // v1.3.1：勾选态 = 「小组件正在显示」。换算只能经过 tray::toggle_checked，
-            // 历史 bug 就是这里把 `widget_hidden` 直接当勾选态传进去（勾选态反了）。
-            // v1.5.0（G3）：传**有效隐藏态**（配置 ∨ 本次运行的 × 收起），
-            // 否则点了 × 收起后托盘里仍然是打钩的，用户会以为没生效。
-            let widget_visible = crate::ui::tray::toggle_checked(
-                self.config.general.widget_hidden || self.state.dismissed,
-            );
             let cmd = self.tray.as_ref().and_then(|t| {
                 // v1.9.0（G7）：菜单内容由 App 决定（文案 / 置灰），tray 只负责画；
                 // 读的是 App 内存态的当前会话身份，**不调 SMTC**。
-                t.show_menu(self.lang, widget_visible, self.ignore_menu_item())
+                // v1.19.0（G4）：菜单里已没有「显示 / 隐藏小组件」项，不再传可见性。
+                t.show_menu(self.lang, self.ignore_menu_item())
             });
             if let Some(cmd) = cmd {
                 let effects = self.reduce(AppEvent::TrayCommand(cmd));
@@ -1760,7 +1765,6 @@ impl App {
                     self.on_second_instance();
                     Vec::new()
                 }
-                TrayCommand::ToggleWidget => self.toggle_widget_visible(),
                 // v1.9.0（G7）：拉黑/恢复共用一个菜单 id，语义由 App.ignored 决定
                 TrayCommand::ToggleIgnoreCurrent => self.toggle_ignore_current(),
                 TrayCommand::Quit => {
@@ -2022,7 +2026,8 @@ impl App {
                 crate::log_warn!("恢复「通用」默认设置失败：写开机自启动注册表失败");
                 return Vec::new();
             }
-            // 「显示小组件」默认开启：连本次运行的 × 收起一起复位，否则点了恢复仍看不见。
+            // 小组件常显（v1.19.0 起没有「显示小组件」键）：恢复默认时把本次运行的
+            // × 收起一起复位，否则点了「恢复默认」仍看不见小组件。
             self.state.dismissed = false;
         }
         if !crate::settings::bridge::reset_section(&mut self.config, section) {
@@ -2867,10 +2872,6 @@ impl App {
             A::Prev => self.reduce_input(WidgetInput::ClickPrev),
             A::Next => self.reduce_input(WidgetInput::ClickNext),
             A::ToggleLyrics => self.reduce_input(WidgetInput::ToggleLyricsFromMenu),
-            A::ToggleWidget => {
-                crate::log_info!("热键：显隐小组件");
-                self.toggle_widget_visible()
-            }
             A::Mute => {
                 // 静音走 WASAPI：SMTC 的 Mute 只有部分播放器实现
                 let muted = crate::media::wasapi::toggle_system_mute();
@@ -2949,15 +2950,18 @@ impl App {
                 self.commit_config()
             }
             WidgetInput::DoubleClickBlank => {
-                // v1.10.0 / G8-③：空白 / 信息区 / 歌词区双击 → 打开设置。
-                // 开关关掉时**零动作**（不发 Redraw、不写配置、不建窗口）。
+                // v1.10.0 / G8-③；v1.19.0 / G4 需求 14：双击行为三档可选。
+                // 选「无操作」时**零动作**（不发 Redraw、不写配置、不建窗口）。
                 let effects = double_click_effects(&self.config);
                 if effects.is_empty() {
                     crate::log_debug!(
-                        "双击空白区：general.double_click_open_settings=false，零动作"
+                        "双击空白区：general.double_click=none，零动作"
                     );
                 } else {
-                    crate::log_info!("双击空白区 → 打开设置（G8-③）");
+                    crate::log_info!(
+                        "双击空白区 → 打开窗口（general.double_click={}）",
+                        self.config.general.double_click.as_str()
+                    );
                 }
                 effects
             }
@@ -3388,37 +3392,12 @@ impl App {
         h.finish()
     }
 
-    /// 显示 / 隐藏小组件（**托盘菜单「显示小组件」与 `Ctrl+Alt+H` 共用这一份**）。
-    ///
-    /// v1.5.0（G3）起隐藏有**两个**来源：
-    /// - `config.general.widget_hidden` —— 持久化的用户设置（托盘勾选项）；
-    /// - `state.dismissed` —— 本次运行点了右上角 ×，**只活在内存里**。
-    ///
-    /// 判定必须按**有效隐藏态**（两者取或）来做，否则「点了 × 收起后按热键」会把
-    /// 已经显示的窗口又"隐藏"一次（看到的是没反应）。语义：
-    /// - 当前**隐藏** → 显示：两者一起清（`dismissed` 必须清，否则清完配置仍不可见）；
-    /// - 当前**显示** → 隐藏：只写配置（保持既有「托盘隐藏会被记住」的行为，
-    ///   与 × 的「仅本次运行」区分开）。
-    fn toggle_widget_visible(&mut self) -> Vec<Effect> {
-        let hidden = self.config.general.widget_hidden || self.state.dismissed;
-        if hidden {
-            self.config.general.widget_hidden = false;
-            self.state.dismissed = false;
-            crate::log_info!("小组件：显示（配置隐藏与 × 收起一并复位）");
-        } else {
-            self.config.general.widget_hidden = true;
-            crate::log_info!("小组件：隐藏（写入配置，下次启动仍隐藏）");
-        }
-        self.sync_visibility();
-        vec![Effect::SaveConfig(Box::new(self.config.clone()))]
-    }
-
     /// 可见性同步（PRD 5.2 三道门控，M2 起真的生效）。
     fn sync_visibility(&mut self) {
         self.state.taskbar_collapsed = self.geometry.map(|g| g.collapsed).unwrap_or(false);
-        // v1.5.0（G3）：有效隐藏态 = 「配置里隐藏」∨「本次运行点了 ×」。
-        // `dismissed` 只在内存里，从不写盘 —— 这就是「重启后照常显示」。
-        self.state.user_hidden = self.config.general.widget_hidden || self.state.dismissed;
+        // v1.19.0（G4 需求 13）：小组件始终显示，唯一的用户隐藏来源是
+        // 本次运行点了右上角 ×（`dismissed` 只在内存里，从不写盘）。
+        self.state.user_hidden = self.state.dismissed;
         // v1.5.6 / G3.5-A：全屏遮挡态不参与可见性门控——窗口一直 visible，
         // 只靠 Z 序被盖住。`frozen` / `z_demoted` 都不改变这里的结论。
         self.state.visible = self.state.compute_visible();
@@ -3937,26 +3916,30 @@ fn displayed_session_hit(index: &MediaIndex, playing: &NowPlaying) -> bool {
     !s.aumid.is_empty() && index.is_filtered(&s.process_name, &s.aumid)
 }
 
-/// **G8-③（v1.10.0）：空白区双击要做的事**（纯函数，可单测）。
+/// **G8-③ / v1.19.0 G4 需求 14：双击小组件要做的事**（纯函数，可单测）。
 ///
-/// 开关 [`crate::config::GeneralConfig::double_click_open_settings`] 关掉 → 返回空 `Vec`
-/// = **零动作**（连 `Redraw` 都不给：v1.9.3 及以前的双击空白是完全无声的，
-/// 关掉开关就得逐字节回到那个状态）。
+/// 三档由 [`crate::config::GeneralConfig::double_click`] 决定：
+/// - `None` → 返回空 `Vec` = **零动作**（连 `Redraw` 都不给：v1.9.3 及以前的双击
+///   空白是完全无声的，选「无操作」就得逐字节回到那个状态）；
+/// - `OpenMain` → 打开窗口并落在**主界面第一项**（`SettingsEntry::Widget`）；
+/// - `OpenSettings` → 打开窗口并落在**设置页第一项**（`SettingsEntry::Settings`）。
 ///
-/// 打开 → 复用**唯一**的「打开设置」副作用 `Effect::OpenSettings(SettingsEntry::Widget)`：
+/// 两种打开都复用**唯一**的「打开设置」副作用 `Effect::OpenSettings(...)`：
 /// 它的执行点（`App::apply`）已经包含两件必须共享的语义——
 /// ① 设置窗口已开着时只前置 + 抢前台（不建第二个窗口）；
-/// ② 首次打开的落点按入口决定（双击 → 主界面第一项）。
+/// ② 首次打开的落点按入口决定（`last_section` 优先，其次才是入口默认）。
 /// 另立一个 "OpenSettingsFromDoubleClick" 会把这两条复制一份，早晚分叉。
 ///
 /// 抽成纯函数是为了可单测：`App` 需要真实 Win32 句柄、无法在单测里构造，
-/// 而「开关关掉就是零动作」这条恰恰是用户能立刻感知的契约
-/// （`double_click_is_zero_action_when_disabled` 直接盯它）。
+/// 而「无操作就是零动作」这条恰恰是用户能立刻感知的契约
+/// （`double_click_action_truth_table` 直接盯它）。
 fn double_click_effects(config: &Config) -> Vec<Effect> {
-    if !config.general.double_click_open_settings {
-        return Vec::new();
+    use crate::config::DoubleClickAction as D;
+    match config.general.double_click {
+        D::None => Vec::new(),
+        D::OpenMain => vec![Effect::OpenSettings(SettingsEntry::Widget)],
+        D::OpenSettings => vec![Effect::OpenSettings(SettingsEntry::Settings)],
     }
-    vec![Effect::OpenSettings(SettingsEntry::Widget)]
 }
 
 /// 交互态（悬停目标 / 按下目标）变化是否**必须**补一帧重绘。
@@ -4418,15 +4401,15 @@ mod tests {
         assert!(!displayed_session_hit(&empty, &playing));
     }
 
-    /// **G8-③（v1.10.0）**：空白 / 信息区 / 歌词区双击 → 打开设置（默认开）。
+    /// **G8-③（v1.10.0）/ v1.19.0 G4**：空白 / 信息区 / 歌词区双击 → 打开窗口（默认主界面）。
     ///
     /// 断言的是"**恰好**一个 `Effect::OpenSettings(Widget)`"：多一个 `Redraw` 之类的
     /// 副作用都算偏离（双击空白在 v1.9.3 是完全无声的，新功能不该顺带引入
     /// 额外的重绘 / 配置写盘）。
     ///
-    /// 入口必须是 `Widget`——它决定首次打开的落点是**主界面**（v1.19.0 / G1 需求 1）。
+    /// 入口必须是 `Widget`——它决定首次打开的落点是**主界面**（需求 1 / 需求 14 默认值）。
     #[test]
-    fn blank_double_click_opens_settings_by_default() {
+    fn blank_double_click_opens_main_page_by_default() {
         let cfg = Config::default();
         let effects = double_click_effects(&cfg);
         assert!(
@@ -4438,20 +4421,37 @@ mod tests {
         );
     }
 
-    /// **G8-③ 开关关掉 ⇒ 零动作**（用户裁决 R2：关掉后与 v1.9.3 逐字节一致）。
+    /// **v1.19.0 / G4 需求 14**：三档真值表。
     ///
-    /// 鉴别力：把 `double_click_effects` 里的 `if !config...{ return Vec::new() }`
-    /// 整段删掉（或改成恒真），本用例立刻变红；反过来把函数体改成恒空，
-    /// 上一条 `blank_double_click_opens_settings_by_default` 变红。
+    /// - `None` → 零动作（与 v1.9.3 逐字节一致）；
+    /// - `OpenMain` → `SettingsEntry::Widget`（首次落主界面）；
+    /// - `OpenSettings` → `SettingsEntry::Settings`（首次落设置页第一项）。
+    ///
+    /// 鉴别力：把 `double_click_effects` 里任一分支写反（例如 OpenSettings 也返回
+    /// `Widget`），本用例立刻红；把它改成恒空，`..._by_default` 变红。
     #[test]
-    fn blank_double_click_is_zero_action_when_disabled() {
-        let mut cfg = Config::default();
-        cfg.general.double_click_open_settings = false;
-        let effects = double_click_effects(&cfg);
-        assert!(
-            effects.is_empty(),
-            "开关关闭时必须是**零动作**（连 Redraw 都不给）：{effects:?}"
-        );
+    fn double_click_action_truth_table() {
+        use crate::config::DoubleClickAction as D;
+        for (action, want) in [
+            (D::None, None),
+            (D::OpenMain, Some(SettingsEntry::Widget)),
+            (D::OpenSettings, Some(SettingsEntry::Settings)),
+        ] {
+            let mut cfg = Config::default();
+            cfg.general.double_click = action;
+            let effects = double_click_effects(&cfg);
+            match want {
+                None => assert!(
+                    effects.is_empty(),
+                    "double_click=none 必须是零动作：{effects:?}"
+                ),
+                Some(entry) => assert!(
+                    matches!(effects.as_slice(), [Effect::OpenSettings(e)] if *e == entry),
+                    "double_click={} 必须产生 OpenSettings({entry:?})：{effects:?}",
+                    action.as_str()
+                ),
+            }
+        }
     }
 
     /// **G8-③ 接线静态断言**：`reduce_input` 的 `DoubleClickBlank` 臂**必须**
@@ -4928,7 +4928,7 @@ mod tests {
 
     // ================================================ QA（G3 独立验证）补充断言
     //
-    // `sync_visibility` / `toggle_widget_visible` / `reduce_input(ClickDismiss)`
+    // `sync_visibility` / `reduce_input(ClickDismiss)`
     // 都是 `App` 的方法（依赖 HWND、托盘、渲染器），无法在单测里构造。
     // 这里只覆盖它们**依赖的纯数据前提**，方法体的行为用代码走查 + file:line
     // 证据在 QA 报告里说明（见 E 组）。
@@ -4936,8 +4936,8 @@ mod tests {
     /// **E4 组**：`dismissed` 是**运行期**标记，默认必须为 `false`。
     ///
     /// 「重启后照常显示」完全依赖这一点：`dismissed` 不落盘、也没有任何从配置
-    /// 恢复它的路径，所以下次启动 `user_hidden` 只由 `config.general.widget_hidden`
-    /// 决定。若有人给它加上 `serde`/持久化，这条断言会先失败。
+    /// 恢复它的路径（v1.19.0 起 `general.widget_hidden` 已删除，`user_hidden`
+    /// 的唯一来源就是它）。若有人给它加上 `serde`/持久化，这条断言会先失败。
     #[test]
     fn dismissed_defaults_to_false() {
         let s = AppState::default();
@@ -4946,55 +4946,38 @@ mod tests {
         assert!(!s.visible);
     }
 
-    /// **E 组**：有效隐藏态真值表（2×2），与 `sync_visibility` 的公式同源。
+    /// **E 组**：有效隐藏态真值表，与 `sync_visibility` 的公式同源。
     ///
-    /// 依据 `src/app.rs:2267`：
-    /// `user_hidden = config.general.widget_hidden || state.dismissed`
-    /// 因此：
-    /// - `(false, false)` → 可见（常规状态）；
-    /// - `(false, true)`  → **隐藏**（刚点了 ×，配置仍是「显示」）；
-    /// - `(true,  false)` → 隐藏（托盘里持久化的隐藏）；
-    /// - `(true,  true)`  → 隐藏。
-    ///
-    /// 关键是第 2 行：它保证「点 × 之后按热键 / 勾托盘」走的是
-    /// `toggle_widget_visible` 的「当前隐藏 → 显示」分支（`src/app.rs:2249-2253`
-    /// 同时清 `widget_hidden` 与 `dismissed`），不会出现"按了没反应"。
+    /// v1.19.0（G4 需求 13）：持久化隐藏位已删除，`user_hidden = state.dismissed`。
+    /// 因此只剩两行：
+    /// - `dismissed = false` → 可见（常规状态）；
+    /// - `dismissed = true`  → **隐藏**（刚点了 ×，重启后自动恢复）。
     #[test]
     fn effective_hidden_truth_table() {
-        for widget_hidden in [false, true] {
-            for dismissed in [false, true] {
-                let mut s = AppState::default();
-                s.playing.state = PlaybackState::Playing;
-                s.dismissed = dismissed;
-                // 与 `sync_visibility` 完全同一公式
-                s.user_hidden = widget_hidden || dismissed;
-
-                let hidden = widget_hidden || dismissed;
-                assert_eq!(
-                    s.compute_visible(),
-                    !hidden,
-                    "widget_hidden={widget_hidden} dismissed={dismissed} → \
-                     user_hidden={} 时可见性应为 {}",
-                    s.user_hidden,
-                    !hidden
-                );
-            }
+        for dismissed in [false, true] {
+            let mut s = AppState::default();
+            s.playing.state = PlaybackState::Playing;
+            s.dismissed = dismissed;
+            // 与 `sync_visibility` 完全同一公式
+            s.user_hidden = s.dismissed;
+            assert_eq!(
+                s.compute_visible(),
+                !dismissed,
+                "dismissed={dismissed} → user_hidden={} 时可见性应为 {}",
+                s.user_hidden,
+                !dismissed
+            );
         }
 
-        // 单独点名第 2 行（本轮最可能出错的组合）：配置说"显示"、但点了 ×
-        //
-        // 注意：`AppState` 不持有 `Config`，所以这里只能验证"有效隐藏态已生效"，
-        // 「× 不写配置」这一半靠走查 `reduce_input(ClickDismiss)` 的返回 effect 确认
-        // （`src/app.rs:1762-1770`：只置 `dismissed` + `sync_visibility`，
+        // 单独点名「点 × 后必须不可见」：`AppState` 不持有 `Config`，这里只能验证
+        // 有效隐藏态已生效；「× 不写配置」那一半靠走查 `reduce_input(ClickDismiss)`
+        // 的返回 effect 确认（只置 `dismissed` + `sync_visibility`，
         // 返回 `vec![Effect::Redraw]`，**没有** `Effect::SaveConfig`）。
         let mut s = AppState::default();
         s.playing.state = PlaybackState::Playing;
         s.dismissed = true;
         s.user_hidden = s.dismissed;
-        assert!(
-            !s.compute_visible(),
-            "点 × 收起（配置仍为 widget_hidden=false）后必须不可见"
-        );
+        assert!(!s.compute_visible(), "点 × 收起后必须不可见");
     }
 
     /// **Bug 1 回归**：按下 / 抬起本身不产生 `WidgetInput`，但必须补一帧重绘。
@@ -6254,7 +6237,7 @@ mod qa_g35_regression {
     /// 并新增遮挡态下 4 条同强度断言，断言数只增不减。
     ///
     /// E6（v1.5.6）：等价的可见性门控测试。
-    /// 几何不可用 / Ctrl+Alt+H 主动隐藏 / 任务栏收起时一律不得显示；
+    /// 几何不可用 / 用户主动隐藏（v1.19.0 起只剩双击 ×，`dismissed`）/ 任务栏收起时一律不得显示；
     /// 全屏遮挡态（frozen=true）不改变任何一条结论。
     ///
     /// **v1.14.0 改写**：「无会话 → 不得显示」这一条被用户拍板推翻——无会话现在
@@ -6271,7 +6254,7 @@ mod qa_g35_regression {
         st.playing.state = PlaybackState::Playing;
         assert!(gate(true, &st), "基线：几何就绪 + 有会话 + 未隐藏 → 允许显示");
 
-        st.user_hidden = true; // Ctrl+Alt+H / × 主动隐藏
+        st.user_hidden = true; // 双击 × 主动隐藏（v1.19.0 起唯一来源）
         assert!(!gate(true, &st), "用户主动隐藏时不得显示");
         st.user_hidden = false;
 

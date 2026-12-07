@@ -1,6 +1,6 @@
 //! 全局快捷键（`TASKS.md` T15 / PRD P1-02）。
 //!
-//! 6 组动作固定映射到 id 1..=6（`WM_HOTKEY` 的 `wParam`），注册到**消息窗**上
+//! 5 组动作固定映射到 id 1..=5（`WM_HOTKEY` 的 `wParam`），注册到**消息窗**上
 //! （`RegisterHotKey(Some(msg_hwnd), ..)`），这样热键消息与其它跨线程唤醒走同一条路径。
 //!
 //! ## 冲突处理（R4 拍板）
@@ -25,7 +25,7 @@ use crate::event::HotkeyAction;
 /// `ERROR_HOTKEY_ALREADY_REGISTERED`。
 pub const ERROR_HOTKEY_ALREADY_REGISTERED: u32 = 1409;
 
-/// 动作 → 注册 id（1..=6）。`0` 表示无效。
+/// 动作 → 注册 id（1..=5）。`0` 表示无效。
 pub fn id_of(action: HotkeyAction) -> i32 {
     match action {
         HotkeyAction::PlayPause => 1,
@@ -33,7 +33,6 @@ pub fn id_of(action: HotkeyAction) -> i32 {
         HotkeyAction::Next => 3,
         HotkeyAction::ToggleLyrics => 4,
         HotkeyAction::Mute => 5,
-        HotkeyAction::ToggleWidget => 6,
     }
 }
 
@@ -45,7 +44,6 @@ pub fn action_of_id(id: i32) -> Option<HotkeyAction> {
         3 => HotkeyAction::Next,
         4 => HotkeyAction::ToggleLyrics,
         5 => HotkeyAction::Mute,
-        6 => HotkeyAction::ToggleWidget,
         _ => return None,
     })
 }
@@ -127,7 +125,7 @@ pub struct Hotkeys {
 }
 
 impl Hotkeys {
-    /// 注册全部 6 组。已注册的先注销，避免重复注册失败。
+    /// 注册全部 5 组。已注册的先注销，避免重复注册失败。
     pub fn register_all(&mut self, hwnd: HWND, cfg: &crate::config::HotkeyConfig) {
         self.unregister_all(hwnd);
         self.conflicts.clear();
@@ -211,15 +209,14 @@ impl Hotkeys {
 
 }
 
-/// 配置里的 6 组绑定（顺序固定，便于日志对齐）。
-pub fn bindings(cfg: &crate::config::HotkeyConfig) -> [(HotkeyAction, &HotkeyBinding); 6] {
+/// 配置里的 5 组绑定（顺序固定，便于日志对齐）。
+pub fn bindings(cfg: &crate::config::HotkeyConfig) -> [(HotkeyAction, &HotkeyBinding); 5] {
     [
         (HotkeyAction::PlayPause, &cfg.play_pause),
         (HotkeyAction::Prev, &cfg.prev),
         (HotkeyAction::Next, &cfg.next),
         (HotkeyAction::ToggleLyrics, &cfg.toggle_lyrics),
         (HotkeyAction::Mute, &cfg.mute),
-        (HotkeyAction::ToggleWidget, &cfg.toggle_widget),
     ]
 }
 
@@ -240,7 +237,6 @@ mod tests {
             HotkeyAction::Next,
             HotkeyAction::ToggleLyrics,
             HotkeyAction::Mute,
-            HotkeyAction::ToggleWidget,
         ]
         .iter()
         .enumerate()
@@ -258,7 +254,7 @@ mod tests {
     }
 
     /// v1.2.3（G4）：注册日志要能一眼看出「哪一组 + 什么组合」。
-    /// 这里钉住默认 6 组的可读文本，并验证冷门键位的兜底格式不 panic。
+    /// 这里钉住默认 5 组的可读文本，并验证冷门键位的兜底格式不 panic。
     #[test]
     fn describe_renders_default_combos() {
         use crate::config::defaults::{mods, vk};
@@ -269,7 +265,6 @@ mod tests {
         assert_eq!(describe(b(vk::P)), "Ctrl+Alt+P");
         assert_eq!(describe(b(vk::L)), "Ctrl+Alt+L");
         assert_eq!(describe(b(vk::M)), "Ctrl+Alt+M");
-        assert_eq!(describe(b(vk::H)), "Ctrl+Alt+H");
         assert_eq!(describe(b(vk::LEFT)), "Ctrl+Alt+←");
         assert_eq!(describe(b(vk::RIGHT)), "Ctrl+Alt+→");
 
@@ -294,7 +289,9 @@ mod tests {
     #[test]
     fn wparam_maps_to_action() {
         assert_eq!(action_of_wparam(1), Some(HotkeyAction::PlayPause));
-        assert_eq!(action_of_wparam(6), Some(HotkeyAction::ToggleWidget));
+        assert_eq!(action_of_wparam(5), Some(HotkeyAction::Mute));
+        // 需求 13：id 6 曾是「显示 / 隐藏小组件」，现已删除，必须被忽略
+        assert_eq!(action_of_wparam(6), None);
         assert_eq!(action_of_wparam(99), None);
     }
 
@@ -307,6 +304,6 @@ mod tests {
         let list = bindings(&cfg);
         assert_eq!(list[0].0, HotkeyAction::PlayPause);
         assert_eq!(list[0].1.vk, 80);
-        assert_eq!(list.len(), 6);
+        assert_eq!(list.len(), 5);
     }
 }

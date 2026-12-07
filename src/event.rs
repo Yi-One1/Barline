@@ -108,7 +108,7 @@ pub enum UpdateEvent {
     Failed(String),
 }
 
-/// 全局快捷键动作（6 组）。
+/// 全局快捷键动作（5 组；v1.19.0 起「显示 / 隐藏小组件」随需求 13 删除）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotkeyAction {
     PlayPause,
@@ -116,7 +116,6 @@ pub enum HotkeyAction {
     Next,
     ToggleLyrics,
     Mute,
-    ToggleWidget,
 }
 
 impl HotkeyAction {
@@ -131,7 +130,6 @@ impl HotkeyAction {
             HotkeyAction::Next => "next",
             HotkeyAction::ToggleLyrics => "toggle_lyrics",
             HotkeyAction::Mute => "mute",
-            HotkeyAction::ToggleWidget => "toggle_widget",
         }
     }
 
@@ -143,19 +141,17 @@ impl HotkeyAction {
             "next" => HotkeyAction::Next,
             "toggle_lyrics" => HotkeyAction::ToggleLyrics,
             "mute" => HotkeyAction::Mute,
-            "toggle_widget" => HotkeyAction::ToggleWidget,
             _ => return None,
         })
     }
 
-    /// 全部 6 个动作（测试 / 遍历用）。
-    pub const ALL: [HotkeyAction; 6] = [
+    /// 全部 5 个动作（测试 / 遍历用）。
+    pub const ALL: [HotkeyAction; 5] = [
         HotkeyAction::PlayPause,
         HotkeyAction::Prev,
         HotkeyAction::Next,
         HotkeyAction::ToggleLyrics,
         HotkeyAction::Mute,
-        HotkeyAction::ToggleWidget,
     ];
 }
 
@@ -166,7 +162,6 @@ impl HotkeyAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayCommand {
     OpenSettings,
-    ToggleWidget,
     ToggleIgnoreCurrent,
     Quit,
 }
@@ -197,11 +192,11 @@ pub enum WidgetInput {
     /// `limits::DOUBLE_CLICK_MS`。四个按钮（上一首 / 播放暂停 / 下一首 / ×）、
     /// 封面、进度条**永不**产出它——它们的双击仍是「取消单击 = 零动作」。
     ///
-    /// 这里只表达「用户双击了空白」这个事实；**要不要真的打开设置**
-    /// 由 `App::double_click_effects` 按开关
-    /// [`crate::config::GeneralConfig::double_click_open_settings`] 决定
-    /// （开关关掉 → 零动作）。判定留在 App 侧是为了让配置只有**一个**读点，
-    /// 不在 UI 状态机里存一份会漂移的镜像。
+    /// 这里只表达「用户双击了空白」这个事实；**要不要真的打开窗口、开到哪**
+    /// 由 `App::double_click_effects` 按
+    /// [`crate::config::GeneralConfig::double_click`] 决定
+    /// （`none` → 零动作，`open_main` / `open_settings` → 对应入口）。判定留在 App 侧
+    /// 是为了让配置只有**一个**读点，不在 UI 状态机里存一份会漂移的镜像。
     DoubleClickBlank,
 }
 
@@ -323,7 +318,7 @@ mod tests {
         for a in HotkeyAction::ALL {
             assert_eq!(HotkeyAction::parse(a.as_str()), Some(a), "{} 双向不一致", a.as_str());
         }
-        assert_eq!(HotkeyAction::ALL.len(), 6);
+        assert_eq!(HotkeyAction::ALL.len(), 5, "v1.19.0 / G4：toggle_widget 已删除");
         assert_eq!(HotkeyAction::parse("bogus"), None);
         assert_eq!(HotkeyAction::parse(""), None);
         assert_eq!(HotkeyAction::parse("PlayPause"), None, "必须是小写蛇形名");

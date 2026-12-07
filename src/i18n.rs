@@ -98,8 +98,6 @@ pub fn t(lang: Lang, key: &'static str) -> &'static str {
         // v1.1.22：托盘菜单与小组件右键菜单共用这一条，中文去掉「显示」二字
         (Lang::Zh, "menu.settings") => "设置",
         (Lang::En, "menu.settings") => "Settings",
-        (Lang::Zh, "menu.toggle_widget") => "显示/隐藏小组件",
-        (Lang::En, "menu.toggle_widget") => "Show/Hide widget",
         (Lang::Zh, "menu.quit") => "退出",
         (Lang::En, "menu.quit") => "Quit",
 

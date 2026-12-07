@@ -1196,16 +1196,22 @@ pub struct HotkeyConfig {
     pub next: HotkeyBinding,
     pub toggle_lyrics: HotkeyBinding,
     pub mute: HotkeyBinding,
-    pub toggle_widget: HotkeyBinding,
 }
 
+/// v1.19.0（G4）：`widget_hidden` 与 `double_click_open_settings` 均删除。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GeneralConfig {
     pub autostart: bool,
+    /// v1.19.0（G4 需求 12）：只对开机自启生效——开 = 自启拉起不弹任何窗口。
+    pub start_minimized: bool,
     pub language: LangSerde,
-    /// 用户隐藏小组件（PRD 机器 B 门控 1，跨会话记忆）
-    pub widget_hidden: bool,
+    /// v1.19.0（G4 需求 14）：双击空白的三档。
+    /// serde：字符串 `none` / `open_main` / `open_settings`；
+    /// 旧配置的 `double_click_open_settings: bool` 由 `alias` + 自定义 Visitor 接住
+    /// （`true` → 打开主界面，`false` → 无操作）。
+    #[serde(alias = "double_click_open_settings")]
+    pub double_click: DoubleClickAction,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1491,7 +1497,6 @@ classDiagram
         +HotkeyBinding next
         +HotkeyBinding toggle_lyrics
         +HotkeyBinding mute
-        +HotkeyBinding toggle_widget
     }
 
     class EventSink~T~ {
@@ -1618,13 +1623,12 @@ pub enum HotkeyAction {
     Next,
     ToggleLyrics,
     Mute,
-    ToggleWidget,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayCommand {
     OpenSettings,
-    ToggleWidget,
+    ToggleIgnoreCurrent,
     Quit,
 }
 
@@ -2883,6 +2887,13 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **录制收尾**：禁用态下若仍在录制，`renderHotkeys` 直接把 `recording` 置空并 `post({type:"record",payload:"stop"})`（Rust 侧热键此时处于挂起状态，漏收会让全局快捷键一直不可用）；`startRecord()` 首行再挡一次 `!state.config.hotkeys.enabled`，键盘或脚本触发也进不了录制。
 - **契约测试**：`hotkey_rows_follow_the_master_switch` 锁四处（`off` 来源、两个按钮 `disabled` + `dimmed`、录制收尾、`startRecord` 守卫）。
 
+### 13.10 v1.19.0 G4：自启参数、小组件常显、双击三档
+
+- **`--autostart` 参数**：Run 值从 `"<exe>"` 改为 `"<exe>" --autostart`（`autostart::run_command()`）。`is_enabled()` 不再用 `trim_matches('"')` 粗暴剥引号——那条会把 `"...exe" --autostart` 剥成 `\...exe" --autostart` 而误判「指向别处」；改为 `exe_from_run_value()` 取第一个引号段（裸路径则取首个空白前的一段），路径比对通过后再检查尾部是否带 `--autostart`，老版本写下的值就地重写自愈（幂等）。`started_by_autostart()` 只查命令行，不查注册表，手动启动永不命中。
+- **启动门控**：`App::bootstrap()` 末尾（`relayout()` 之后、消息泵启动之前）判 `started_by_autostart() && !general.start_minimized` → `apply([Effect::OpenSettings(SettingsEntry::Widget)])`。所以「启动时最小化」= 开则自启静默（只留托盘 + 任务栏条带）、关则自启直接摊开主界面；手动启动两档都不弹窗（保持旧行为）。
+- **小组件常显**：删 `general.widget_hidden`、托盘「显示 / 隐藏小组件」项（`CMD_TOGGLE` / `toggle_checked` / `TrayCommand::ToggleWidget`）、`Ctrl+Alt+H`（`HotkeyAction::ToggleWidget`，热键 6→5，id 6 变成未知 wParam 直接忽略）。`sync_visibility` 里 `user_hidden` 只来自 `AppState::dismissed`（本进程内双击 × 或悬停收起），跨会话不再记忆隐藏。配置页「显示小组件」整行删除；`bridge.rs` 对 `general.widget_hidden` 显式拒绝并 `log_warn`（白名单收紧，不是「静默忽略」）。
+- **双击三档**：`GeneralConfig.double_click: DoubleClickAction{none,open_main,open_settings}`，手写 `Serialize`（短字符串）与 `Deserialize`（Visitor 同时接受 `bool` 与字符串：`true→open_main`、`false→none`），字段名挂 `#[serde(alias = "double_click_open_settings")]` 接旧配置。`App::double_click_effects` 是唯一读点（`None → Vec::new()` 零动作，其余 → `Effect::OpenSettings(Widget|Settings)`）。设置页对应 `seg data-seg="double-click"` 三个 `data-value`，`setSegValue` / `bindSeg(..., "str")`。
+
 ---
 
 ## 14. 横切关注点
@@ -2944,16 +2955,15 @@ Shell_NotifyIconW(NIM_ADD, &NOTIFYICONDATAW {
   next          = Ctrl+Alt+Right(MOD_CONTROL|MOD_ALT, VK_RIGHT = 0x27)
   toggle_lyrics = Ctrl+Alt+L    (MOD_CONTROL|MOD_ALT, 0x4C)
   mute          = Ctrl+Alt+M    (MOD_CONTROL|MOD_ALT, 0x4D)
-  toggle_widget = Ctrl+Alt+H    (MOD_CONTROL|MOD_ALT, 0x48)
 
 注册：RegisterHotKey(Some(msg_hwnd), id, modifiers | MOD_NOREPEAT, vk)
-  id = 1..=6（固定映射）
+  id = 1..=5（固定映射；v1.19.0 删掉 id 6 的 toggle_widget，wParam=6 直接忽略）
 处理：WndProc 收到 WM_HOTKEY，wParam = id → evt.send(AppEvent::Hotkey(action))
 重绑：先 UnregisterHotKey 全部，再逐个注册；失败的记入 Vec<(action, 原因)> 回推设置页
 ```
 
-> **PRD 不一致提醒**：PRD §7.4 写"5 行"，但同一处列了 6 个动作；§4.3 也列了 6 组。
-> 本设计按 **6 组**实现（与主理人 §一 的"6 组可自定义"一致）。
+> **历史口径（v1.19.0 已收敛）**：v1.18.0 及以前是 6 组（多一个 `Ctrl+Alt+H` 显示/隐藏小组件）。
+> G4 需求 13 删掉「显示小组件」设置与托盘项后，该热键一同删除，热键回到 **5 组**，A2 假设作废。
 
 ### 14.5 点击封面激活播放器（R3 拍板，PRD P0-11）
 
@@ -3110,7 +3120,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build.ps1 -Task check
 | # | 假设 | 影响面 | 若不成立怎么办 |
 | --- | --- | --- | --- |
 | **A1** | **SMTC 不暴露音频文件路径**，因此"本地 .lrc 同目录同名"改为"歌词搜索目录 + 文件名匹配"（§12.4） | 歌词链路第一步（P0-08） | 若主理人能提供具体播放器的本地文件路径获取方案（如读 Foobar2000 的窗口标题），作为额外 `LyricProvider` 插入链首 |
-| **A2** | PRD §7.4 的"5 行"是笔误，实际是 **6 组**热键（与主理人 §一"6 组可自定义"一致） | 设置页布局、`HotkeyConfig` 字段数 | 若确为 5 组，删掉 `mute` 或 `toggle_widget` 之一即可（改 3 个文件） |
+| **A2** | ~~PRD §7.4 的"5 行"是笔误，实际是 6 组热键~~ → **v1.19.0 已作废**：热键回到 **5 组**（G4 需求 13 删除 `toggle_widget`），与 PRD §7.4 的"5 行"一致 | 设置页布局、`HotkeyConfig` 字段数 | — |
 | **A3** | Win11 任务栏实际上只有**上/下**两个方位（左右已被系统移除） | P0-15 的四方位实现优先级 | 左右分支按 §10.4 实现但排到最后（M4 末尾），允许降级 |
 | **A4** | 悬停背景的"模糊"用**自研 CPU box blur**，不是 DWM acrylic（分层窗口用不了） | P0-07 悬停视觉 | 若必须用真 acrylic，需要改用 `WS_EX_NOREDIRECTIONBITMAP` + DirectComposition 方案，工作量 +2 周且体积 +300 KB，**不建议** |
 | **A5** | 歌词区尺寸只由「歌词是否启用」决定，与加载状态无关（保证 P0-16 零抖动）；**v1.1.1 起信息区分两行（上行歌名+歌手、下行单行歌词），v1.1.2 起歌名/歌手紧凑排列、歌词行上移 1.5px、长歌词跑马灯（纯函数状态机 + 0.5px 量化指纹）** | P0-16 | 无替代方案，这是唯一能同时满足"无抖动"与"有占位文案"的做法 |
@@ -3121,7 +3131,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build.ps1 -Task check
 ### 17.2 需要在 M1 结束时向主理人确认的事项
 
 1. **A1 的本地歌词查找策略**是否可接受？（这是 P0-08 的实现基础）
-2. **A2 的 6 组热键**是否确认？
+2. ~~**A2 的 6 组热键**是否确认？~~（v1.19.0 起为 5 组，已作废）
 3. **exe 文件名**：PRD P1-10 要求 `曲栏Barline_v0.0.1`，但 Cargo 的 `[[bin]] name` 只能是
    ASCII（`barline`）。**本设计采取**：`Cargo.toml` 里 `name = "barline"`，构建后由
    `scripts/build.ps1` 重命名为 `曲栏Barline_v0.0.1.exe`，同时 VERSIONINFO 的

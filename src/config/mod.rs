@@ -209,8 +209,9 @@ fn serialize_step_percent<S: serde::Serializer>(v: &f32, s: S) -> Result<S::Ok, 
     s.serialize_f64(((*v as f64) * 100.0).round() / 100.0)
 }
 
-/// 热键（6 组）。全部字段都是 `Copy`，整体也 `Copy`——注册时要同时借用
-/// `config.hotkeys` 与 `&mut app.hotkeys`，值语义最省事。
+/// 热键（5 组，v1.19.0 起「显示 / 隐藏小组件」随需求 13 一并删除）。全部字段都是
+/// `Copy`，整体也 `Copy`——注册时要同时借用 `config.hotkeys` 与 `&mut app.hotkeys`，
+/// 值语义最省事。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HotkeyConfig {
@@ -226,7 +227,6 @@ pub struct HotkeyConfig {
     pub next: HotkeyBinding,
     pub toggle_lyrics: HotkeyBinding,
     pub mute: HotkeyBinding,
-    pub toggle_widget: HotkeyBinding,
 }
 
 /// 通用。
@@ -234,18 +234,94 @@ pub struct HotkeyConfig {
 #[serde(default)]
 pub struct GeneralConfig {
     pub autostart: bool,
+    /// **开机自启时最小化启动**（v1.19.0 / G4 需求 12，默认开）。
+    ///
+    /// 只对**自启拉起**（命令行带 `--autostart`，见 `config::autostart::AUTOSTART_ARG`）生效；
+    /// 用户手动启动时这个开关不起作用（手动启动本来就不会自弹窗口）。
+    pub start_minimized: bool,
     pub language: LangSerde,
-    /// 用户隐藏小组件（PRD 机器 B 门控 1，跨会话记忆）
-    pub widget_hidden: bool,
-    /// **双击空白/信息区/歌词区 → 打开设置**（v1.10.0 / G8-③，设置页「通用」页开关）。
+    /// **双击小组件**（空白 / 信息区 / 歌词区）要做什么（v1.19.0 / G4 需求 14）。
     ///
-    /// 默认 `true`（用户裁决 R1）。**不覆盖**任何控件：三个播控键、右上角 ×、
-    /// 封面、进度条的双击语义完全不变（见 `docs/ARCHITECTURE.md` §G8-③）——
-    /// 小组件空白区的判定就是 `hit_test` 返回 [`HitTarget::None`]
-    /// (crate::ui::hit::HitTarget::None)，即「既不是按钮也不是封面/进度条」。
+    /// 三档：无操作 / 打开主界面 / 打开设置。默认「打开主界面」——这是
+    /// v1.19.0 的用户裁决：启动后第一次双击看到的就是主界面，而不是设置页。
     ///
-    /// 关掉后空白双击**零动作**，与 v1.9.3 及以前逐字节一致（连日志都不写）。
-    pub double_click_open_settings: bool,
+    /// **不覆盖**任何控件：三个播控键、右上角 ×、封面、进度条的双击语义完全不变
+    /// （见 `docs/ARCHITECTURE.md` §G8-③）——小组件空白区的判定就是 `hit_test`
+    /// 返回 [`HitTarget::None`](crate::ui::hit::HitTarget::None)。
+    #[serde(alias = "double_click_open_settings")]
+    pub double_click: DoubleClickAction,
+}
+
+/// 「双击小组件」的三种行为（v1.19.0 / G4 需求 14）。
+///
+/// 序列化成短字符串（`"none"` / `"open_main"` / `"open_settings"`），设置页
+/// 分段控件直接用它当 `data-value`。
+///
+/// **兼容旧配置**：v1.10.0–v1.18.0 这里是个 `bool`（`double_click_open_settings`），
+/// 反序列化时接受 `true`（→ 打开主界面，与旧版「双击有效」等价）与 `false`
+/// （→ 无操作）。字段名本身也挂了 `alias`，老 `config.json` 不用手改。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DoubleClickAction {
+    None,
+    #[default]
+    OpenMain,
+    OpenSettings,
+}
+
+impl DoubleClickAction {
+    /// 稳定字符串：配置路径 / 设置页 `data-value` / 日志共用。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DoubleClickAction::None => "none",
+            DoubleClickAction::OpenMain => "open_main",
+            DoubleClickAction::OpenSettings => "open_settings",
+        }
+    }
+
+    /// 字符串 → 行为。脏值返回 `None`（**不 panic、不静默落到默认**）。
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "none" => DoubleClickAction::None,
+            "open_main" => DoubleClickAction::OpenMain,
+            "open_settings" => DoubleClickAction::OpenSettings,
+            _ => return None,
+        })
+    }
+}
+
+impl Serialize for DoubleClickAction {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+/// 同时接受 `bool`（v1.10.0–v1.18.0 旧字段）与字符串（v1.19.0 起）。
+impl<'de> Deserialize<'de> for DoubleClickAction {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl serde::de::Visitor<'_> for V {
+            type Value = DoubleClickAction;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("bool（旧配置）或 none / open_main / open_settings")
+            }
+
+            fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Self::Value, E> {
+                Ok(if v {
+                    DoubleClickAction::OpenMain
+                } else {
+                    DoubleClickAction::None
+                })
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                DoubleClickAction::parse(v).ok_or_else(|| {
+                    E::custom(format!("未知的双击行为：{v:?}（只接受 none / open_main / open_settings）"))
+                })
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 /// 存储配置（v1.1.5 问题 3；v1.1.6 净搬 + A→B 切换）。
@@ -449,7 +525,7 @@ mod tests {
         assert_eq!(back.volume.step, cfg.volume.step);
         assert_eq!(back.volume.hud_ms, cfg.volume.hud_ms);
         assert_eq!(back.hotkeys.play_pause, cfg.hotkeys.play_pause);
-        assert_eq!(back.hotkeys.toggle_widget, cfg.hotkeys.toggle_widget);
+        assert_eq!(back.hotkeys.mute, cfg.hotkeys.mute);
         assert_eq!(back.general.language, cfg.general.language);
     }
 
@@ -552,50 +628,48 @@ mod tests {
         assert!(only_version.lyrics.write_back, "同容器的其它默认值不受影响");
     }
 
-    /// **v1.10.0 / G8-③ 向后兼容**：旧配置里没有 `general.double_click_open_settings`
-    /// → 反序列化不报错且落到 `true`（= 升级后开箱即用，用户不必去设置页打开）。
+    /// **v1.19.0 / G4**：双击行为三档的持久化形状与旧布尔兼容。
     ///
-    /// 兜底机制与 `lyrics.write_back` 同款：`GeneralConfig` 上的 `#[serde(default)]`
-    /// 让 serde 用 `GeneralConfig::default()` 逐字段补齐缺失字段——所以默认值
-    /// **必须**写在 `impl Default for GeneralConfig` 里（`defaults.rs`），
-    /// 不能依赖 `derive(Default)` 的 `bool = false`。
+    /// ① 新字段键名是 `general.double_click`，值是短字符串；
+    /// ② 旧配置里的 `"double_click_open_settings": true / false`（v1.10.0–v1.18.0
+    ///    的布尔）通过 `alias` + 自定义反序列化仍能读：`true` → 打开主界面、
+    ///    `false` → 无操作；
+    /// ③ 整段 general 缺失时落到「打开主界面」（需求 14 的默认值）。
     #[test]
-    fn legacy_config_without_double_click_open_settings_defaults_true() {
-        let mut cfg = Config::default();
-        cfg.general.double_click_open_settings = false; // 写非默认值再删字段，验证走 serde default
-        let mut json = serde_json::to_value(&cfg).expect("序列化不应失败");
-        json["general"]
-            .as_object_mut()
-            .expect("general 必须是对象")
-            .remove("double_click_open_settings");
-        let back: Config = serde_json::from_value(json).expect("缺字段不应报错");
-        assert!(
-            back.general.double_click_open_settings,
-            "旧配置缺省 double_click_open_settings 必须为 true（默认开）"
-        );
-
-        // 更极端：整段 general 都没有 → 仍然落到默认值 true，不 panic
-        let only_version: Config = serde_json::from_slice(br#"{"version":1}"#)
-            .expect("只有 version 的旧配置必须仍能加载");
-        assert!(
-            only_version.general.double_click_open_settings,
-            "整段 general 缺失时也必须默认开"
-        );
-        // 同容器的既有字段默认值不受影响（防止有人顺手改坏 GeneralConfig::default）
-        assert!(!only_version.general.autostart);
-        assert!(!only_version.general.widget_hidden);
-    }
-
-    /// **v1.10.0 / G8-③ 序列化形状**：新字段必须真的进 `config.json`
-    /// （否则设置页开关回推后一重启就丢），且键名与设置页白名单**逐字符一致**。
-    #[test]
-    fn double_click_open_settings_is_persisted_under_the_documented_key() {
+    fn double_click_action_is_persisted_and_legacy_bool_is_accepted() {
         let cfg = Config::default();
         let json = serde_json::to_value(&cfg).expect("序列化不应失败");
         assert_eq!(
-            json["general"]["double_click_open_settings"], true,
-            "落盘键名必须是 general.double_click_open_settings，且默认 true"
+            json["general"]["double_click"], "open_main",
+            "落盘键名必须是 general.double_click，值 open_main"
         );
+
+        // 旧布尔 → 新三档
+        let legacy_true: Config = serde_json::from_slice(
+            br#"{"version":1,"general":{"double_click_open_settings":true}}"#,
+        )
+        .expect("旧配置必须能加载");
+        assert_eq!(
+            legacy_true.general.double_click,
+            DoubleClickAction::OpenMain,
+            "旧 true 应迁到「打开主界面」"
+        );
+        let legacy_false: Config = serde_json::from_slice(
+            br#"{"version":1,"general":{"double_click_open_settings":false}}"#,
+        )
+        .expect("旧配置必须能加载");
+        assert_eq!(
+            legacy_false.general.double_click,
+            DoubleClickAction::None,
+            "旧 false 应迁到「无操作」"
+        );
+
+        // 整段 general 缺失 → 默认「打开主界面」
+        let only_version: Config =
+            serde_json::from_slice(br#"{"version":1}"#).expect("只有 version 的旧配置必须仍能加载");
+        assert_eq!(only_version.general.double_click, DoubleClickAction::OpenMain);
+        assert!(!only_version.general.autostart);
+        assert!(only_version.general.start_minimized, "「启动时最小化」默认开");
     }
 
     /// **v1.2.2 旧配置兼容（删除 `ui_scale` 后最重要的回归保障）**：

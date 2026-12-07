@@ -43,7 +43,6 @@ const ICON_DARK_ID: usize = 1;
 const ICON_LIGHT_ID: usize = 2;
 /// 菜单命令 id。
 const CMD_OPEN: usize = 101;
-const CMD_TOGGLE: usize = 102;
 const CMD_QUIT: usize = 103;
 /// v1.9.0（G7）：拉黑/恢复当前应用——共用一个 id，语义由 `App` 决定。
 /// 托盘菜单（101..104）与小组件右键菜单（`MenuCommand` 1..8）是两套独立
@@ -119,16 +118,6 @@ pub struct Tray {
     hinstance: HINSTANCE,
     /// 当前图标是按「深色任务栏」选的（即用的是浅色字形）。
     dark: bool,
-}
-
-/// 托盘菜单「显示/隐藏小组件」的勾选态：**小组件正在显示 → 打钩**。
-///
-/// 单独抽成纯函数，是因为这里历史上出过一个反向 bug：`show_menu` 直接把
-/// `config.general.widget_hidden`（是否**隐藏**）当成勾选态传进去，
-/// 结果「隐藏时打钩、显示时没钩」，与开关语义完全相反。
-/// 现在调用链上**只允许经过本函数**做换算，调用点不许自己写取反。
-pub fn toggle_checked(widget_hidden: bool) -> bool {
-    !widget_hidden
 }
 
 impl Tray {
@@ -284,30 +273,17 @@ impl Tray {
 impl Tray {
     /// 弹出右键菜单并返回选中的命令。
     ///
-    /// `widget_visible` = **小组件当前是否显示**（勾选态语义）。
-    /// 传进来的必须是"可见与否"，不是配置里的 `widget_hidden`——
-    /// 换算统一走 [`toggle_checked`]，避免再次传反。
+    /// v1.19.0（G4 需求 13）：「显示 / 隐藏小组件」项已删除——小组件始终显示，
+    /// 菜单只剩 设置 / 拉黑（恢复）当前应用 / ─── / 退出。
     ///
     /// `ignore`（v1.9.0 / G7）：「拉黑/恢复当前应用」项的文案与置灰，由 `App` 组装
     /// （读内存态当前会话身份，**不调 SMTC**）。
-    pub fn show_menu(
-        &self,
-        lang: Lang,
-        widget_visible: bool,
-        ignore: IgnoreMenuItem,
-    ) -> Option<TrayCommand> {
+    pub fn show_menu(&self, lang: Lang, ignore: IgnoreMenuItem) -> Option<TrayCommand> {
         // SAFETY: 菜单句柄由本函数创建并在末尾销毁；所有字符串缓冲在调用期间存活。
         unsafe {
             let menu = CreatePopupMenu().ok()?;
             append(menu, i18n::t(lang, "menu.settings"), CMD_OPEN, false, true);
-            append(
-                menu,
-                i18n::t(lang, "menu.toggle_widget"),
-                CMD_TOGGLE,
-                widget_visible,
-                true,
-            );
-            // G7：落位 = 设置 / 显示隐藏 / 拉黑当前应用 / ─── / 退出
+            // G7：落位 = 设置 / 拉黑当前应用 / ─── / 退出
             append(menu, &ignore.label, CMD_IGNORE, false, ignore.enabled);
             // SAFETY: 分隔线不需要文本。
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
@@ -341,7 +317,6 @@ impl Tray {
 
             match cmd {
                 CMD_OPEN => Some(TrayCommand::OpenSettings),
-                CMD_TOGGLE => Some(TrayCommand::ToggleWidget),
                 CMD_IGNORE => Some(TrayCommand::ToggleIgnoreCurrent),
                 CMD_QUIT => Some(TrayCommand::Quit),
                 _ => None,
@@ -490,16 +465,20 @@ pub fn is_double_click(lparam: LPARAM) -> bool {
 mod tests {
     use super::*;
 
-    /// v1.3.1：托盘菜单勾选态 = 「小组件正在显示」。
+    /// v1.3.1 → v1.19.0 / G4：托盘「显示 / 隐藏小组件」菜单项已整项删除。
     ///
-    /// **历史上这里传错成 `widget_hidden`**（是否隐藏），导致「隐藏时打钩、
-    /// 显示时没钩」——与开关语义完全相反。这条测试把正确的换算钉死。
+    /// 旧实现靠 `toggle_checked(widget_hidden)` 决定勾选态，历史上还传反过一次
+    /// （隐藏时打钩、显示时没钩）。删掉菜单项比修换算更彻底：小组件常显，
+    /// 用户唯一的隐藏来源是「双击隐藏」（`AppState::dismissed`）。
     #[test]
-    fn toggle_checked_is_true_when_visible() {
-        // 小组件显示中（widget_hidden = false）→ 打钩
-        assert!(toggle_checked(false), "显示中必须打钩");
-        // 小组件已隐藏（widget_hidden = true）→ 不打钩
-        assert!(!toggle_checked(true), "隐藏时不许打钩");
+    fn tray_menu_has_no_toggle_widget_item() {
+        // 常量被删干净：托盘只剩 设置 / 拉黑 / 退出 三档命令 id
+        assert_eq!(CMD_OPEN, 101);
+        assert_eq!(CMD_QUIT, 103);
+        assert_eq!(CMD_IGNORE, 104);
+        assert_ne!(CMD_OPEN, CMD_IGNORE);
+        assert_ne!(CMD_IGNORE, CMD_QUIT);
+        assert_ne!(CMD_OPEN, CMD_QUIT);
     }
 
     #[test]

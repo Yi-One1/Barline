@@ -1025,6 +1025,11 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           <div class="right"><label class="switch"><input type="checkbox" id="autostart"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row">
+          <div><div class="label" data-i18n="general.start_minimized">启动时最小化</div>
+            <div class="desc" data-i18n="general.start_minimized.desc">只在开机自启动时生效；手动启动不受影响。</div></div>
+          <div class="right"><label class="switch"><input type="checkbox" id="start-minimized"><span class="track"></span><span class="knob"></span></label></div>
+        </div>
+        <div class="row">
           <div class="label" data-i18n="general.language">界面语言</div>
           <div class="right"><div class="seg" data-seg="language" role="radiogroup" aria-label="界面语言">
             <button type="button" role="radio" aria-checked="true" data-value="system" data-i18n="general.lang.system">跟随系统</button>
@@ -1033,13 +1038,13 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           </div></div>
         </div>
         <div class="row">
-          <div class="label" data-i18n="general.widget">显示小组件</div>
-          <div class="right"><label class="switch"><input type="checkbox" id="widget-visible"><span class="track"></span><span class="knob"></span></label></div>
-        </div>
-        <div class="row">
-          <div><div class="label" data-i18n="general.dblclick">双击打开设置</div>
-            <div class="desc" data-i18n="general.dblclick.desc">双击空白、歌曲信息或歌词区域打开本窗口。</div></div>
-          <div class="right"><label class="switch"><input type="checkbox" id="double-click-settings"><span class="track"></span><span class="knob"></span></label></div>
+          <div><div class="label" data-i18n="general.dblclick">双击小组件</div>
+            <div class="desc" data-i18n="general.dblclick.desc">双击空白、歌曲信息或歌词区域时做什么。</div></div>
+          <div class="right"><div class="seg" data-seg="double-click" role="radiogroup" aria-label="双击小组件">
+            <button type="button" role="radio" aria-checked="true" data-value="none" data-i18n="general.dblclick.none">无操作</button>
+            <button type="button" role="radio" aria-checked="false" data-value="open_main" data-i18n="general.dblclick.main">打开主界面</button>
+            <button type="button" role="radio" aria-checked="false" data-value="open_settings" data-i18n="general.dblclick.settings">打开设置</button>
+          </div></div>
         </div>
         <div class="row">
           <div><div class="label" data-i18n="storage.dir">数据目录</div>
@@ -1235,14 +1240,18 @@ const I18N = {
     "hotkeys.reset_one": "恢复默认",
     "hotkeys.conflict": "被其它程序占用",
     "hk.play_pause": "播放 / 暂停", "hk.prev": "上一首", "hk.next": "下一首",
-    "hk.toggle_lyrics": "歌词开关", "hk.mute": "静音", "hk.toggle_widget": "显示 / 隐藏小组件",
-    "general.sub": "开机自启动、语言与显示开关。",
+    "hk.toggle_lyrics": "歌词开关", "hk.mute": "静音",
+    "general.sub": "开机自启动、启动时最小化、语言与双击行为。",
     "general.group": "启动与显示",
     "general.autostart": "开机自启动",
+    "general.start_minimized": "启动时最小化",
+    "general.start_minimized.desc": "只在开机自启动时生效；手动启动不受影响。",
     "general.language": "界面语言", "general.lang.system": "跟随系统",
-    "general.widget": "显示小组件",
-    "general.dblclick": "双击打开设置",
-    "general.dblclick.desc": "双击空白、歌曲信息或歌词区域打开本窗口。",
+    "general.dblclick": "双击小组件",
+    "general.dblclick.desc": "双击空白、歌曲信息或歌词区域时做什么。",
+    "general.dblclick.none": "无操作",
+    "general.dblclick.main": "打开主界面",
+    "general.dblclick.settings": "打开设置",
     "about.sub": "曲栏 Barline —— Windows 11 任务栏媒体播控小组件。",
     "about.product": "产品", "about.product.name": "曲栏 Barline",
     "about.product.kind.installed": "（安装版）", "about.product.kind.portable": "（便携版）",
@@ -1370,14 +1379,18 @@ const I18N = {
     "hotkeys.reset_one": "Restore default",
     "hotkeys.conflict": "Taken by another app",
     "hk.play_pause": "Play / Pause", "hk.prev": "Previous", "hk.next": "Next",
-    "hk.toggle_lyrics": "Toggle lyrics", "hk.mute": "Mute", "hk.toggle_widget": "Show / hide widget",
-    "general.sub": "Autostart, language and visibility.",
+    "hk.toggle_lyrics": "Toggle lyrics", "hk.mute": "Mute",
+    "general.sub": "Autostart, start-minimized, language and double-click.",
     "general.group": "Startup & display",
     "general.autostart": "Start with Windows",
+    "general.start_minimized": "Start minimized",
+    "general.start_minimized.desc": "Only applies when started by Windows; manual launch is unaffected.",
     "general.language": "Language", "general.lang.system": "System",
-    "general.widget": "Show widget",
-    "general.dblclick": "Double-click to open settings",
-    "general.dblclick.desc": "Double-click empty space, track info or lyrics to open this window.",
+    "general.dblclick": "Double-click the widget",
+    "general.dblclick.desc": "What double-clicking empty space, track info or lyrics does.",
+    "general.dblclick.none": "Nothing",
+    "general.dblclick.main": "Open main page",
+    "general.dblclick.settings": "Open settings",
     "about.sub": "Barline — a Windows 11 taskbar media widget.",
     "about.product": "Product", "about.product.name": "Barline",
     "about.product.kind.installed": " (Installed)", "about.product.kind.portable": " (Portable)",
@@ -1431,7 +1444,7 @@ let detectedAt = 0;      // epoch 毫秒；0 = 尚未检测
 let detectedLoaded = false;
 let navApplied = false;  // openSection 一次性导航守卫（P1-03）
 
-const ACTIONS = ["play_pause", "prev", "next", "toggle_lyrics", "mute", "toggle_widget"];
+const ACTIONS = ["play_pause", "prev", "next", "toggle_lyrics", "mute"];
 const VK_NAMES = {
   0x25: "Left", 0x26: "Up", 0x27: "Right", 0x28: "Down", 0x20: "Space",
   0x0D: "Enter", 0x09: "Tab", 0x1B: "Esc", 0x08: "Backspace",
@@ -2184,11 +2197,11 @@ function render() {
 
   // 通用
   document.getElementById("autostart").checked = c.general.autostart;
+  document.getElementById("start-minimized").checked = c.general.start_minimized;
   setSegValue("language", c.general.language);
-  document.getElementById("widget-visible").checked = !c.general.widget_hidden;
-  // v1.10.0（G8-③）：双击开设置开关。**直接读配置**，不做"缺字段兜底"——
-  // 缺字段时的默认值只有一处（Rust 的 GeneralConfig::default = true）。
-  document.getElementById("double-click-settings").checked = c.general.double_click_open_settings;
+  // v1.19.0（G4 需求 14）：双击行为三档。**直接读配置**，不做"缺字段兜底"——
+  // 缺字段时的默认值只有一处（Rust 的 GeneralConfig::default = open_main）。
+  setSegValue("double-click", c.general.double_click);
 
   // 存储（v1.1.5）：显示当前生效目录 + 已配置的自定义目录
   const configured = (c.storage && c.storage.data_dir) ? c.storage.data_dir : "";
@@ -2502,12 +2515,8 @@ bindSeg("volume-hud", "volume.hud_ms", "int");
 bind("hotkeys-enabled", "hotkeys.enabled", "bool");
 bind("autostart", "general.autostart", "bool");
 bindSeg("language", "general.language", "str");
-bind("double-click-settings", "general.double_click_open_settings", "bool");
-
-document.getElementById("widget-visible").addEventListener("change", (e) => {
-  // 注意：配置里是 widget_hidden，UI 上是「显示」，取反
-  set("general.widget_hidden", !e.target.checked);
-});
+bind("start-minimized", "general.start_minimized", "bool");
+bindSeg("double-click", "general.double_click", "str");
 
 document.getElementById("dir-add").addEventListener("click", () => post({ type: "action", payload: "addLyricsDirBrowse" }));
 

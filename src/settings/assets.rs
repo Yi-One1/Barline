@@ -663,21 +663,20 @@ mod tests {
 
     // ------------------------------------------------ v1.9.0（G7）黑名单分区
 
-    /// **v1.10.0 / G8-③**：设置页「通用」页的双击开关。
+    /// **v1.19.0 / G4 需求 14**：设置页「通用」页的双击行为改成**三档分段选择**。
     ///
-    /// 四条一次锁死：
-    /// ① 控件是**开关**（`class="switch"` + `type="checkbox"`），不是按钮——
-    ///    用户裁决 R2 明确要求与「开机自启动 / 显示小组件」同款；
-    /// ② 元素 id、配置路径、`render()` 回填三处**逐字符一致**（写错一处就是
-    ///    "拨了不生效"或"重开设置又跳回去"，页面上看不出来）；
-    /// ③ 中英词条都在（`data-i18n` 的两个键）；
-    /// ④ 这一行**不许带任何定时器**（页面唯一的 `setTimeout` 是 toast）。
+    /// v1.10.0 的布尔开关 `#double-click-settings` 已删除（真值只有两档，
+    /// 无法表达「无操作」）。这条契约一次锁死：
+    /// ① 控件是 `class="seg" data-seg="double-click"`，且恰好三个 `data-value`；
+    /// ② `setSegValue` / `bindSeg` 与配置路径 `general.double_click` 逐字符一致
+    ///    （写错一处就是「点了不生效」或「重开又跳回去」，页面上看不出来）；
+    /// ③ 中英词条齐（标签 + 三档）；
+    /// ④ 这一行不许带定时器（页面唯一的 `setTimeout` 是 toast）。
     #[test]
-    fn double_click_switch_row_matches_existing_switches() {
+    fn double_click_row_is_three_state_seg() {
         let at = INDEX_HTML
-            .find("id=\"double-click-settings\"")
-            .expect("设置页缺少 #double-click-settings");
-        // 往上取这一行的起点、往下取到下一行（不依赖换行符，CRLF 也不受影响）
+            .find("data-seg=\"double-click\"")
+            .expect("设置页缺少 data-seg=\"double-click\"");
         let row_start = INDEX_HTML[..at].rfind("<div class=\"row\">").unwrap_or(0);
         let row_end = INDEX_HTML[at..]
             .find("<div class=\"row\">")
@@ -685,43 +684,125 @@ mod tests {
             .unwrap_or(INDEX_HTML.len());
         let row = &INDEX_HTML[row_start..row_end];
 
-        // ① 与既有三个开关同款样式
-        assert!(
-            row.contains("class=\"switch\"") && row.contains("type=\"checkbox\""),
-            "双击开关必须复用既有 switch 控件样式（用户裁决 R2）"
-        );
-        assert!(
-            row.contains("class=\"desc\""),
-            "开关必须带一行说明（现有三个开关都有）"
-        );
-
-        // ② 路径 / 回填 / 绑定三处一致
-        for needle in [
-            "general.double_click_open_settings",
-            "c.general.double_click_open_settings",
-        ] {
-            assert!(INDEX_HTML.contains(needle), "页面缺少 {needle}");
+        // ① 三档按钮值，顺序 = 无操作 / 主界面 / 设置（与 i18n 词条一一对应）
+        for v in ["none", "open_main", "open_settings"] {
+            assert!(
+                row.contains(&format!("data-value=\"{v}\"")),
+                "双击三档缺少 data-value=\"{v}\""
+            );
         }
-        assert!(
-            INDEX_HTML.contains("bind(\"double-click-settings\", \"general.double_click_open_settings\", \"bool\")"),
-            "开关必须用 bind(..., \"bool\") 绑定，否则发出去的是字符串"
+        assert_eq!(
+            row.matches("data-value=").count(),
+            3,
+            "双击只允许三档，多一档就是没人维护的死值"
         );
+        assert!(row.contains("class=\"seg\""), "双击必须用分段选择，不用开关");
+
+        // ② 回填 / 绑定 / 配置路径三处一致
+        assert!(
+            INDEX_HTML.contains("setSegValue(\"double-click\", c.general.double_click)"),
+            "render() 必须按配置回填双击档位"
+        );
+        assert!(
+            INDEX_HTML.contains("bindSeg(\"double-click\", \"general.double_click\", \"str\")"),
+            "必须用 bindSeg(..., \"str\") 绑定，否则发出去的档位名对不上"
+        );
+        // 旧的布尔开关不许残留（含 id / 配置路径 / 绑定）
+        for dead in [
+            "double-click-settings",
+            "general.double_click_open_settings",
+        ] {
+            assert!(
+                !INDEX_HTML.contains(dead),
+                "{dead} 已随三档改造删除，不许残留在页面里"
+            );
+        }
 
         // ③ 中英词条
-        assert!(INDEX_HTML.contains("\"general.dblclick\""), "缺中文标签词条");
+        for key in [
+            "\"general.dblclick\"",
+            "\"general.dblclick.none\"",
+            "\"general.dblclick.main\"",
+            "\"general.dblclick.settings\"",
+            "\"general.dblclick.desc\"",
+        ] {
+            assert!(INDEX_HTML.contains(key), "缺双击词条 {key}");
+        }
         assert!(
-            INDEX_HTML.contains("\"general.dblclick.desc\""),
-            "缺中文说明词条"
-        );
-        assert!(
-            INDEX_HTML.contains("Double-click to open settings"),
+            INDEX_HTML.contains("Double-click the widget"),
             "缺英文标签词条"
         );
+        assert!(INDEX_HTML.contains("Open main page"), "缺英文「打开主界面」词条");
 
         // ④ 无定时器
         assert!(
             !row.contains("setTimeout") && !row.contains("setInterval"),
             "这一行不得引入定时器（页面唯一的 setTimeout 属于 toast）"
+        );
+    }
+
+    /// **v1.19.0 / G4 需求 12 + 13**：通用页「启动时最小化」在位，
+    /// 「显示小组件」整行删除（小组件常显）。
+    #[test]
+    fn start_minimized_row_exists_and_widget_toggle_is_gone() {
+        let at = INDEX_HTML
+            .find("id=\"start-minimized\"")
+            .expect("设置页缺少 #start-minimized");
+        let row_start = INDEX_HTML[..at].rfind("<div class=\"row\">").unwrap_or(0);
+        let row_end = INDEX_HTML[at..]
+            .find("<div class=\"row\">")
+            .map(|o| at + o)
+            .unwrap_or(INDEX_HTML.len());
+        let row = &INDEX_HTML[row_start..row_end];
+        assert!(
+            row.contains("class=\"switch\"") && row.contains("type=\"checkbox\""),
+            "启动时最小化必须是开关（与开机自启动同款）"
+        );
+        assert!(
+            row.contains("class=\"desc\""),
+            "开关要说明「只在开机自启动时生效」"
+        );
+        assert!(
+            INDEX_HTML.contains("bind(\"start-minimized\", \"general.start_minimized\", \"bool\")"),
+            "必须用 bind(..., \"bool\") 绑定"
+        );
+        assert!(
+            INDEX_HTML.contains("document.getElementById(\"start-minimized\").checked"),
+            "render() 必须回填开关"
+        );
+        for key in [
+            "\"general.start_minimized\"",
+            "\"general.start_minimized.desc\"",
+        ] {
+            assert!(INDEX_HTML.contains(key), "缺词条 {key}");
+        }
+
+        // 显示小组件：id / 配置路径 / 取反写法 全删
+        for dead in [
+            "widget-visible",
+            "general.widget_hidden",
+            "\"general.widget\"",
+            "\"hk.toggle_widget\"",
+        ] {
+            assert!(
+                !INDEX_HTML.contains(dead),
+                "{dead} 已随「小组件常显」删除（G4 需求 13）"
+            );
+        }
+    }
+
+    /// **v1.19.0 / G4 需求 13**：快捷键页只剩 5 行（`Ctrl+Alt+H` 随「显示小组件」删除）。
+    #[test]
+    fn hotkey_page_lists_five_actions() {
+        assert!(
+            INDEX_HTML.contains(
+                "const ACTIONS = [\"play_pause\", \"prev\", \"next\", \"toggle_lyrics\", \"mute\"];"
+            ),
+            "快捷键页动作表必须恰好 5 项"
+        );
+        assert!(
+            !INDEX_HTML.contains("toggle_widget"),
+            "toggle_widget 不许残留在页面脚本 / 词条里"
         );
     }
 

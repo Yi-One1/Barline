@@ -4,7 +4,8 @@
 //! （本机安全策略禁用 `reg.exe`，且子进程方式本身也不该用在常驻程序里）。
 //!
 //! 键：`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，值名 `Barline`，
-//! 值内容为 `"<exe 绝对路径>"`（带引号，路径含空格也安全）。
+//! 值内容为 `"<exe 绝对路径>" --autostart`（exe 带引号，路径含空格也安全；
+//! 尾部参数供「启动时最小化」判断本次是不是开机自启拉起，v1.19.0 / G4）。
 
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
@@ -15,6 +16,9 @@ use windows::Win32::System::Registry::{
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const VALUE_NAME: PCWSTR = w!("Barline");
+
+/// 自启命令行尾部的标记参数（v1.19.0 / G4 需求 12）。
+pub const AUTOSTART_ARG: &str = "--autostart";
 
 /// RAII：保证 `RegCloseKey` 一定被调用。
 struct KeyGuard(HKEY);
@@ -91,8 +95,8 @@ pub fn is_enabled() -> bool {
         .chunks_exact(2)
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
-    let stored = crate::platform::wide::from_wide(&words);
-    let stored = stored.trim().trim_matches('"');
+    let stored_raw = crate::platform::wide::from_wide(&words);
+    let stored = exe_from_run_value(&stored_raw);
 
     match std::env::current_exe() {
         Ok(exe) => {
@@ -100,11 +104,35 @@ pub fn is_enabled() -> bool {
             let same = stored.eq_ignore_ascii_case(&exe);
             if !same {
                 crate::log_info!("自启项存在但指向别处：registry=\"{stored}\" 当前=\"{exe}\"");
+            } else if !stored_raw.contains(AUTOSTART_ARG) {
+                // v1.19.0（G4 需求 12）：老版本写下的值没有 `--autostart`，
+                // 无法分辨「开机拉起」与「用户手动启动」——原地重写一次自愈。
+                crate::log_info!("自启项缺少 {AUTOSTART_ARG} 参数，就地重写");
+                let _ = enable();
             }
             same
         }
         Err(_) => !stored.is_empty(),
     }
+}
+
+/// 从 Run 值内容里取出可执行的路径部分（丢掉引号与尾部参数）。
+///
+/// 输入形如 `"C:\Program Files\Barline\barline.exe" --autostart`，
+/// 或老版本 / 手改过的 `"C:\Apps\barline.exe"` / `C:\Apps\barline.exe`。
+pub fn exe_from_run_value(stored: &str) -> &str {
+    let s = stored.trim();
+    if let Some(rest) = s.strip_prefix('"') {
+        return rest.split('"').next().unwrap_or("").trim();
+    }
+    s.split_whitespace().next().unwrap_or("")
+}
+
+/// 本次进程是否由开机自启拉起（命令行含 `--autostart`）。
+///
+/// 只做参数匹配，不查注册表：用户手动从托盘 / 资源管理器启动时不应命中。
+pub fn started_by_autostart() -> bool {
+    std::env::args().any(|a| a.eq_ignore_ascii_case(AUTOSTART_ARG))
 }
 
 /// 启用 / 停用自启。返回是否成功。
@@ -116,7 +144,7 @@ pub fn set_enabled(enabled: bool) -> bool {
 }
 
 fn enable() -> bool {
-    let value = current_exe_quoted();
+    let value = run_command();
     if value.is_empty() {
         crate::log_err!("取当前 exe 路径失败，无法设置自启");
         return false;
@@ -155,7 +183,15 @@ fn disable() -> bool {
     }
 }
 
-/// 便于测试 / 日志：自启项应写入的 exe 路径（带引号）。
+/// 便于测试 / 日志：自启项应写入的完整命令（exe 带引号 + `--autostart`）。
+pub fn run_command() -> String {
+    match std::env::current_exe() {
+        Ok(p) => format!("\"{}\" {}", p.display(), AUTOSTART_ARG),
+        Err(_) => String::new(),
+    }
+}
+
+/// 便于测试 / 日志：自启项里的 exe 路径（带引号，不含参数）。
 pub fn current_exe_quoted() -> String {
     match std::env::current_exe() {
         Ok(p) => format!("\"{}\"", p.display()),
@@ -176,8 +212,38 @@ mod tests {
     }
 
     #[test]
+    fn run_command_carries_autostart_flag() {
+        let s = run_command();
+        assert!(s.starts_with('"'), "exe 必须带引号：{s}");
+        assert!(
+            s.ends_with(&format!(" {}", AUTOSTART_ARG)),
+            "自启命令必须带标记参数：{s}"
+        );
+        // 引号闭合后才出现参数，路径里含空格也不会把参数并进路径
+        assert!(s.contains(&format!("\" {AUTOSTART_ARG}")), "{s}");
+    }
+
+    /// 值内容解析：带参数 / 只有带引号路径 / 裸路径 三种写法都要取回干净路径。
+    #[test]
+    fn run_value_parsing_strips_quotes_and_flags() {
+        let p = r"C:\Program Files\Barline\barline.exe";
+        assert_eq!(exe_from_run_value(&format!("\"{p}\" --autostart")), p);
+        assert_eq!(exe_from_run_value(&format!("\"{p}\"")), p);
+        // 裸路径只支持不含空格的情形（含空格必须带引号，Windows 侧手工写入也不会这么写）
+        let bare = r"C:\Apps\barline.exe";
+        assert_eq!(exe_from_run_value(&format!(" {bare} ")), bare);
+        assert_eq!(exe_from_run_value("\"\""), "");
+    }
+
+    /// 本进程由 `cargo test` 拉起，必然没有 `--autostart`。
+    #[test]
+    fn test_process_is_not_flagged_as_autostart_launch() {
+        assert!(!started_by_autostart());
+    }
+
+    #[test]
     fn read_only_query_does_not_panic() {
-        // 只读查询，不改变系统状态。结果取决于机器，不做断言。
+        // 只读查询；若本机自启项是老格式，`is_enabled` 会就地补参数（幂等写注册表）。
         let _ = is_enabled();
     }
 }

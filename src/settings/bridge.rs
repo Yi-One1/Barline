@@ -434,20 +434,32 @@ pub fn apply_set(cfg: &mut Config, path: &str, value: &Value) -> bool {
             cfg.general.autostart = v;
             true
         }
-        "general.widget_hidden" => {
+        // v1.19.0（G4）：「启动时最小化」只影响自启拉起时的行为，没有外部世界
+        // 要同步（判定处每次读 cfg），写完即生效。
+        "general.start_minimized" => {
             let Some(v) = value.as_bool() else { return false };
-            cfg.general.widget_hidden = v;
+            cfg.general.start_minimized = v;
             true
         }
-        // v1.10.0（G8-③）：双击小组件空白 / 信息区 / 歌词区 → 打开设置。
+        // v1.10.0（G8-③）；v1.19.0（G4 需求 14）改为三档字符串。
         //
-        // 与 `autostart` 不同，这里**没有**外部世界要同步：开关只影响下一次
-        // 双击的判定，而判定处（`App::reduce_input`）每次都读当前 `cfg`，
-        // 不在 UI 状态机里存镜像，所以写完即生效、无需回滚。
-        "general.double_click_open_settings" => {
-            let Some(v) = value.as_bool() else { return false };
-            cfg.general.double_click_open_settings = v;
+        // 与 `autostart` 不同，这里**没有**外部世界要同步：只影响下一次双击的判定，
+        // 而判定处（`App::reduce_input`）每次都读当前 `cfg`，不在 UI 状态机里存镜像，
+        // 所以写完即生效、无需回滚。脏值一律拒绝（**不静默落到默认**）。
+        "general.double_click" => {
+            let Some(s) = value.as_str() else { return false };
+            let Some(action) = crate::config::DoubleClickAction::parse(s) else {
+                crate::log_warn!("设置页请求了未知的双击行为：{s}");
+                return false;
+            };
+            cfg.general.double_click = action;
             true
+        }
+        // v1.19.0（G4 需求 13）：「显示小组件」开关已删除，白名单同步收紧，
+        // 旧页面 / 注入脚本写这条必须被拒（否则会出现「配置隐藏了但界面无处可改」）。
+        "general.widget_hidden" => {
+            crate::log_warn!("「显示小组件」设置已删除，拒绝写入：general.widget_hidden");
+            false
         }
         // ---------------- 存储（v1.1.5 问题 3）----------------
         // 浏览对话框 / 恢复默认按钮送来的路径。规范化（剥引号、去尾分隔符、
@@ -551,7 +563,6 @@ fn set_binding(
         A::Next => cfg.next = b,
         A::ToggleLyrics => cfg.toggle_lyrics = b,
         A::Mute => cfg.mute = b,
-        A::ToggleWidget => cfg.toggle_widget = b,
     }
 }
 
@@ -588,7 +599,6 @@ fn hotkeys_at_defaults(h: &crate::config::HotkeyConfig, d: &crate::config::Hotke
         && h.next == d.next
         && h.toggle_lyrics == d.toggle_lyrics
         && h.mute == d.mute
-        && h.toggle_widget == d.toggle_widget
 }
 
 /// 把某一节恢复出厂默认值（v1.16.0 / G4）。只动这一节的配置。
@@ -738,7 +748,7 @@ mod tests {
         c.media.app_names.insert("x".into(), "x.exe".into());
         c.hotkeys.enabled = true;
         c.general.autostart = true;
-        c.general.widget_hidden = true;
+        c.general.start_minimized = false;
         c.storage.data_dir = "D:\\data".into();
 
         // 外观：连同设置窗口主题一起回到默认
@@ -758,9 +768,10 @@ mod tests {
         assert!(c.media.blacklist.is_empty() && c.media.whitelist.is_empty());
         assert_eq!(c.media.app_names.len(), 1, "app_names 是实测缓存");
 
-        // 通用：数据目录不动
+        // 通用：数据目录不动；新开关回到默认（启动时最小化=开）
         assert!(reset_section(&mut c, "group-general"));
-        assert!(!c.general.autostart && !c.general.widget_hidden);
+        assert!(!c.general.autostart);
+        assert!(c.general.start_minimized, "整节恢复必须把「启动时最小化」打回默认开");
         assert_eq!(c.storage.data_dir, "D:\\data");
 
         // 关于 / 未知分区拒绝
@@ -950,39 +961,42 @@ mod tests {
         assert!(!apply_set(&mut c, "version", &json!(9)));
     }
 
-    /// **v1.10.0 / G8-③**：设置页「通用」页的双击开关必须走白名单，
-    /// 且**类型不对就拒绝**（页面注入脚本发 `"true"` 这种字符串进来时
-    /// 不许把配置写成"看起来开了其实没开"）。
+    /// **v1.10.0 / G8-③；v1.19.0 / G4 需求 14**：双击行为三档必须走白名单，
+    /// 脏值 / 类型不对一律拒绝且**不改配置**（页面注入脚本发 `"true"` 这种
+    /// 旧布尔进来时不许把配置写成"看起来改了其实没改"）。
     #[test]
-    fn apply_set_double_click_open_settings() {
+    fn apply_set_double_click_action() {
+        use crate::config::DoubleClickAction as D;
         let mut c = Config::default();
-        assert!(c.general.double_click_open_settings, "默认开");
+        assert_eq!(c.general.double_click, D::OpenMain, "默认打开主界面");
 
-        assert!(apply_set(
-            &mut c,
-            "general.double_click_open_settings",
-            &json!(false)
-        ));
-        assert!(!c.general.double_click_open_settings, "关掉必须真的写进配置");
+        assert!(apply_set(&mut c, "general.double_click", &json!("open_settings")));
+        assert_eq!(c.general.double_click, D::OpenSettings, "改档必须真的写进配置");
 
-        assert!(apply_set(
-            &mut c,
-            "general.double_click_open_settings",
-            &json!(true)
-        ));
-        assert!(c.general.double_click_open_settings, "再打开也必须写进去");
+        assert!(apply_set(&mut c, "general.double_click", &json!("none")));
+        assert_eq!(c.general.double_click, D::None);
 
-        // 类型错误：拒绝且不改配置
-        for bad in [json!("yes"), json!(0), json!(1), json!(null)] {
+        assert!(apply_set(&mut c, "general.double_click", &json!("open_main")));
+        assert_eq!(c.general.double_click, D::OpenMain);
+
+        // 脏值 / 错类型：拒绝且不改配置
+        for bad in [json!("yes"), json!(0), json!(1), json!(true), json!(null)] {
             assert!(
-                !apply_set(&mut c, "general.double_click_open_settings", &bad),
-                "非布尔值必须被拒绝：{bad}"
+                !apply_set(&mut c, "general.double_click", &bad),
+                "非合法档位必须被拒绝：{bad}"
             );
-            assert!(
-                c.general.double_click_open_settings,
+            assert_eq!(
+                c.general.double_click,
+                D::OpenMain,
                 "被拒绝的写入不得改动配置（{bad}）"
             );
         }
+
+        // 需求 13：旧的「显示小组件」路径已从白名单删除
+        assert!(
+            !apply_set(&mut c, "general.widget_hidden", &json!(true)),
+            "已删除的设置不得再被写入"
+        );
     }
 
     #[test]
@@ -1015,14 +1029,14 @@ mod tests {
         let want = HotkeyConfig::default_binding(A::Prev);
         assert_eq!(c.hotkeys.prev, want, "prev 必须回到默认 Ctrl+Alt+←");
         assert_eq!((c.hotkeys.prev.modifiers, c.hotkeys.prev.vk), (mods::CONTROL | mods::ALT, crate::config::defaults::vk::LEFT));
-        // 其余 5 组不受影响
-        for action in [A::PlayPause, A::Next, A::ToggleLyrics, A::Mute, A::ToggleWidget] {
+        // 其余 4 组不受影响（v1.19.0 / G4：`toggle_widget` 已随「显示小组件」一起删除）
+        for action in [A::PlayPause, A::Next, A::ToggleLyrics, A::Mute] {
             let now = match action {
                 A::PlayPause => c.hotkeys.play_pause,
                 A::Next => c.hotkeys.next,
                 A::ToggleLyrics => c.hotkeys.toggle_lyrics,
                 A::Mute => c.hotkeys.mute,
-                _ => c.hotkeys.toggle_widget,
+                _ => unreachable!("只枚举四条非 prev 绑定"),
             };
             assert_eq!(now.vk, 0x51, "{} 被逐行恢复误伤", action.as_str());
             assert_eq!(now, custom_binding());

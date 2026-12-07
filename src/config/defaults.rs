@@ -415,7 +415,7 @@ pub mod mods {
 ///     [`HotkeyConfig::v0_defaults`] / [`HotkeyConfig::v1_defaults`]。
 ///
 /// 为什么要版本号：旧配置里存的是**旧默认值**，但那也可能是用户**手动选过的**
-/// 同款组合。只有"6 组全都等于某一代旧默认值"才能判定为"用户没改过"→ 可以迁移；
+/// 同款组合。只有"每组全都等于某一代旧默认值"才能判定为"用户没改过"→ 可以迁移；
 /// 改过任何一组就原样保留。
 pub const HOTKEYS_VERSION: u32 = 2;
 
@@ -527,10 +527,6 @@ impl HotkeyConfig {
                 modifiers,
                 vk: vk::M,
             },
-            toggle_widget: HotkeyBinding {
-                modifiers,
-                vk: vk::H,
-            },
         }
     }
 
@@ -564,23 +560,21 @@ impl HotkeyConfig {
             A::Next => d.next,
             A::ToggleLyrics => d.toggle_lyrics,
             A::Mute => d.mute,
-            A::ToggleWidget => d.toggle_widget,
         }
     }
 
-    /// 6 组绑定是否完全一致（不含 `enabled` 与元数据字段）。
+    /// 5 组绑定是否完全一致（不含 `enabled` 与元数据字段）。
     pub fn same_bindings(&self, other: &Self) -> bool {
         self.play_pause == other.play_pause
             && self.prev == other.prev
             && self.next == other.next
             && self.toggle_lyrics == other.toggle_lyrics
             && self.mute == other.mute
-            && self.toggle_widget == other.toggle_widget
     }
 
     /// 旧配置迁移（v1.2.3：目标版本 2，矩阵见下）。
     ///
-    /// | 当前 6 组绑定 | 处理 |
+    /// | 当前绑定 | 处理 |
     /// |---|---|
     /// | 全等于 [`v1_defaults`](Self::v1_defaults)（`Ctrl+Alt+Shift+*`） | 迁到新默认 `Ctrl+Alt+*` |
     /// | 全等于 [`v0_defaults`](Self::v0_defaults)（`Ctrl+Alt+*`） | 内容不变，只提版本号 |
@@ -632,12 +626,11 @@ impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
             autostart: false,
+            // v1.19.0 / G4 需求 12：默认开（自启时不弹任何窗口）。
+            start_minimized: true,
             language: LangSerde::System,
-            widget_hidden: false,
-            // v1.10.0 / G8-③（用户裁决 R1）：**默认开**。
-            // 默认值就写在这里（手写 `Default`，不靠 `#[derive(Default)]` 的
-            // `bool = false`），否则默认态会静默变成"关"。
-            double_click_open_settings: true,
+            // v1.19.0 / G4 需求 14：默认「打开主界面」。
+            double_click: crate::config::DoubleClickAction::OpenMain,
         }
     }
 }
@@ -655,7 +648,6 @@ mod tests {
             hk.next,
             hk.toggle_lyrics,
             hk.mute,
-            hk.toggle_widget,
         ];
         for b in all {
             assert!(b.is_bound(), "默认热键必须已绑定");
@@ -680,21 +672,24 @@ mod tests {
         assert_eq!(limits::LOG_MAX_BYTES, crate::log::LOG_MAX_BYTES);
     }
 
-    /// **v1.10.0 / G8-③（用户裁决 R1）**：双击开设置**默认开**。
+    /// **v1.19.0 / G4 需求 12、14**：通用页两个新默认值。
     ///
-    /// 这条钉的是「手写 `Default`」这个决定本身：`GeneralConfig: Default` 一旦
-    /// 被改回 `#[derive(Default)]`，`bool` 会落 `false`，用户升级后会觉得
-    /// 「新功能没做」——而配 `#[serde(default)]` 的旧配置兼容也会一起坏掉。
+    /// - `start_minimized` 默认开（自启时不弹任何窗口）；
+    /// - `double_click` 默认「打开主界面」——不是旧版的「打开设置」。
+    ///
+    /// 手写 `Default`（不靠 `#[derive(Default)]`）：枚举默认值必须显式写出，
+    /// 否则一旦有人换回 derive，落点会静默变成第一变体。
     #[test]
-    fn double_click_open_settings_defaults_on() {
-        assert!(
-            GeneralConfig::default().double_click_open_settings,
-            "双击空白开设置必须默认开（G8-③ 用户裁决 R1）"
+    fn general_defaults_are_start_minimized_and_open_main() {
+        let g = GeneralConfig::default();
+        assert!(g.start_minimized, "「启动时最小化」必须默认开");
+        assert_eq!(
+            g.double_click,
+            crate::config::DoubleClickAction::OpenMain,
+            "双击小组件默认必须打开主界面"
         );
         // 同容器既有默认值一并钉住（手写 Default 容易顺手改坏邻居）
-        let g = GeneralConfig::default();
         assert!(!g.autostart);
-        assert!(!g.widget_hidden);
     }
 
     // ------------------------------------------------ v1.2.3（G4）快捷键体系
@@ -712,10 +707,9 @@ mod tests {
             (A::Next, vk::RIGHT),
             (A::ToggleLyrics, vk::L),
             (A::Mute, vk::M),
-            (A::ToggleWidget, vk::H),
         ];
         let got = crate::hotkey::bindings(&cfg);
-        assert_eq!(got.len(), expected.len(), "必须有 6 组");
+        assert_eq!(got.len(), expected.len(), "必须有 5 组（需求 13 删掉显隐小组件）");
         for ((action, binding), (want_action, want_vk)) in got.iter().zip(expected.iter()) {
             assert_eq!(*action, *want_action, "动作顺序/映射错位");
             assert_eq!(
@@ -776,7 +770,7 @@ mod tests {
         assert_eq!(cfg.hotkeys_version, HOTKEYS_VERSION);
         assert_eq!(cfg.play_pause, before.play_pause, "自定义项不许被覆盖");
         assert_eq!(cfg.prev, before.prev, "其余组也不许被覆盖");
-        assert_eq!(cfg.toggle_widget, before.toggle_widget);
+        assert_eq!(cfg.mute, before.mute);
     }
 
     /// 迁移矩阵④：已经是当前版本 → 什么都不做、不写盘。
@@ -826,7 +820,6 @@ mod tests {
             (v1.next, v0.next),
             (v1.toggle_lyrics, v0.toggle_lyrics),
             (v1.mute, v0.mute),
-            (v1.toggle_widget, v0.toggle_widget),
         ];
         for (a, b) in pairs {
             assert_eq!(a.vk, b.vk, "两代默认值的 vk 必须相同");
