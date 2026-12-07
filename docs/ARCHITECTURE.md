@@ -2837,7 +2837,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 **没有去抖**：每一次成功的 `set` 都立刻 `Effect::SaveConfig` → `Config::save()`
 （tmp 文件 + `fs::rename` 原子替换）。拖动滑条会连续产生几十次写盘，
 这是 v1.x 以来的**既有行为**，不是本轮引入的；要改成去抖属于行为变更，
-不在 G6（清理）范围内，已登记为下一轮候选（见 `CLEANUP-G6-清单.md` D-1）。
+不在本轮范围内，留作后续候选。
 
 ---
 
