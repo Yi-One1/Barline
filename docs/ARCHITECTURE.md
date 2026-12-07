@@ -1624,8 +1624,8 @@ pub enum HotkeyAction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayCommand {
+    OpenMain,
     OpenSettings,
-    ToggleIgnoreCurrent,
     Quit,
 }
 
@@ -1694,8 +1694,10 @@ pub enum Effect {
     Lyric(LyricRequest),
     /// 保存配置（同步写盘：tmp + 原子 rename；不做去抖）
     SaveConfig(Box<Config>),
-    /// 打开设置页
-    OpenSettings,
+    /// 打开设置页（附入口；已开过优先上次分区）
+    OpenSettings(SettingsEntry),
+    /// 打开设置页并强制落到入口默认分区（托盘/小组件「主界面 / 设置」）
+    OpenSettingsAt(SettingsEntry),
     /// 重新注册热键
     RebindHotkeys,
     /// 更新托盘菜单语言
@@ -2959,7 +2961,7 @@ Shell_NotifyIconW(NIM_ADD, &NOTIFYICONDATAW {
 | --- | --- |
 | `WM_APP_TRAY` + `lParam == WM_RBUTTONUP` | `TrackPopupMenuEx`（必须先 `SetForegroundWindow(hwnd)`，否则菜单不消失） |
 | `WM_APP_TRAY` + `lParam == WM_LBUTTONDBLCLK` | 打开设置页 |
-| 菜单项 | 设置 / 拉黑（恢复）当前应用 / 退出（v1.19.0 起无「显示隐藏小组件」） |
+| 菜单项 | 主界面 / 设置 / 版本 vX.X.X（只读禁用） / 退出（v1.20.0 起无「拉黑/恢复当前应用」） |
 | 语言切换 | `NIM_MODIFY` 更新 `szTip` + 下次打开菜单用新语言 |
 | 退出 | `NIM_DELETE` 后 `PostQuitMessage` |
 | Explorer 重启 | 收到 `TaskbarCreated` 后重新 `NIM_ADD`（**必做**，否则图标消失） |

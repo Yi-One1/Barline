@@ -2783,8 +2783,9 @@ if (window.chrome && chrome.webview) {
       updateUi();
       // v1.9.0 / G7（P1-03）：openSection 一次性导航——只在**首次**收到 state 时应用
       // （navApplied 守卫），走与 nav 点击同一条 activateNav 路径（含首次枚举）。
-      // 设置页每次配置变更都推 state，重复应用会反复触发枚举。
-      if (state.openSection && !navApplied) {
+      // v1.20.0（G2/G3）：托盘 / 小组件菜单的「主界面 / 设置」是显式跳转，
+      // `msg.forceNav` 为 true 时绕过一次性守卫，窗口已开也强制切到目标分区。
+      if (state.openSection && (!navApplied || msg.forceNav)) {
         navApplied = true;
         activateNav(state.openSection);
       } else if (firstState) {

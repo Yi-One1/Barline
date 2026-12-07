@@ -157,12 +157,12 @@ impl HotkeyAction {
 
 /// 托盘菜单命令。
 ///
-/// v1.9.0（G7）：`ToggleIgnoreCurrent` —— 拉黑/恢复共用一个 id（104），
-/// 由 `App` 按当前状态（`App.ignored`）决定语义。
+/// v1.20.0（G2）：菜单固定为「主界面 / 设置 / 版本（禁用） / 退出」；
+/// 原「拉黑/恢复当前应用」项已删除，媒体筛选统一走设置页。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayCommand {
+    OpenMain,
     OpenSettings,
-    ToggleIgnoreCurrent,
     Quit,
 }
 
@@ -239,8 +239,12 @@ pub enum Effect {
     Lyric(LyricRequest),
     /// 保存配置（**同步**写盘：tmp + 原子 rename；**不做去抖**）
     SaveConfig(Box<Config>),
-    /// 打开设置页（附入口：决定首次打开的落地分区）
+    /// 打开设置页（附入口：决定首次打开的落地分区；已开过则优先上次分区）
     OpenSettings(SettingsEntry),
+    /// 打开设置页并**强制**落到入口默认分区（托盘「主界面 / 设置」用）。
+    /// 与 [`Effect::OpenSettings`] 的区别只在已打开窗口时：这里会把
+    /// `forceNav` 一并推给页面，让主界面 / 设置页的显式入口不依赖 `last_section`。
+    OpenSettingsAt(SettingsEntry),
     /// 重新注册热键
     RebindHotkeys,
     /// 更新托盘菜单语言

@@ -43,7 +43,7 @@ use crate::i18n::{self, Lang};
 use crate::lyric::service::LyricService;
 use crate::lyric::{LyricDraw, LyricStatus, LyricView};
 use crate::media::blacklist::MediaIndex;
-use crate::media::{self, IgnoredSessionInfo, MediaService, Ms, NowPlaying, PlaybackState};
+use crate::media::{self, MediaService, Ms, NowPlaying, PlaybackState};
 use crate::platform::dpi::scale_for;
 use crate::platform::wake::{EventSink, WakeHwnd, WM_BARLINE_APPBAR};
 use crate::platform::wide::to_wide;
@@ -269,9 +269,6 @@ pub struct App {
     /// UI 线程与媒体线程共享的黑名单 / 真实名索引（v1.9.0 / G7）。
     /// 媒体线程每轮 tick 读它做纯内存判定；UI 线程在配置变化时 `set` 整组同步。
     index: Arc<MediaIndex>,
-    /// 当前被拉黑的会话（v1.9.0 / G7，来自 `AppEvent::IgnoredSession`）。
-    /// **不放 `AppState`**——渲染层不需要它；只用于托盘菜单文案与置灰。
-    ignored: Option<IgnoredSessionInfo>,
     sampler: Option<Sampler>,
     geometry: Option<TaskbarGeometry>,
     /// 小组件当前的屏幕矩形（由 `relayout` 算好，`redraw` 直接用）
@@ -547,7 +544,6 @@ impl App {
             media: None,
             lyric: None,
             index,
-            ignored: None,
             last_section: None,
             sampler,
             geometry,
@@ -1278,10 +1274,9 @@ impl App {
         if crate::ui::tray::is_right_up(lparam) {
             crate::log_info!("托盘回调：右键抬起，弹菜单");
             let cmd = self.tray.as_ref().and_then(|t| {
-                // v1.9.0（G7）：菜单内容由 App 决定（文案 / 置灰），tray 只负责画；
-                // 读的是 App 内存态的当前会话身份，**不调 SMTC**。
-                // v1.19.0（G4）：菜单里已没有「显示 / 隐藏小组件」项，不再传可见性。
-                t.show_menu(self.lang, self.ignore_menu_item())
+                // v1.20.0（G2）：托盘菜单固定四项，文案 / 顺序由 `ui::tray` 组装；
+                // 版本号取编译期版本，显示为「版本 vX.Y.Z」且禁用。
+                t.show_menu(self.lang, env!("CARGO_PKG_VERSION"))
             });
             if let Some(cmd) = cmd {
                 let effects = self.reduce(AppEvent::TrayCommand(cmd));
@@ -1748,19 +1743,17 @@ impl App {
             AppEvent::Update(evt) => self.reduce_update(*evt),
             // v1.9.0（G7）：枚举结果 → 学到的名字先合并再同步索引（顺序陷阱 §5.6）
             AppEvent::MediaApps(snap) => self.reduce_media_apps(&snap),
-            // v1.9.0（G7）：当前会话被拉黑 / 解除。**只**影响托盘菜单，不碰 state。
-            AppEvent::IgnoredSession(info) => {
-                self.ignored = info.map(|b| *b);
-                Vec::new()
-            }
+            // v1.9.0（G7）→ v1.20.0（G2）：媒体线程仍会广播被拉黑会话，
+            // 但托盘已无「恢复当前应用」入口，UI 侧不再保存这份状态。
+            AppEvent::IgnoredSession(_) => Vec::new(),
             AppEvent::Hotkey(action) => self.reduce_hotkey(action),
             AppEvent::TrayCommand(cmd) => match cmd {
-                TrayCommand::OpenSettings => {
-                    self.on_second_instance();
-                    Vec::new()
+                TrayCommand::OpenMain => {
+                    vec![Effect::OpenSettingsAt(SettingsEntry::Widget)]
                 }
-                // v1.9.0（G7）：拉黑/恢复共用一个菜单 id，语义由 App.ignored 决定
-                TrayCommand::ToggleIgnoreCurrent => self.toggle_ignore_current(),
+                TrayCommand::OpenSettings => {
+                    vec![Effect::OpenSettingsAt(SettingsEntry::Settings)]
+                }
                 TrayCommand::Quit => {
                     crate::log_info!("托盘：退出");
                     vec![Effect::Quit]
@@ -2532,126 +2525,21 @@ impl App {
         }
     }
 
-    /// UI 线程的即时对账：只有**正在显示的会话**命中黑名单才立即回落空态；
-    /// 忽略态对应的条目已不在黑名单 → 解除（媒体线程 ≤1s 内重发 NowPlaying）。
+    /// UI 线程的即时对账：只有**正在显示的会话**命中黑名单才立即回落空态。
     ///
     /// G8-①：判据统一走 [`displayed_session_hit`]（`state.playing.session`），
     /// 不再有第二套「系统当前会话」口径。媒体线程会在命中后低频枚举其它会话，
     /// 只要还有正常会话就改显示它；这里同帧复位只是避免残留旧快照，
     /// 随后的 NowPlaying 会立刻把小组件重新显示出来。
-    /// 只改内存态与 `App.ignored`，不写盘、不向媒体线程额外发号施令。
     fn sync_list_now(&mut self) {
-        let s = self.state.playing.session.clone();
         if displayed_session_hit(&self.index, &self.state.playing) {
-            self.ignored = Some(IgnoredSessionInfo {
-                process_name: s.process_name.clone(),
-                aumid: s.aumid.clone(),
-                app_name: s.app_name.clone(),
-            });
             // 与 SessionCleared 同语义：playing/lyrics 复位，小组件立即隐藏
             self.state.playing = NowPlaying::default();
             self.state.lyrics = LyricView::default();
-            return;
-        }
-        if self.ignored.is_some() {
-            self.ignored = None;
         }
     }
 
-    /// 托盘「拉黑 / 恢复当前应用」（G7 P1：拉黑/恢复共用一个菜单 id，
-    /// 语义由 `App.ignored` 决定；已存在则移除 → 幂等 toggle）。
-    ///
-    /// G8-①「当前应用」口径：拉黑分支只用 `state.playing.session`（正在显示的
-    /// 会话）；`ignored` 仅在**小组件已隐藏**（无显示会话）时提供恢复入口，
-    /// 两者不会同时指向不同应用——媒体线程切到正常会话时会广播
-    /// `IgnoredSession(None)` 把它清掉。
-    fn toggle_ignore_current(&mut self) -> Vec<Effect> {
-        use crate::config::FilterMode;
-        use crate::media::blacklist::matches_entry;
-
-        // **白名单模式下托盘动作整体对调**（v1.13.0）：
-        //   黑名单模式 = 「拉黑 / 恢复」，黑名单模式语义不变；
-        //   白名单模式 = 「从白名单移除（= 不再接管）/ 加入白名单（= 重新接管）」。
-        // 不按模式分派的话，白名单模式下点「拉黑」会去改黑名单——而黑名单此刻
-        // 根本不参与判定，用户看到的现象是「点了没反应」。
-        let white = self.config.media.mode == FilterMode::Whitelist;
-
-        // ① 媒体线程已判定「不该接管」→ 本次动作 = 放行
-        if let Some(ig) = self.ignored.clone() {
-            let key = self.index.identity(&ig.process_name, &ig.aumid).key;
-            if key.is_empty() {
-                return Vec::new();
-            }
-            if white {
-                // 白名单模式：放行 = 加入白名单（此前它是"名单外"才被排除的）
-                if self
-                    .config
-                    .media
-                    .whitelist
-                    .iter()
-                    .any(|e| matches_entry(e, &key))
-                {
-                    return Vec::new(); // 竞态：已经在名单里了
-                }
-                self.config.media.whitelist.push(key);
-                return self.after_filter_change("toast.whitelist.added");
-            }
-            let before = self.config.media.blacklist.len();
-            self.config
-                .media
-                .blacklist
-                .retain(|e| !matches_entry(e, &key));
-            if self.config.media.blacklist.len() == before {
-                return Vec::new(); // 已不在黑名单（广播滞后）
-            }
-            return self.after_filter_change("toast.blacklist.removed");
-        }
-
-        // ② 未被排除 → 本次动作 = 排除
-        let s = &self.state.playing.session;
-        let id = self.index.identity(&s.process_name, &s.aumid);
-        if id.key.is_empty() {
-            crate::log_debug!("托盘排除：当前会话身份不可解析，忽略");
-            return Vec::new();
-        }
-        if white {
-            // 白名单模式：排除 = 从白名单移除。名单为空时它本来就被放行，
-            // 没有"移除"可做——此时托盘那一项是置灰的（`ignore_menu_item` 同步判定），
-            // 这里再兜一次，避免快捷键/菜单竞态把它点进来。
-            let before = self.config.media.whitelist.len();
-            self.config
-                .media
-                .whitelist
-                .retain(|e| !matches_entry(e, &id.key));
-            if self.config.media.whitelist.len() == before {
-                crate::log_debug!("白名单模式下该应用不在名单里，无需移除");
-                return Vec::new();
-            }
-            return self.after_filter_change("toast.whitelist.removed");
-        }
-        // 黑名单模式：幂等 toggle（媒体线程广播滞后时点第二次 = 撤销）
-        let existed = self
-            .config
-            .media
-            .blacklist
-            .iter()
-            .any(|e| matches_entry(e, &id.key));
-        if existed {
-            self.config
-                .media
-                .blacklist
-                .retain(|e| !matches_entry(e, &id.key));
-            self.after_filter_change("toast.blacklist.removed")
-        } else {
-            // v1.13.0：不再需要"先从白名单移除"——两份名单永不同时生效，
-            // 同一应用允许同时待在两边（切模式即换规则）。
-            self.config.media.blacklist.push(id.key);
-            self.after_filter_change("toast.blacklist.added")
-        }
-    }
-
-    /// 托盘「排除/恢复」与模式切换的共同收尾：同步索引 → 即时对账 → toast
-    /// → 落盘 + 重排。`ok_key` 由调用方按实际动作与当前模式选。
+    /// 媒体筛选变更的共同收尾：同步索引 → 即时对账 → toast → 落盘 + 重排。
     fn after_filter_change(&mut self, ok_key: &'static str) -> Vec<Effect> {
         self.index.set(&self.config.media);
         self.sync_list_now();
@@ -2662,71 +2550,6 @@ impl App {
             Effect::SaveConfig(Box::new(self.config.clone())),
             Effect::Relayout,
         ]
-    }
-
-    /// 托盘菜单「排除/恢复」项的文案与置灰（纯函数：App 状态 → (label, enabled)）。
-    ///
-    /// R1 的主要防线：**只要 `ignored.is_some()` 就 enabled=true**——用户把唯一的
-    /// 播放器排除掉后小组件消失，托盘这一项是唯一常驻的恢复入口。
-    /// G8-①：非忽略态一律以 `state.playing.session`（正在显示的会话）为
-    /// 「当前应用」，与 `sync_list_now` / `toggle_ignore_current` 同源。
-    ///
-    /// **v1.13.0 按模式换文案**：白名单模式下"排除"实际是「从白名单移除」、
-    /// 「恢复」实际是「加入白名单」。沿用「拉黑」会让用户以为它在改黑名单，
-    /// 而黑名单此刻并不参与判定。
-    fn ignore_menu_item(&self) -> crate::ui::tray::IgnoreMenuItem {
-        use crate::ui::tray::{clamp_label, IgnoreMenuItem};
-        let white = self.config.media.mode == crate::config::FilterMode::Whitelist;
-        let fmt = |key: &'static str, name: &str| match self.lang {
-            Lang::Zh => format!("{}（{}）", i18n::t(self.lang, key), clamp_label(name, 40)),
-            Lang::En => format!("{} ({})", i18n::t(self.lang, key), clamp_label(name, 40)),
-        };
-
-        // ① 已被排除 → 这一项是「放行」
-        if let Some(ig) = self.ignored.as_ref() {
-            let key = if white {
-                "menu.whitelist_add_current"
-            } else {
-                "menu.unblacklist_current"
-            };
-            return IgnoreMenuItem {
-                label: fmt(key, &ig.app_name),
-                enabled: true,
-            };
-        }
-
-        // ② 未被排除 → 这一项是「排除」
-        let s = &self.state.playing.session;
-        let name = if s.app_name.is_empty() {
-            i18n::t(self.lang, "menu.unknown_app")
-        } else {
-            s.app_name.as_str()
-        };
-        let resolvable = !self.index.identity(&s.process_name, &s.aumid).key.is_empty();
-        let has_session = self.state.playing.state != PlaybackState::NoSession;
-        if white {
-            // 白名单模式下「排除」= 从白名单移除。名单为空时它本来就被放行，
-            // 没有可移除的 → 置灰（避免用户点了没反应却以为是 bug）。
-            let can_remove = !self.config.media.whitelist.is_empty();
-            let enabled = has_session && resolvable && can_remove;
-            return IgnoreMenuItem {
-                label: if enabled {
-                    fmt("menu.whitelist_remove_current", name)
-                } else {
-                    i18n::t(self.lang, "menu.whitelist_remove_current").to_string()
-                },
-                enabled,
-            };
-        }
-        let enabled = has_session && resolvable;
-        IgnoreMenuItem {
-            label: if enabled {
-                fmt("menu.blacklist_current", name)
-            } else {
-                i18n::t(self.lang, "menu.blacklist_current").to_string()
-            },
-            enabled,
-        }
     }
 
     /// 「迁移？删除原文件？」两个确认弹窗。返回 `(迁移, 删除)`——用户各自决定。
@@ -2818,18 +2641,52 @@ impl App {
     /// 一次性导航到黑名单分区（`navInitialized` 守卫，走与 nav 点击同一条
     /// "分区激活 → 首次枚举" 路径，保证直达后列表不空）。
     fn settings_state_json_with(&self, open_section: Option<&str>) -> String {
+        self.settings_state_json_for(open_section, false)
+    }
+
+    /// v1.20.0（G2/G3）：强制导航版——托盘 / 小组件菜单里的「主界面 / 设置」
+    /// 即使窗口已经开着、停在其他分区，也要切到入口默认页。
+    fn settings_state_json_with_forced(&self, open_section: Option<&str>) -> String {
+        self.settings_state_json_for(open_section, true)
+    }
+
+    fn settings_state_json_for(&self, open_section: Option<&str>, force_nav: bool) -> String {
         let conflicts: Vec<(&str, u32)> = self
             .hotkeys
             .conflicts
             .iter()
             .map(|c| (crate::settings::bridge::action_name(c.action), c.code))
             .collect();
-        crate::settings::bridge::state_json_with_section(
-            &self.config,
-            env!("CARGO_PKG_VERSION"),
-            &conflicts,
-            open_section,
-        )
+        if force_nav {
+            crate::settings::bridge::state_json_with_section_forced(
+                &self.config,
+                env!("CARGO_PKG_VERSION"),
+                &conflicts,
+                open_section,
+            )
+        } else {
+            crate::settings::bridge::state_json_with_section(
+                &self.config,
+                env!("CARGO_PKG_VERSION"),
+                &conflicts,
+                open_section,
+            )
+        }
+    }
+
+    /// v1.20.0（G2/G3）：按入口强制打开默认分区（忽略 `last_section`）。
+    fn open_settings_at(&mut self, entry: SettingsEntry) {
+        let default_section = match entry {
+            SettingsEntry::Widget => MAIN_FIRST_SECTION,
+            SettingsEntry::Settings => SETTINGS_FIRST_SECTION,
+        };
+        let json = self.settings_state_json_with_forced(Some(default_section));
+        let dark = self.config.ui.theme.is_dark();
+        self.settings
+            .open(self.hinstance, self.sink.clone(), json, dark);
+        if let Some(h) = self.settings.hwnd() {
+            crate::settings::bind_app(h, self as *mut App);
+        }
     }
 
     /// 设置窗口尺寸变化 → 同步 WebView2。
@@ -3062,6 +2919,7 @@ impl App {
                         crate::settings::bind_app(h, self as *mut App);
                     }
                 }
+                Effect::OpenSettingsAt(entry) => self.open_settings_at(entry),
                 Effect::RebindHotkeys => {
                     let cfg = self.config.hotkeys;
                     self.hotkeys.register_all(self.msg_hwnd, &cfg);
@@ -4352,43 +4210,39 @@ mod tests {
         );
     }
 
-    /// **v1.13.0 接线锁**：托盘那两项必须按模式分派，否则白名单模式下
-    /// 「拉黑当前应用」会去改一张此刻不生效的表——用户看到的是「点了没反应」。
+    /// **v1.20.0（G2）接线锁**：托盘「主界面 / 设置」必须走 `OpenSettingsAt`，
+    /// 由它带 `forceNav` 强制切页；旧「拉黑/恢复」入口的代码必须删干净。
     #[test]
-    fn tray_ignore_item_follows_the_filter_mode() {
+    fn tray_menu_commands_force_default_pages() {
         let src = include_str!("app.rs");
-        for (fname, needles) in [
-            (
-                "fn ignore_menu_item(",
-                vec![
-                    "FilterMode::Whitelist",
-                    "menu.whitelist_add_current",
-                    "menu.whitelist_remove_current",
-                    "menu.unblacklist_current",
-                    "menu.blacklist_current",
-                    // 白名单模式下名单为空时"移除"无意义 → 置灰
-                    "!self.config.media.whitelist.is_empty()",
-                ],
-            ),
-            (
-                "fn toggle_ignore_current(",
-                vec![
-                    "self.config.media.mode == FilterMode::Whitelist",
-                    "self.config.media.whitelist.push(key)",
-                    // 移除路径是多行链式调用（clippy 的格式），分开断言
-                    ".whitelist\n                .retain(",
-                    "self.config.media.blacklist.push(id.key)",
-                ],
-            ),
-        ] {
-            let fstart = src.find(fname).unwrap_or_else(|| panic!("找不到 {fname}"));
-            let rest = &src[fstart + 1..];
-            let fend = rest.find("\n    fn ").expect("没有下一个函数");
-            let body = &rest[..fend];
-            for needle in needles {
-                assert!(body.contains(needle), "{fname} 缺少：{needle}");
-            }
-        }
+        let start = src
+            .find("AppEvent::TrayCommand(cmd) =>")
+            .expect("必须处理托盘命令");
+        let body = &src[start..(start + 700).min(src.len())];
+        assert!(
+            body.contains("TrayCommand::OpenMain =>"),
+            "托盘必须处理「主界面」"
+        );
+        assert!(
+            body.contains("Effect::OpenSettingsAt(SettingsEntry::Widget)"),
+            "「主界面」必须强制落主界面"
+        );
+        assert!(
+            body.contains("Effect::OpenSettingsAt(SettingsEntry::Settings)"),
+            "「设置」必须强制落设置页第一项"
+        );
+        assert!(
+            src.contains("Effect::OpenSettingsAt(entry) => self.open_settings_at(entry)"),
+            "OpenSettingsAt 必须在 apply 里有真实执行点"
+        );
+        assert!(
+            !src.contains(concat!("fn toggle_", "ignore_current(")),
+            "托盘「拉黑/恢复」代码必须删干净"
+        );
+        assert!(
+            !src.contains(concat!("fn ignore_", "menu_item(")),
+            "托盘菜单文案组装代码必须删干净"
+        );
     }
 
     /// 没有会话（空态）时不许把「空身份」误判成命中黑名单。

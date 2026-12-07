@@ -23,9 +23,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DefWindowProcW, DestroyMenu, DestroyWindow, GetCursorPos,
     GetSystemMetrics, GetWindowLongPtrW, LoadImageW, PostMessageW, RegisterClassW,
     SetForegroundWindow, TrackPopupMenuEx, GWLP_USERDATA, IMAGE_ICON, LR_DEFAULTCOLOR, MF_CHECKED,
-    MF_ENABLED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, SM_CXSMICON, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, WM_DISPLAYCHANGE, WM_LBUTTONDBLCLK, WM_NULL, WM_RBUTTONUP, WM_SETTINGCHANGE,
-    WM_THEMECHANGED, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    MF_ENABLED, MF_GRAYED, MF_STRING, MF_UNCHECKED, SM_CXSMICON, TPM_RETURNCMD, TPM_RIGHTBUTTON,
+    WM_DISPLAYCHANGE, WM_LBUTTONDBLCLK, WM_NULL, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_THEMECHANGED,
+    WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 use crate::event::TrayCommand;
@@ -42,36 +42,48 @@ const TRAY_UID: u32 = 1;
 const ICON_DARK_ID: usize = 1;
 const ICON_LIGHT_ID: usize = 2;
 /// 菜单命令 id。
+const CMD_MAIN: usize = 100;
 const CMD_OPEN: usize = 101;
+/// 只读版本行：永远禁用，`TrackPopupMenuEx` 不会返回它。
+const CMD_VERSION: usize = 102;
 const CMD_QUIT: usize = 103;
-/// v1.9.0（G7）：拉黑/恢复当前应用——共用一个 id，语义由 `App` 决定。
-/// 托盘菜单（101..104）与小组件右键菜单（`MenuCommand` 1..8）是两套独立
-/// HMENU 命名空间，互不冲突。
-const CMD_IGNORE: usize = 104;
 
-/// 托盘菜单「拉黑/恢复当前应用」项的内容（v1.9.0 / G7）。
-///
-/// 菜单项由 `App` 决定（文案 / 置灰），`tray` 只负责画——这样 `tray.rs`
-/// 不依赖 `i18n` 之外的任何业务状态，也不必认识"黑名单"。
-pub struct IgnoreMenuItem {
-    pub label: String,
-    pub enabled: bool,
+/// 一条托盘菜单项。文案与顺序集中在这里，`show_menu` 只负责画。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TrayMenuItem {
+    label: String,
+    id: usize,
+    enabled: bool,
 }
 
-/// 应用名截断：**按 `char` 计数**（不是字节），超长截到 `max_chars` 个字符
-/// （含省略号）并在尾部加 `…`。
+/// 托盘菜单的唯一模型（v1.20.0 / G2）。
 ///
-/// 为什么必须按 char：`"网易云音乐".len()==15` 字节但 `chars().count()==5`，
-/// 字节截断会把 UTF-8 切碎 → panic。这是"中文截断"必踩的坑。
-pub fn clamp_label(s: &str, max_chars: usize) -> String {
-    let count = s.chars().count();
-    if count <= max_chars {
-        return s.to_string();
-    }
-    let keep = max_chars.saturating_sub(1);
-    let mut out: String = s.chars().take(keep).collect();
-    out.push('…');
-    out
+/// 四项固定为：主界面 / 设置 / 版本 vX.Y.Z（禁用） / 退出。
+/// 不再有「拉黑/恢复当前应用」——媒体筛选统一在设置页操作。
+fn menu_items(lang: Lang, version: &str) -> [TrayMenuItem; 4] {
+    let version_label = format!("{} v{version}", i18n::t(lang, "menu.version"));
+    [
+        TrayMenuItem {
+            label: i18n::t(lang, "menu.main").to_string(),
+            id: CMD_MAIN,
+            enabled: true,
+        },
+        TrayMenuItem {
+            label: i18n::t(lang, "menu.settings").to_string(),
+            id: CMD_OPEN,
+            enabled: true,
+        },
+        TrayMenuItem {
+            label: version_label,
+            id: CMD_VERSION,
+            enabled: false,
+        },
+        TrayMenuItem {
+            label: i18n::t(lang, "menu.quit").to_string(),
+            id: CMD_QUIT,
+            enabled: true,
+        },
+    ]
 }
 
 /// 按「任务栏是否深色」选图标资源 id。
@@ -273,21 +285,15 @@ impl Tray {
 impl Tray {
     /// 弹出右键菜单并返回选中的命令。
     ///
-    /// v1.19.0（G4 需求 13）：「显示 / 隐藏小组件」项已删除——小组件始终显示，
-    /// 菜单只剩 设置 / 拉黑（恢复）当前应用 / ─── / 退出。
-    ///
-    /// `ignore`（v1.9.0 / G7）：「拉黑/恢复当前应用」项的文案与置灰，由 `App` 组装
-    /// （读内存态当前会话身份，**不调 SMTC**）。
-    pub fn show_menu(&self, lang: Lang, ignore: IgnoreMenuItem) -> Option<TrayCommand> {
+    /// v1.20.0（G2）：菜单固定为「主界面 / 设置 / 版本 vX.Y.Z（禁用） / 退出」，
+    /// 版本行只读，不再有「拉黑/恢复当前应用」。
+    pub fn show_menu(&self, lang: Lang, version: &str) -> Option<TrayCommand> {
         // SAFETY: 菜单句柄由本函数创建并在末尾销毁；所有字符串缓冲在调用期间存活。
         unsafe {
             let menu = CreatePopupMenu().ok()?;
-            append(menu, i18n::t(lang, "menu.settings"), CMD_OPEN, false, true);
-            // G7：落位 = 设置 / 拉黑当前应用 / ─── / 退出
-            append(menu, &ignore.label, CMD_IGNORE, false, ignore.enabled);
-            // SAFETY: 分隔线不需要文本。
-            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            append(menu, i18n::t(lang, "menu.quit"), CMD_QUIT, false, true);
+            for item in menu_items(lang, version) {
+                append(menu, &item.label, item.id, false, item.enabled);
+            }
 
             // MSDN：弹出前必须把宿主窗口设为前台，否则点别处菜单不消失。
             // 宿主是隐藏窗口时 SetForegroundWindow 可能失败，这里显式记日志便于诊断。
@@ -316,8 +322,8 @@ impl Tray {
             let _ = DestroyMenu(menu);
 
             match cmd {
+                CMD_MAIN => Some(TrayCommand::OpenMain),
                 CMD_OPEN => Some(TrayCommand::OpenSettings),
-                CMD_IGNORE => Some(TrayCommand::ToggleIgnoreCurrent),
                 CMD_QUIT => Some(TrayCommand::Quit),
                 _ => None,
             }
@@ -465,21 +471,53 @@ pub fn is_double_click(lparam: LPARAM) -> bool {
 mod tests {
     use super::*;
 
-    /// v1.3.1 → v1.19.0 / G4b：托盘「显示 / 隐藏小组件」菜单项已整项删除。
+    /// v1.20.0 / G2：托盘菜单固定四项，顺序与禁用态一起锁死。
     ///
-    /// 旧实现靠 `toggle_checked(widget_hidden)` 决定勾选态，历史上还传反过一次
-    /// （隐藏时打钩、显示时没钩）。用户后来进一步裁决「本软件的用处就是小组件，
-    /// 不存在隐藏小组件的需求」——连小组件右上角的 × 也一并删除，
-    /// 小组件全程常显，托盘只剩「设置 / 拉黑或恢复 / 退出」三项。
+    /// v1.3.1 → v1.19.0 的「显示 / 隐藏小组件」菜单项已整项删除；本版又把
+    /// 「拉黑 / 恢复当前应用」移出托盘——媒体筛选只留设置页入口。
     #[test]
-    fn tray_menu_has_no_toggle_widget_item() {
-        // 常量被删干净：托盘只剩 设置 / 拉黑 / 退出 三档命令 id
-        assert_eq!(CMD_OPEN, 101);
-        assert_eq!(CMD_QUIT, 103);
-        assert_eq!(CMD_IGNORE, 104);
-        assert_ne!(CMD_OPEN, CMD_IGNORE);
-        assert_ne!(CMD_IGNORE, CMD_QUIT);
-        assert_ne!(CMD_OPEN, CMD_QUIT);
+    fn tray_menu_has_exactly_four_items_in_order() {
+        let items = menu_items(Lang::Zh, "1.20.0");
+        assert_eq!(items.len(), 4, "托盘菜单必须恰好四项");
+
+        assert_eq!(items[0].label, "主界面");
+        assert_eq!(items[0].id, CMD_MAIN);
+        assert!(items[0].enabled, "主界面必须可点");
+
+        assert_eq!(items[1].label, "设置");
+        assert_eq!(items[1].id, CMD_OPEN);
+        assert!(items[1].enabled, "设置必须可点");
+
+        assert_eq!(items[2].label, "版本 v1.20.0");
+        assert_eq!(items[2].id, CMD_VERSION);
+        assert!(!items[2].enabled, "版本行必须禁用（只读）");
+
+        assert_eq!(items[3].label, "退出");
+        assert_eq!(items[3].id, CMD_QUIT);
+        assert!(items[3].enabled, "退出必须可点");
+
+        // 旧的托盘入口不能再出现：拉黑/恢复、显示/隐藏
+        for gone in [
+            "拉黑当前应用",
+            "恢复当前应用",
+            "显示小组件",
+            "隐藏小组件",
+        ] {
+            assert!(
+                !items.iter().any(|i| i.label == gone),
+                "托盘菜单仍残留旧项：{gone}"
+            );
+        }
+    }
+
+    /// 托盘菜单英文文案也要跟着语言切换，版本号仍取编译期版本。
+    #[test]
+    fn tray_menu_is_bilingual_and_versioned() {
+        let items = menu_items(Lang::En, "1.20.0");
+        assert_eq!(items[0].label, "Main window");
+        assert_eq!(items[1].label, "Settings");
+        assert_eq!(items[2].label, "Version v1.20.0");
+        assert_eq!(items[3].label, "Quit");
     }
 
     #[test]
@@ -520,36 +558,5 @@ mod tests {
                 "popup 模式不许重复处理 msg=0x{msg:X}"
             );
         }
-    }
-
-    // ------------------------------------------ v1.9.0（G7）：clamp_label
-
-    /// **按 char 截断**——字节截断会把 UTF-8 切碎 panic；这是"中文截断"必踩的坑。
-    #[test]
-    fn clamp_label_counts_chars_not_bytes() {
-        // 5 个中文字符（15 字节）远小于 40 → 原样
-        assert_eq!(clamp_label("网易云音乐", 40), "网易云音乐");
-        // 45 个中文字符 → 截到 40 char（39 字符 + …）
-        let long = "音".repeat(45);
-        let clamped = clamp_label(&long, 40);
-        assert_eq!(clamped.chars().count(), 40, "必须按 char 计数");
-        assert!(clamped.ends_with('…'));
-        assert_eq!(clamped.chars().next_back().unwrap(), '…');
-    }
-
-    /// 中英混排 + UTF-8 边界：截断点落在多字节字符上不许 panic。
-    #[test]
-    fn clamp_label_handles_mixed_scripts_and_char_boundaries() {
-        let mixed = "CloudMusic网e易云音3乐AB乐";
-        let clamped = clamp_label(mixed, 7);
-        assert_eq!(clamped.chars().count(), 7);
-        assert!(clamped.ends_with('…'));
-        // 刚好 40 → 原样不加省略号
-        let exact = "a".repeat(40);
-        assert_eq!(clamp_label(&exact, 40), exact);
-        let exact_zh = "曲".repeat(40);
-        assert_eq!(clamp_label(&exact_zh, 40), exact_zh, "恰好 40 char 不截断");
-        // max_chars=1 → 只有省略号
-        assert_eq!(clamp_label("abcdef", 1), "…");
     }
 }

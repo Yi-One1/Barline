@@ -64,14 +64,35 @@ pub fn state_json(cfg: &Config, version: &str, conflicts: &[(&str, u32)]) -> Str
 
 /// 组装带可选 `openSection` 的 `state` 消息（v1.9.0 / G7 P1-03）。
 ///
-/// 托盘「设置」且当前无会话时带 `"blacklist"`：页面**首次**收到 state 时一次性
-/// 导航到黑名单分区（`navInitialized` 守卫），并走与 nav 点击同一条
-/// "分区激活 → 首次枚举" 路径——保证直达后列表不空。
+/// `openSection` 只在页面**首次**收到 state 时生效（前端 `navApplied` 守卫），
+/// 避免每次配置变更都重播导航、反复触发枚举。
 pub fn state_json_with_section(
     cfg: &Config,
     version: &str,
     conflicts: &[(&str, u32)],
     open_section: Option<&str>,
+) -> String {
+    state_json_with_section_impl(cfg, version, conflicts, open_section, false)
+}
+
+/// v1.20.0（G2/G3）：带 `forceNav` 的 state——托盘 / 小组件菜单里的
+/// 「主界面 / 设置」是用户的显式跳转，窗口已开、停在其他分区时也必须切过去。
+/// 前端见到 `msg.forceNav === true` 会绕过 `navApplied` 一次性守卫。
+pub fn state_json_with_section_forced(
+    cfg: &Config,
+    version: &str,
+    conflicts: &[(&str, u32)],
+    open_section: Option<&str>,
+) -> String {
+    state_json_with_section_impl(cfg, version, conflicts, open_section, true)
+}
+
+fn state_json_with_section_impl(
+    cfg: &Config,
+    version: &str,
+    conflicts: &[(&str, u32)],
+    open_section: Option<&str>,
+    force_nav: bool,
 ) -> String {
     let conflicts: Vec<Value> = conflicts
         .iter()
@@ -94,7 +115,11 @@ pub fn state_json_with_section(
     if let Some(section) = open_section {
         payload["openSection"] = json!(section);
     }
-    json!({ "type": "state", "payload": payload }).to_string()
+    let mut msg = json!({ "type": "state", "payload": payload });
+    if force_nav {
+        msg["forceNav"] = json!(true);
+    }
+    msg.to_string()
 }
 
 /// 组装 `mediaApps` 消息（v1.9.0 / G7，ARCH-G7 §6.1）。
@@ -1161,6 +1186,23 @@ mod tests {
         let without = state_json(&c, "1.9.0", &[]);
         let v: Value = serde_json::from_str(&without).expect("合法 JSON");
         assert!(v["payload"].get("openSection").is_none(), "None 时不得出现 openSection");
+    }
+
+    /// v1.20.0（G2/G3）：强制导航版必须带 `forceNav: true`，普通版绝不带。
+    #[test]
+    fn forced_state_carries_force_nav_flag() {
+        let c = Config::default();
+        let forced = state_json_with_section_forced(&c, "1.20.0", &[], Some("group-general"));
+        let v: Value = serde_json::from_str(&forced).expect("合法 JSON");
+        assert_eq!(v["payload"]["openSection"], "group-general");
+        assert_eq!(v["forceNav"], true, "强制版必须带 forceNav");
+
+        let normal = state_json_with_section(&c, "1.20.0", &[], Some("group-general"));
+        let v: Value = serde_json::from_str(&normal).expect("合法 JSON");
+        assert!(
+            v.get("forceNav").is_none(),
+            "普通 state 不得带 forceNav，否则每次配置变更都会重置导航"
+        );
     }
 
     /// `media_apps_json` 的形状（ARCH-G7 §6.1，PRD `:399` 字段不增不减）。

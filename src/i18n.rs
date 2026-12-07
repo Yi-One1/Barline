@@ -60,19 +60,7 @@ pub fn t(lang: Lang, key: &'static str) -> &'static str {
 
         // ---------------- 托盘 / 菜单 ----------------
         (Lang::Zh, "tray.tip") => "曲栏 Barline",
-        // v1.9.0（G7）：托盘「拉黑/恢复当前应用」两态 + 未知应用名
-        (Lang::Zh, "menu.blacklist_current") => "拉黑当前应用",
-        (Lang::En, "menu.blacklist_current") => "Ignore this app",
-        (Lang::Zh, "menu.unblacklist_current") => "恢复当前应用",
-        (Lang::En, "menu.unblacklist_current") => "Stop ignoring this app",
-        (Lang::Zh, "menu.unknown_app") => "未知应用",
-        (Lang::En, "menu.unknown_app") => "Unknown app",
-        // v1.13.0：白名单模式下托盘那两项换成"白名单口径"——沿用「拉黑」会让人
-        // 以为它在改黑名单，而黑名单此刻并不参与判定。
-        (Lang::Zh, "menu.whitelist_add_current") => "加入白名单",
-        (Lang::En, "menu.whitelist_add_current") => "Add to whitelist",
-        (Lang::Zh, "menu.whitelist_remove_current") => "从白名单移除",
-        (Lang::En, "menu.whitelist_remove_current") => "Remove from whitelist",
+        // v1.20.0（G2）：托盘不再提供「拉黑/恢复当前应用」，相关词条整组删除。
         // 模式切换提示：说清"现在哪一种规则在跑"，这是切换控件唯一的反馈渠道。
         (Lang::Zh, "toast.filter.mode.blacklist") => "已切换为黑名单模式：名单内的应用不被接管",
         (Lang::En, "toast.filter.mode.blacklist") => {
@@ -98,6 +86,11 @@ pub fn t(lang: Lang, key: &'static str) -> &'static str {
         // v1.1.22：托盘菜单与小组件右键菜单共用这一条，中文去掉「显示」二字
         (Lang::Zh, "menu.settings") => "设置",
         (Lang::En, "menu.settings") => "Settings",
+        // v1.20.0（G2/G3）：显式「主界面」入口与只读版本行
+        (Lang::Zh, "menu.main") => "主界面",
+        (Lang::En, "menu.main") => "Main window",
+        (Lang::Zh, "menu.version") => "版本",
+        (Lang::En, "menu.version") => "Version",
         (Lang::Zh, "menu.quit") => "退出",
         (Lang::En, "menu.quit") => "Quit",
 
@@ -211,17 +204,15 @@ mod tests {
         assert_eq!(t(Lang::Zh, "no.such.key"), "no.such.key");
     }
 
-    /// 契约回归（v1.9.0 / G7）：黑名单全部 13 个词条（托盘 3 + toast 10）必须
-    /// 中英双语都存在且非空。`t()` 未知 key 原样返回（`i18n.rs` 兜底）——
+    /// 契约回归（v1.9.0 / G7）：黑名单相关 toast 词条必须中英双语都存在且非空。
+    /// `t()` 未知 key 原样返回（`i18n.rs` 兜底）——
     /// **没有这条测试就发现不了漏翻**，界面上会直接显示裸键名。
+    ///
+    /// v1.20.0（G2）：托盘「拉黑/恢复」入口已删除，`menu.*` 的 5 条词条同步移除；
+    /// 这里只保留设置页仍在使用的 toast。
     #[test]
     fn blacklist_keys_are_bilingual_and_non_empty() {
         for key in [
-            "menu.blacklist_current",
-            "menu.unblacklist_current",
-            "menu.unknown_app",
-            "menu.whitelist_add_current",
-            "menu.whitelist_remove_current",
             "toast.filter.mode.blacklist",
             "toast.filter.mode.whitelist",
             "toast.blacklist.added",
@@ -260,6 +251,15 @@ mod tests {
     fn menu_settings_label_is_short() {
         assert_eq!(t(Lang::Zh, "menu.settings"), "设置");
         assert_eq!(t(Lang::En, "menu.settings"), "Settings");
+    }
+
+    /// v1.20.0（G2）：托盘/小组件共用「主界面」「版本」两条词条。
+    #[test]
+    fn menu_main_and_version_labels_exist() {
+        assert_eq!(t(Lang::Zh, "menu.main"), "主界面");
+        assert_eq!(t(Lang::En, "menu.main"), "Main window");
+        assert_eq!(t(Lang::Zh, "menu.version"), "版本");
+        assert_eq!(t(Lang::En, "menu.version"), "Version");
     }
 
     /// 契约回归（v1.2.1）：4 个背景菜单项的词条必须存在、非空，且中文术语要与

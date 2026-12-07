@@ -127,6 +127,20 @@ mod tests {
         );
     }
 
+    /// v1.20.0 / G2：托盘 / 小组件菜单的「主界面 / 设置」是显式跳转，
+    /// 前端必须在 `forceNav` 时绕过 `navApplied` 一次性守卫。
+    #[test]
+    fn force_nav_bypasses_the_one_shot_guard() {
+        assert!(
+            INDEX_HTML.contains("state.openSection && (!navApplied || msg.forceNav)"),
+            "forceNav 必须能绕过 navApplied，否则窗口已开时托盘「设置」不切页"
+        );
+        assert!(
+            INDEX_HTML.contains("navApplied = true;\n        activateNav(state.openSection);"),
+            "forceNav 仍应走 activateNav 的唯一入口"
+        );
+    }
+
     /// v1.18.0 / G1：「自定义」磁贴的预览圆点必须跟随当前强调色，
     /// 与色块共用 `--raw-*`，不能再写死橙色。
     #[test]
