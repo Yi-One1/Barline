@@ -20,7 +20,7 @@ SetCompressor /SOLID lzma
 !include "LogicLib.nsh"
 
 !ifndef VERSION
-    !define VERSION "1.19.0"
+    !define VERSION "1.20.0"
 !endif
 
 !define PRODUCT "曲栏 Barline"
