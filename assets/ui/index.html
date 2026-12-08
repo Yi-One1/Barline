@@ -904,13 +904,13 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
         <div class="group-head"><h2 class="group-title" data-i18n="common.master">总开关</h2></div>
         <div class="card">
         <div class="row">
-          <div><div class="label" data-i18n="volume.wheel">滚轮调节</div>
+          <div><div class="label" data-i18n="volume.wheel">音量调节</div>
             <div class="desc" data-i18n="volume.wheel.desc">仅指针悬停在小组件上时生效。</div></div>
           <div class="right"><label class="switch"><input type="checkbox" id="wheel-enabled"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         </div>
       </div>
-      <div class="group">
+      <div class="group" data-dep="volume">
         <div class="group-head"><h2 class="group-title" data-i18n="volume.group">滚轮与步进</h2></div>
         <div class="card">
         <div class="row">
@@ -962,7 +962,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
         <div class="group-head"><h2 class="group-title" data-i18n="common.master">总开关</h2></div>
         <div class="card">
           <div class="row">
-            <div><div class="label" data-i18n="filter.enabled">启用媒体筛选</div>
+            <div><div class="label" data-i18n="filter.enabled">媒体筛选</div>
               <div class="desc" data-i18n="filter.enabled.desc">关闭时不筛选任何应用；下方设置全部禁用，名单与模式仍保留。</div></div>
             <div class="right"><label class="switch"><input type="checkbox" id="filter-enabled"><span class="track"></span><span class="knob"></span></label></div>
           </div>
@@ -1029,10 +1029,10 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
       <h1 data-i18n="nav.hotkeys">快捷键</h1>
       <p class="sub" data-i18n="hotkeys.sub">在任意前台应用下生效；点「更改」后按下组合键即可改绑。</p>
       <div class="group">
-        <div class="group-head"><h2 class="group-title" data-i18n="hotkeys.group">全局快捷键</h2></div>
+        <div class="group-head"><h2 class="group-title" data-i18n="common.master">总开关</h2></div>
         <div class="card">
           <div class="row">
-            <div class="label" data-i18n="hotkeys.enabled">启用全局快捷键</div>
+            <div class="label" data-i18n="hotkeys.enabled">全局快捷键</div>
             <div class="right"><label class="switch"><input type="checkbox" id="hotkeys-enabled"><span class="track"></span><span class="knob"></span></label></div>
           </div>
         </div>
@@ -1281,7 +1281,7 @@ const I18N = {
     "filter.detected.toWhitelist": "加入白名单", "filter.detected.toBlacklist": "加入黑名单",
     "filter.detected.inList": "已在名单内",
     "filter.detected.already.tip": "已经在当前名单里了。要换到另一份，先切换筛选方式。",
-    "filter.enabled": "启用媒体筛选",
+    "filter.enabled": "媒体筛选",
     "filter.enabled.desc": "关闭时不筛选任何应用；下方设置全部禁用，名单与模式仍保留。",
     "blacklist.remove": "移除",
     "blacklist.detected.title": "检测到的应用", "blacklist.detected.at": "上次检测：", "blacklist.detected.never": "尚未检测",
@@ -1292,13 +1292,12 @@ const I18N = {
     "blacklist.detected.unknown": "未知应用",
     "volume.sub": "滚轮在小组件上滚动即可调音量。",
     "volume.group": "滚轮与步进",
-    "volume.wheel": "滚轮调节", "volume.wheel.desc": "仅指针悬停在小组件上时生效。",
+    "volume.wheel": "音量调节", "volume.wheel.desc": "仅指针悬停在小组件上时生效。",
     "volume.scope": "调节范围", "volume.scope.desc": "「当前播放器」暂不可用，固定为系统主音量。",
     "volume.scope.system": "系统主音量",
     "volume.step": "每次步进", "volume.hud": "提示停留",
     "hotkeys.sub": "在任意前台应用下生效；点「更改」后按下组合键即可改绑。",
-    "hotkeys.enabled": "启用全局快捷键", "hotkeys.list": "按键绑定",
-    "hotkeys.group": "全局快捷键",
+    "hotkeys.enabled": "全局快捷键", "hotkeys.list": "按键绑定",
     "hotkeys.hint": "冲突项会标红，但不会生效。",
     "hotkeys.record": "更改", "hotkeys.recording": "请按组合键…",
     "hotkeys.reset_one": "恢复默认",
@@ -1424,7 +1423,7 @@ const I18N = {
     "filter.detected.toWhitelist": "Add to whitelist", "filter.detected.toBlacklist": "Add to blacklist",
     "filter.detected.inList": "Already on the list",
     "filter.detected.already.tip": "Already on the current list. Switch the filter mode to use the other one.",
-    "filter.enabled": "Enable media filter",
+    "filter.enabled": "Media filter",
     "filter.enabled.desc": "When off, nothing is filtered. The settings below are disabled but kept.",
     "blacklist.remove": "Remove",
     "blacklist.detected.title": "Detected apps", "blacklist.detected.at": "Last checked: ", "blacklist.detected.never": "Not checked yet",
@@ -1435,13 +1434,12 @@ const I18N = {
     "blacklist.detected.unknown": "Unknown app",
     "volume.sub": "Scroll on the widget to change volume.",
     "volume.group": "Wheel & step",
-    "volume.wheel": "Wheel control", "volume.wheel.desc": "Only while the pointer is over the widget.",
+    "volume.wheel": "Volume adjustment", "volume.wheel.desc": "Only while the pointer is over the widget.",
     "volume.scope": "Scope", "volume.scope.desc": "Player-only scope is unavailable for now; fixed to system volume.",
     "volume.scope.system": "System",
     "volume.step": "Step", "volume.hud": "HUD duration",
     "hotkeys.sub": "Works in any foreground app. Click Change, then press the combo.",
-    "hotkeys.enabled": "Enable global hotkeys", "hotkeys.list": "Bindings",
-    "hotkeys.group": "Global hotkeys",
+    "hotkeys.enabled": "Global hotkeys", "hotkeys.list": "Bindings",
     "hotkeys.hint": "Conflicts are highlighted but won't fire.",
     "hotkeys.record": "Change", "hotkeys.recording": "Press keys…",
     "hotkeys.reset_one": "Restore default",
@@ -2386,6 +2384,7 @@ function render() {
   document.getElementById("volume-scope").textContent = t("volume.scope.system");
   setSegValue("volume-step", String(c.volume.step));
   setSegValue("volume-hud", String(c.volume.hud_ms));
+  syncVolumeDeps();   // v1.21.0（G4 回修）：主开关状态回推后重贴置灰态（幂等）
 
   // 媒体筛选（v1.13.0）：切换控件 + 单卡。每次配置变更回推都重画，
   // 「切模式 / 加入 / 移除」后列表与检测行状态立即跟着变
@@ -2500,6 +2499,27 @@ function syncLyricsDeps() {
 
   // 目录列表是 renderDirs 动态重建的，按钮要单独刷
   document.querySelectorAll("#dirs .item .btn").forEach((b) => { b.disabled = !on; });
+}
+
+/* ---------------- 音量联动置灰（v1.21.0 / G4 回修） ----------------
+   「音量调节」关闭后，调节范围 / 每次步进 / 提示停留全部失去意义：
+   统一置灰（.dimmed）+ 写 disabled 挡住交互。
+   ⚠️ 主开关 #wheel-enabled 自己**不**置灰——否则用户没法再打开。 */
+function syncVolumeDeps() {
+  const master = document.getElementById("wheel-enabled");
+  if (!master) return;
+  const on = !!master.checked;
+
+  document.querySelectorAll("[data-dep='volume']").forEach((el) => {
+    el.classList.toggle("dimmed", !on);
+  });
+
+  const scope = document.getElementById("volume-scope");
+  if (scope) scope.classList.toggle("dimmed", !on);
+
+  document.querySelectorAll("[data-seg='volume-step'] button, [data-seg='volume-hud'] button").forEach((b) => {
+    b.disabled = !on;
+  });
 }
 
 function renderHotkeys(hk) {
@@ -2724,6 +2744,8 @@ bind("lyrics-local-first", "lyrics.local_first", "bool");
 // v1.1.22：主开关一动就立刻刷新置灰态，不等 Rust 回推 state（回推后 render() 还会再刷一次）
 document.getElementById("lyrics-enabled").addEventListener("change", syncLyricsDeps);
 bind("wheel-enabled", "volume.wheel_enabled", "bool");
+// v1.21.0（G4 回修）：音量总开关一动就刷新下方置灰态，不等 Rust 回推 state
+document.getElementById("wheel-enabled").addEventListener("change", syncVolumeDeps);
 bindSeg("volume-step", "volume.step", "num");
 bindSeg("volume-hud", "volume.hud_ms", "int");
 bind("hotkeys-enabled", "hotkeys.enabled", "bool");

@@ -1336,7 +1336,7 @@ mod tests {
         );
         for (key, zh, en) in [
             ("common.master", "总开关", "Master switch"),
-            ("filter.enabled", "启用媒体筛选", "Enable media filter"),
+            ("filter.enabled", "媒体筛选", "Media filter"),
             ("filter.enabled.desc", "关闭时不筛选任何应用", "When off, nothing is filtered"),
         ] {
             assert!(INDEX_HTML.contains(&format!("\"{key}\": \"{zh}")), "zh 缺词条：{key}");
@@ -2043,5 +2043,80 @@ mod tests {
             INDEX_HTML.contains("id=\"filter-mode-seg\""),
             "筛选方式必须是分段控件"
         );
+    }
+
+    /// v1.21.0（G4 回修）：三处「总开关」的文案统一成短名，旧的长句必须彻底消失。
+    #[test]
+    fn master_switch_names_are_short_and_consistent() {
+        for (key, want) in [
+            ("volume.wheel", "音量调节"),
+            ("filter.enabled", "媒体筛选"),
+            ("hotkeys.enabled", "全局快捷键"),
+        ] {
+            assert!(
+                INDEX_HTML.contains(&format!("\"{key}\": \"{want}\"")),
+                "{key} 的中文文案应为「{want}」"
+            );
+        }
+        for gone in ["滚轮调节", "启用媒体筛选", "启用全局快捷键"] {
+            assert!(!INDEX_HTML.contains(gone), "旧文案「{gone}」必须彻底消失");
+        }
+        assert!(
+            !INDEX_HTML.contains("\"hotkeys.group\""),
+            "快捷键页组标题改用通用 common.master，不再单开 hotkeys.group"
+        );
+
+        let start = INDEX_HTML
+            .find("id=\"group-hotkeys\"")
+            .expect("缺快捷键页");
+        let end = INDEX_HTML[start..].find("</section>").expect("没有闭合");
+        let body = &INDEX_HTML[start..start + end];
+        assert_eq!(
+            body.matches("data-i18n=\"common.master\"").count(),
+            1,
+            "快捷键页必须且只能有一个「总开关」组"
+        );
+    }
+
+    /// v1.21.0（G4 回修）：音量总开关关闭后，下方三条设置要整片置灰并禁止交互。
+    #[test]
+    fn volume_master_switch_gates_its_rows() {
+        let start = INDEX_HTML
+            .find("id=\"group-volume\"")
+            .expect("缺音量页");
+        let end = INDEX_HTML[start..].find("</section>").expect("没有闭合");
+        let body = &INDEX_HTML[start..start + end];
+
+        let switch_at = body.find("id=\"wheel-enabled\"").expect("缺音量总开关");
+        let dep_at = body
+            .find("data-dep=\"volume\"")
+            .expect("音量依赖组必须挂 data-dep=\"volume\"");
+        assert!(
+            switch_at < dep_at,
+            "主开关必须在依赖组之前（依赖组在下面才谈得上置灰）"
+        );
+
+        assert!(
+            INDEX_HTML.contains("function syncVolumeDeps()"),
+            "缺 syncVolumeDeps 置灰函数"
+        );
+        assert!(
+            INDEX_HTML.contains("[data-dep='volume']"),
+            "syncVolumeDeps 必须遍历 data-dep=volume"
+        );
+        assert!(
+            INDEX_HTML.contains("addEventListener(\"change\", syncVolumeDeps)"),
+            "总开关点击即刷新置灰态，不等 Rust 回推"
+        );
+        assert!(
+            INDEX_HTML.contains("syncVolumeDeps();"),
+            "render() 必须重贴置灰态"
+        );
+        for seg in ["volume-step", "volume-hud"] {
+            assert!(
+                INDEX_HTML.contains(&format!("[data-seg='{seg}'] button")),
+                "关闭总开关后 {seg} 的按钮要 disabled"
+            );
+        }
     }
 }

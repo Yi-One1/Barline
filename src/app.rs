@@ -3768,6 +3768,12 @@ impl App {
     /// 配置改动后：重排 + 重绘 + 落盘。返回要执行的 Effect。
     fn commit_config(&mut self) -> Vec<Effect> {
         self.relayout_with(RectChangeReason::Resize);
+        // v1.21.0（G4 回修）：菜单 / 快捷键也能改 `lyrics.enabled`，这里是它们唯一收口。
+        // 只 SaveConfig 不推 state 的话，打开着的设置页会停在旧开关位置
+        // （用户实测：右键菜单关掉「显示歌词」，设置页还亮着）。设置页没打开时
+        // push 只更新 last_state，代价可忽略，下次开窗即最新。
+        let json = self.settings_state_json();
+        self.settings.push(&json);
         vec![Effect::SaveConfig(Box::new(self.config.clone()))]
     }
 
@@ -5254,6 +5260,30 @@ mod tests {
         assert!(
             body.contains("detect_failed_json()"),
             "枚举失败分支必须回 detectFailed，否则设置页刷新按钮永久灰死"
+        );
+    }
+
+    /// **v1.21.0（G4 回修）接线锁**：菜单 / 快捷键改歌词开关后要回推设置页。
+    ///
+    /// `commit_config` 是 `ToggleLyricsFromMenu` 与 `MenuCommand::ToggleLyrics`
+    /// 唯一的收口。只 `SaveConfig` 不推 state 的话，打开着的设置页会停在旧位置
+    /// （用户实测：右键菜单关掉「显示歌词」，设置页还亮着）。
+    /// 单测造不出窗口，所以读源码钉住这两步。
+    #[test]
+    fn menu_and_hotkey_lyrics_toggle_push_settings_state() {
+        let src = include_str!("app.rs");
+        let start = src.find("fn commit_config").expect("缺 commit_config");
+        let rest = &src[start..];
+        let end = rest.find("\n    }\n").expect("commit_config 没有闭合");
+        let body = &rest[..end];
+
+        assert!(
+            body.contains("settings_state_json()"),
+            "commit_config 必须重新生成设置页 state"
+        );
+        assert!(
+            body.contains("settings.push("),
+            "commit_config 必须把 state 推给设置页，否则界面开关不同步"
         );
     }
 
