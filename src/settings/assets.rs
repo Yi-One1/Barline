@@ -1335,7 +1335,7 @@ mod tests {
             "render() 必须按配置回填总开关"
         );
         for (key, zh, en) in [
-            ("filter.group.master", "总开关", "Master switch"),
+            ("common.master", "总开关", "Master switch"),
             ("filter.enabled", "启用媒体筛选", "Enable media filter"),
             ("filter.enabled.desc", "关闭时不筛选任何应用", "When off, nothing is filtered"),
         ] {
@@ -1434,6 +1434,63 @@ mod tests {
         assert!(
             INDEX_HTML.contains("dirEl.title = cacheStats.dir"),
             "缓存位置必须继续回填 title"
+        );
+    }
+
+    /// **v1.21.0（G4）**：歌词 / 音量页的「总开关」独立成组，与媒体筛选同一叫法与结构。
+    ///
+    /// 只把 switch 挪进新 group 是不够的：若它还挤在依赖项那张卡里，用户仍会把它
+    /// 读成「某一行设置」。这里按顺序锁：主开关在「歌词显示 / 滚轮与步进」组之前。
+    #[test]
+    fn lyrics_and_volume_master_switches_standalone() {
+        let section = |id: &str| -> &str {
+            let start = INDEX_HTML
+                .find(&format!("id=\"{id}\""))
+                .unwrap_or_else(|| panic!("找不到 {id}"));
+            let end = INDEX_HTML[start..]
+                .find("</section>")
+                .unwrap_or_else(|| panic!("{id} 没有闭合"));
+            &INDEX_HTML[start..start + end]
+        };
+
+        for (sid, master_id, deps_title, first_dep) in [
+            ("group-lyrics", "lyrics-enabled", "lyrics.group.display", "lyrics.sweep"),
+            ("group-volume", "wheel-enabled", "volume.group", "volume.scope"),
+        ] {
+            let body = section(sid);
+            assert_eq!(
+                body.matches("data-i18n=\"common.master\"").count(),
+                1,
+                "{sid} 必须且只能有一个「总开关」组"
+            );
+            let head_at = body.find("data-i18n=\"common.master\"").expect("缺总开关组标题");
+            let switch_at = body
+                .find(&format!("id=\"{master_id}\""))
+                .unwrap_or_else(|| panic!("{sid} 缺主开关 #{master_id}"));
+            let deps_at = body
+                .find(&format!("data-i18n=\"{deps_title}\""))
+                .unwrap_or_else(|| panic!("{sid} 缺依赖组标题 {deps_title}"));
+            assert!(
+                head_at < switch_at && switch_at < deps_at,
+                "{sid}：主开关必须夹在「总开关」组标题之后、依赖组标题之前（独立成组）"
+            );
+            assert!(
+                body.find(&format!("data-i18n=\"{first_dep}\"")) > Some(deps_at),
+                "{sid}：{first_dep} 等依赖项必须留在后面的组里"
+            );
+        }
+
+        // 三页同叫法（单一词条），媒体筛选不能还留着旧键
+        assert!(
+            section("group-blacklist")
+                .matches("data-i18n=\"common.master\"")
+                .count()
+                == 1,
+            "媒体筛选的总开关也要用 common.master"
+        );
+        assert!(
+            !INDEX_HTML.contains("filter.group.master"),
+            "旧键 filter.group.master 已并入 common.master"
         );
     }
 

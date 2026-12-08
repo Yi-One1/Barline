@@ -830,14 +830,20 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
       </button>
       <h1 data-i18n="nav.lyrics">歌词</h1>
       <p class="sub" data-i18n="lyrics.sub">优先使用已缓存的歌词，其次本地 .lrc 与在线歌词；顺序可在下方切换。</p>
+      <!-- v1.21.0（G4）：总开关独立成组（与媒体筛选同款），下面的「歌词显示」只留依赖项 -->
       <div class="group">
-        <div class="group-head"><h2 class="group-title" data-i18n="lyrics.group.display">歌词显示</h2></div>
+        <div class="group-head"><h2 class="group-title" data-i18n="common.master">总开关</h2></div>
         <div class="card">
         <div class="row">
           <div><div class="label" data-i18n="lyrics.enabled">显示歌词</div>
             <div class="desc" data-i18n="lyrics.enabled.desc">关闭后不再显示歌词行，歌名与播放控制保留。</div></div>
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-enabled"><span class="track"></span><span class="knob"></span></label></div>
         </div>
+        </div>
+      </div>
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="lyrics.group.display">歌词显示</h2></div>
+        <div class="card">
         <div class="row" data-dep="lyrics">
           <div class="label" data-i18n="lyrics.sweep">逐字扫光</div>
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-sweep"><span class="track"></span><span class="knob"></span></label></div>
@@ -893,14 +899,20 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
       </button>
       <h1 data-i18n="nav.volume">音量</h1>
       <p class="sub" data-i18n="volume.sub">滚轮在小组件上滚动即可调音量。</p>
+      <!-- v1.21.0（G4）：总开关独立成组（与媒体筛选同款） -->
       <div class="group">
-        <div class="group-head"><h2 class="group-title" data-i18n="volume.group">滚轮与步进</h2></div>
+        <div class="group-head"><h2 class="group-title" data-i18n="common.master">总开关</h2></div>
         <div class="card">
         <div class="row">
           <div><div class="label" data-i18n="volume.wheel">滚轮调节</div>
             <div class="desc" data-i18n="volume.wheel.desc">仅指针悬停在小组件上时生效。</div></div>
           <div class="right"><label class="switch"><input type="checkbox" id="wheel-enabled"><span class="track"></span><span class="knob"></span></label></div>
         </div>
+        </div>
+      </div>
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="volume.group">滚轮与步进</h2></div>
+        <div class="card">
         <div class="row">
           <div><div class="label" data-i18n="volume.scope">调节范围</div>
             <div class="desc" data-i18n="volume.scope.desc">「当前播放器」暂不可用，固定为系统主音量。</div></div>
@@ -947,7 +959,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 
       <!-- v1.21.0（G2）：总开关。默认关闭；关闭时本页只有它能点，其余全部置灰禁用。 -->
       <div class="group">
-        <div class="group-head"><h2 class="group-title" data-i18n="filter.group.master">总开关</h2></div>
+        <div class="group-head"><h2 class="group-title" data-i18n="common.master">总开关</h2></div>
         <div class="card">
           <div class="row">
             <div><div class="label" data-i18n="filter.enabled">启用媒体筛选</div>
@@ -1200,6 +1212,7 @@ const I18N = {
     "nav.settings": "设置", "nav.back": "返回",
     "settings.search": "搜索设置…",
     "settings.search.empty": "没有匹配的设置",
+    "common.master": "总开关",
     "common.reset": "恢复默认设置", "common.cancel": "取消", "common.reset.confirm": "恢复默认",
     "reset.title": "恢复「{section}」默认设置？",
     "reset.msg.default": "只重置这一节，其它设置不受影响；恢复后立即生效。",
@@ -1268,7 +1281,6 @@ const I18N = {
     "filter.detected.toWhitelist": "加入白名单", "filter.detected.toBlacklist": "加入黑名单",
     "filter.detected.inList": "已在名单内",
     "filter.detected.already.tip": "已经在当前名单里了。要换到另一份，先切换筛选方式。",
-    "filter.group.master": "总开关",
     "filter.enabled": "启用媒体筛选",
     "filter.enabled.desc": "关闭时不筛选任何应用；下方设置全部禁用，名单与模式仍保留。",
     "blacklist.remove": "移除",
@@ -1343,6 +1355,7 @@ const I18N = {
     "nav.settings": "Settings", "nav.back": "Back",
     "settings.search": "Search settings…",
     "settings.search.empty": "No matching settings",
+    "common.master": "Master switch",
     "common.reset": "Reset to defaults", "common.cancel": "Cancel", "common.reset.confirm": "Reset",
     "reset.title": "Reset “{section}” to defaults?",
     "reset.msg.default": "Only this section is reset; everything else stays as is. Changes apply immediately.",
@@ -1411,7 +1424,6 @@ const I18N = {
     "filter.detected.toWhitelist": "Add to whitelist", "filter.detected.toBlacklist": "Add to blacklist",
     "filter.detected.inList": "Already on the list",
     "filter.detected.already.tip": "Already on the current list. Switch the filter mode to use the other one.",
-    "filter.group.master": "Master switch",
     "filter.enabled": "Enable media filter",
     "filter.enabled.desc": "When off, nothing is filtered. The settings below are disabled but kept.",
     "blacklist.remove": "Remove",
