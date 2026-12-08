@@ -78,6 +78,21 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 
 ---
 
+### 1.5 v1.21.0 进行中（媒体筛选文案 + 总开关 + 路径字体）
+
+本轮三组，逐组「实现 → 补测试 → `-Task test` + `-Task clippy` → 文档 → 单提交 → 用户验收」；版本号在收尾时统一升，当前仓库仍是 **v1.20.0**。
+
+| 组 | 内容 | 状态 |
+|---|---|---|
+| G1 | 媒体筛选名单行显示品牌名（`player_map::display_names()` 经 `state.mediaNames` 下发；进程名进悬停提示；未知进程原样回落）；删除「浏览器进程名」提示与「检测到的应用」小字（中英词条同删） | 已提交，待验收 |
+| G2 | 媒体筛选页统一总开关（`media.enabled`，默认关、关闭整页禁用；老配置有名单自动置开） | 未开始 |
+| G3 | 通用页「数据目录 / 缓存位置」字体统一为等宽 + 强调色链接 + 单行省略 | 未开始 |
+
+- **G1 关键点**：`display_name_for_process()` 全等匹配（大小写不敏感）；`display_names()` 按进程名去重（汽水音乐在表内 4 条 → 1 条）；查不到品牌名时 JS 原样显示进程名，**绝不**替换成「未知应用」。
+- 契约测试：`filter_list_shows_brand_names_and_old_hints_are_gone`（`settings/assets.rs`）、`state_json_carries_media_display_names`（`settings/bridge.rs`）、`display_name_for_process_is_exact_and_case_insensitive` + `display_names_dedups_by_process_and_covers_major_players`（`media/player_map.rs`）。
+
+---
+
 ## 2. 关键决策
 
 ### 2.1 铁律（不可违反）

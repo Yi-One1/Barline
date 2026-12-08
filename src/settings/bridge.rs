@@ -111,6 +111,9 @@ fn state_json_with_section_impl(
         "lyricsDir": crate::platform::lyrics_dir().to_string_lossy(),
         // v1.16.0（G6）：是否安装版（决定「立即更新」还是「打开发布页」）
         "installed": crate::update::is_installed(),
+        // v1.21.0（G1）：进程名 → 品牌显示名。设置页名单行只显示「网易云音乐」
+        // 这类名字，真实进程名走悬停提示；未知进程由 JS 原样回落。
+        "mediaNames": crate::media::player_map::display_names(),
     });
     if let Some(section) = open_section {
         payload["openSection"] = json!(section);
@@ -1173,6 +1176,22 @@ mod tests {
             v["payload"]["lyricsDir"]
         );
         assert!(v["payload"]["installed"].is_boolean());
+    }
+
+    /// **v1.21.0（G1）**：设置页名单行要显示品牌名，state 必须带上
+    /// 「进程名 → 品牌名」映射；键一律是归一化后的 `.exe` 小写形式。
+    #[test]
+    fn state_json_carries_media_display_names() {
+        let s = state_json(&Config::default(), "1.21.0", &[]);
+        let v: Value = serde_json::from_str(&s).expect("state 不是合法 JSON");
+        let names = &v["payload"]["mediaNames"];
+        assert_eq!(names["cloudmusic.exe"], "网易云音乐");
+        assert_eq!(names["qqmusic.exe"], "QQ 音乐");
+        assert_eq!(names["sodamusic.exe"], "汽水音乐");
+        assert!(
+            names.as_object().map(|o| !o.is_empty()).unwrap_or(false),
+            "mediaNames 不能是空对象：前端会全部回落到进程名"
+        );
     }
 
     // ------------------------------------------------ v1.9.0（G7）黑名单桥接

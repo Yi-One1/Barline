@@ -8,6 +8,8 @@
 //!
 //! M1 只需要「显示名」；v1.1.16 起不再有网页回退（回退字段已删除）。
 
+use std::collections::BTreeMap;
+
 /// 一条播放器映射。
 #[derive(Debug, Clone, Copy)]
 pub struct PlayerInfo {
@@ -251,6 +253,38 @@ pub fn resolve_by_process(process_name: &str) -> PlayerInfo {
     UNKNOWN
 }
 
+/// 进程名 → 品牌显示名（**全等**匹配，大小写不敏感）。
+///
+/// 设置页名单行要把 `cloudmusic.exe` 显示成「网易云音乐」，这里就是唯一查表口。
+/// 返回 `None` 表示静态表不认识——调用方应原样显示用户填的进程名，
+/// 不能替换成「未知播放器」，否则用户认不出自己加的是哪条。
+pub fn display_name_for_process(process_name: &str) -> Option<&'static str> {
+    let lower = process_name.trim().to_ascii_lowercase();
+    if lower.is_empty() {
+        return None;
+    }
+    TABLE
+        .iter()
+        .find(|(_aumid_key, process_key, _info)| !process_key.is_empty() && lower == *process_key)
+        .map(|(_aumid_key, _process_key, info)| info.display_name)
+}
+
+/// 「进程名（含 `.exe`）→ 品牌显示名」全表，一次性下发给设置页。
+///
+/// 静态表里同一个进程名可能出现在多条（汽水音乐 4 条、QQ 音乐 2 条），
+/// 这里按进程名去重（BTreeMap 保证 JSON 输出稳定、测试可复现）。
+pub fn display_names() -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for (_aumid_key, process_key, info) in TABLE {
+        if process_key.is_empty() {
+            continue;
+        }
+        out.entry(process_key.to_string())
+            .or_insert_with(|| info.display_name.to_string());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,5 +325,43 @@ mod tests {
     #[test]
     fn process_name_path_matches() {
         assert_eq!(resolve_by_process("Spotify.exe").display_name, "Spotify");
+    }
+
+    /// 设置页名单行显示品牌名：全等匹配、大小写不敏感，未知返回 None。
+    #[test]
+    fn display_name_for_process_is_exact_and_case_insensitive() {
+        assert_eq!(display_name_for_process("cloudmusic.exe"), Some("网易云音乐"));
+        assert_eq!(display_name_for_process("CloudMusic.Exe"), Some("网易云音乐"));
+        assert_eq!(display_name_for_process("qqmusic.exe"), Some("QQ 音乐"));
+        // 没有 .exe 的写法不该命中——归一化已经把用户输入补成 `.exe`
+        assert_eq!(display_name_for_process("cloudmusic"), None);
+        assert_eq!(display_name_for_process("zzz-test.exe"), None);
+        assert_eq!(display_name_for_process(""), None);
+        assert_eq!(display_name_for_process("  "), None);
+    }
+
+    /// 下发映射：按进程名去重（汽水音乐在表里有 4 条），且键都带 `.exe`。
+    #[test]
+    fn display_names_dedups_by_process_and_covers_major_players() {
+        let map = display_names();
+        assert_eq!(map.get("cloudmusic.exe").map(String::as_str), Some("网易云音乐"));
+        assert_eq!(map.get("qqmusic.exe").map(String::as_str), Some("QQ 音乐"));
+        assert_eq!(map.get("sodamusic.exe").map(String::as_str), Some("汽水音乐"));
+        assert_eq!(map.get("spotify.exe").map(String::as_str), Some("Spotify"));
+        assert_eq!(
+            map.keys().filter(|k| k.as_str() == "sodamusic.exe").count(),
+            1,
+            "同一进程名只允许一条，否则页面映射取哪条全看顺序"
+        );
+        let unique: std::collections::BTreeSet<&str> = TABLE
+            .iter()
+            .map(|(_aumid_key, process_key, _info)| *process_key)
+            .filter(|k| !k.is_empty())
+            .collect();
+        assert_eq!(map.len(), unique.len(), "映射条数必须等于去重后的进程名条数");
+        assert!(
+            map.keys().all(|k| k.ends_with(".exe")),
+            "映射键必须是带 .exe 的归一化进程名"
+        );
     }
 }

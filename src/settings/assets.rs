@@ -1260,6 +1260,61 @@ mod tests {
         );
     }
 
+    /// **v1.21.0（G1）**：名单行显示品牌名（网易云音乐 / QQ 音乐…），
+    /// 真实进程名只留在悬停提示；两条没用的常驻小字与词条一起退场。
+    ///
+    /// 退回「label.textContent = entry」时页面上仍是 `cloudmusic.exe`，
+    /// 所有 Rust 侧测试照样全绿（它们只测判定），所以必须锁死在 JS 这一层。
+    #[test]
+    fn filter_list_shows_brand_names_and_old_hints_are_gone() {
+        // ① 两条小字 + 四条词条（中英各一对）都不许回来
+        for dead in [
+            "blacklist.hint.browser",
+            "blacklist.detected.note",
+            "浏览器的进程名通常是",
+            "只列出有媒体会话的应用",
+            "browsers are usually msedge.exe",
+            "Only apps with a media session are listed",
+        ] {
+            assert!(
+                !INDEX_HTML.contains(dead),
+                "{dead} 已按需求删除（G1），不许残留"
+            );
+        }
+
+        // ② 列表渲染读 Rust 下发的 mediaNames，查不到就原样回落
+        let fstart = INDEX_HTML
+            .find("function renderFilterList()")
+            .expect("找不到 renderFilterList");
+        let body: String = INDEX_HTML[fstart..].chars().take(2500).collect();
+        assert!(
+            body.contains("state.mediaNames"),
+            "列表必须读 state.mediaNames（Rust 从 player_map 静态表下发）"
+        );
+        assert!(
+            body.contains("names[entry] || entry"),
+            "查不到品牌名必须原样显示进程名，不许换成「未知应用」"
+        );
+        assert!(
+            !body.contains("label.textContent = entry"),
+            "列表行还在直接写进程名——G1 已改为品牌名"
+        );
+        assert!(
+            body.contains("row.title = entry"),
+            "真实进程名必须留在行悬停提示里，否则界面上再也看不到具体进程"
+        );
+
+        // ③ 「检测到的应用」仍以品牌名为主标题（不跟着退回进程名）
+        let dstart = INDEX_HTML
+            .find("function renderDetected()")
+            .expect("找不到 renderDetected");
+        let dbody: String = INDEX_HTML[dstart..].chars().take(4000).collect();
+        assert!(
+            dbody.contains("a.displayName"),
+            "检测行必须继续显示品牌名"
+        );
+    }
+
     /// 收集 `prefix` 之后、下一个 `"` 之前的值（只收标识符形态，跳过动态参数）。
     fn attr_values(html: &str, prefix: &str) -> Vec<String> {
         let mut out = Vec::new();

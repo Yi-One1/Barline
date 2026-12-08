@@ -977,7 +977,6 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
               <button class="btn danger" id="filter-clear" data-i18n="filter.clear">清空</button>
             </div>
           </div>
-          <div class="desc" data-i18n="blacklist.hint.browser">提示：浏览器的进程名通常是 msedge.exe、chrome.exe，不是 edge.exe。</div>
         </div>
       </div>
 
@@ -991,7 +990,6 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
         </div>
         <div class="card" id="detected-card">
           <div class="list" id="detected-items"></div>
-          <div class="desc" data-i18n="blacklist.detected.note">只列出有媒体会话的应用；其他请在上方手动输入。</div>
         </div>
       </div>
     </section>
@@ -1254,10 +1252,8 @@ const I18N = {
     "filter.detected.inList": "已在名单内",
     "filter.detected.already.tip": "已经在当前名单里了。要换到另一份，先切换筛选方式。",
     "blacklist.remove": "移除",
-    "blacklist.hint.browser": "提示：浏览器的进程名通常是 msedge.exe、chrome.exe，不是 edge.exe。",
     "blacklist.detected.title": "检测到的应用", "blacklist.detected.at": "上次检测：", "blacklist.detected.never": "尚未检测",
     "blacklist.detected.refresh": "刷新", "blacklist.detected.empty": "未检测到正在播放的应用。",
-    "blacklist.detected.note": "只列出有媒体会话的应用；其他请在上方手动输入。",
     "blacklist.detected.unparsed": "无法解析进程名",
     "blacklist.detected.unparsed.title": "请在上方手动输入进程名",
     "blacklist.detected.unverified": "进程名未能验证（可能不是真实文件名，但加入后仍会按此匹配）",
@@ -1396,10 +1392,8 @@ const I18N = {
     "filter.detected.inList": "Already on the list",
     "filter.detected.already.tip": "Already on the current list. Switch the filter mode to use the other one.",
     "blacklist.remove": "Remove",
-    "blacklist.hint.browser": "Note: browsers are usually msedge.exe or chrome.exe — not edge.exe.",
     "blacklist.detected.title": "Detected apps", "blacklist.detected.at": "Last checked: ", "blacklist.detected.never": "Not checked yet",
     "blacklist.detected.refresh": "Refresh", "blacklist.detected.empty": "No playing apps detected.",
-    "blacklist.detected.note": "Only apps with a media session are listed; type the others manually above.",
     "blacklist.detected.unparsed": "Cannot resolve process name",
     "blacklist.detected.unparsed.title": "Type the process name above",
     "blacklist.detected.unverified": "Process name unverified (may not be a real file name, but it will still be matched)",
@@ -1618,13 +1612,18 @@ function renderFilterList() {
     return;
   }
   const removePath = white ? "media.whitelist_remove" : "media.blacklist_remove";
+  /* v1.21.0（G1）：名单行显示品牌名（`mediaNames` 由 Rust 从 player_map 静态表下发），
+     真实进程名放进行悬停提示；表里没有的进程原样显示用户填的名字，
+     绝不替换成「未知应用」——否则用户认不出自己加的是哪一条。 */
+  const names = (state && state.mediaNames) || {};
   list.forEach((entry) => {
     const row = document.createElement("div");
     row.className = "item";
+    row.title = entry;
     const span = document.createElement("span");
     const label = document.createElement("div");
     label.className = "label";
-    label.textContent = entry;
+    label.textContent = names[entry] || entry;
     span.appendChild(label);
     const btn = document.createElement("button");
     btn.className = "btn danger";
