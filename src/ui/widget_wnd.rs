@@ -265,6 +265,20 @@ fn point_in_window(hwnd: HWND, pt: windows::Win32::Foundation::POINT) -> bool {
     pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
 }
 
+/// 光标**此刻**是否落在指定窗口内（屏幕坐标）。
+///
+/// 菜单弹出期间要摘掉 `WH_MOUSE_LL`（见 `App::show_menu_at` 的注释），菜单收起后
+/// 靠它判断「指针还停在小组件上」，是的话立刻把钩子挂回去——否则用户得先移出去
+/// 再移进来，滚轮调音量才恢复。
+pub fn cursor_over(hwnd: HWND) -> bool {
+    let mut pt = windows::Win32::Foundation::POINT::default();
+    // SAFETY: GetCursorPos 无前置条件；失败按「不在窗口内」处理。
+    if unsafe { GetCursorPos(&mut pt) }.is_err() {
+        return false;
+    }
+    point_in_window(hwnd, pt)
+}
+
 /// 光标**此刻**是否落在小组件窗口内（屏幕坐标）。
 ///
 /// 用途：`WM_MOUSELEAVE` 不能无条件相信。`WS_EX_LAYERED` +

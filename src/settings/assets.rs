@@ -1343,7 +1343,7 @@ mod tests {
             assert!(INDEX_HTML.contains(&format!("\"{key}\": \"{en}")), "en 缺词条：{key}");
         }
 
-        // ② 禁用函数必须覆盖：模式分段 / 输入框 / 添加 / 清空 / 检测刷新 / 本页恢复默认
+        // ② 禁用函数必须覆盖：模式分段 / 输入框 / 添加 / 清空 / 检测刷新
         let fstart = INDEX_HTML
             .find("function applyFilterEnabledUI(on)")
             .expect("缺少 applyFilterEnabledUI");
@@ -1356,25 +1356,15 @@ mod tests {
             "filter-clear",
             "detected-refresh",
             "detected-card",
-            "#group-blacklist .section-reset",
             "classList.toggle(\"dimmed\"",
         ] {
             assert!(body.contains(needle), "applyFilterEnabledUI 漏了：{needle}");
         }
-
-        // ③ 调用顺序：必须在 syncResetButtons 之后（否则恢复默认按钮又被点亮）
-        let sync_at = INDEX_HTML
-            .find("  syncResetButtons();")
-            .expect("render() 里找不到 syncResetButtons()");
-        let apply_at = INDEX_HTML
-            .find("applyFilterEnabledUI(c.media.enabled);")
-            .expect("render() 没调用 applyFilterEnabledUI");
+        // 回修（v1.21.0）：右上角「恢复默认设置」不归总开关管，只按 atDefaults 判据。
         assert!(
-            apply_at > sync_at,
-            "applyFilterEnabledUI 必须排在 syncResetButtons 之后"
+            !body.contains("section-reset"),
+            "总开关不许再接管「恢复默认设置」——关掉后它仍要能点来整页复原"
         );
-
-        // ④ 动态行也要跟着开关走
         assert!(
             INDEX_HTML.contains("btn.disabled = !filterEnabled();"),
             "名单行的 × 必须按总开关置灰"

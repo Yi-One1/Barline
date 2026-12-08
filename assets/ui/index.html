@@ -1609,8 +1609,9 @@ function filterEnabled() {
 /* 关闭时整页禁用：除总开关外一律 disabled + `.dimmed`。
    列表行的 × / 加入按钮由 renderFilterList / renderDetected 按开关状态自行置灰，
    这里只管静态控件与三张卡片的视觉。
-   ⚠️ 顺序：本函数在 render() 里必须排在 syncResetButtons() 之后——后者按
-   atDefaults 回填「恢复默认设置」的置灰，会覆盖掉这里的强制禁用。 */
+   ⚠️ 右上角「恢复默认设置」**不归这里管**：它只看本页当前值是否等于默认值
+   （syncResetButtons + state.atDefaults）。总开关关掉后，若模式 / 名单已偏离默认，
+   它照样可点——用户就是靠它把整页（含总开关）恢复原状（v1.21.0 回修）。 */
 function applyFilterEnabledUI(on) {
   if (typeof on !== "boolean") on = filterEnabled();
   const seg = document.getElementById("filter-mode-seg");
@@ -1629,11 +1630,6 @@ function applyFilterEnabledUI(on) {
   if (refresh) refresh.disabled = !on || detectedPending;
   const detectedCard = document.getElementById("detected-card");
   if (detectedCard) detectedCard.classList.toggle("dimmed", !on);
-  // 本页「恢复默认设置」也一起禁用（关闭时整页不可操作）；打开时交回 syncResetButtons
-  if (!on) {
-    const reset = document.querySelector('#group-blacklist .section-reset');
-    if (reset) reset.disabled = true;
-  }
 }
 
 /* 切换控件的高亮 + 模式说明（#filter-mode-desc 不挂 data-i18n，动态文本）。
@@ -2432,7 +2428,8 @@ function render() {
   // G4：按 Rust 下发的 atDefaults 置灰每节的「恢复默认设置」
   syncResetButtons();
 
-  // v1.21.0（G2）：总开关关掉时整页禁用。必须排在 syncResetButtons 之后。
+  // v1.21.0（G2）：总开关关掉时整页禁用。右上角「恢复默认设置」不在其中
+  // （v1.21.0 回修：它只按 atDefaults 判据，关掉总开关后照样能点来整页复原）。
   applyFilterEnabledUI(c.media.enabled);
 
   // G5：更新状态文案跟随语言（不重新联网）

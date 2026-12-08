@@ -3697,6 +3697,15 @@ impl App {
 
         // v1.1.14 问题 12：菜单打开期间暂停 1s 心跳的 ensure_on_top（见 on_tick），
         // 关闭时在 `on_menu_done` 复位。
+        //
+        // v1.21.0（G4 回修 1）：菜单入场 / 收起动画都在 UI 线程上同步 sleep
+        // （约 180ms / 110ms）。这段时间若还挂着 WH_MOUSE_LL，系统要等我们这个线程
+        // 回调钩子，鼠标就「卡住一段时间」——菜单里也不需要滚轮调音量，
+        // 所以整段菜单期间摘钩子，收起后由 `on_menu_done` 按指针位置决定重挂。
+        if self.interact.wheel_hooked {
+            widget_wnd::uninstall_wheel_hook();
+            self.interact.wheel_hooked = false;
+        }
         let opened = menu::open(
             menu::MenuTarget {
                 owner: menu_owner,
@@ -3714,6 +3723,7 @@ impl App {
             geometry,
         );
         self.menu_open = opened.is_some();
+        let menu_shown = self.menu_open;
         if let Some(hwnd) = opened {
             self.menu_hwnd = hwnd;
             self.menu_origin = origin;
@@ -3722,6 +3732,16 @@ impl App {
                 origin,
                 hwnd.0 as usize
             );
+        }
+        // 菜单没弹起来（几何没就绪 / 建窗失败）：钩子不能就这么丢，指针还在
+        // 小组件上就当场挂回去，不然滚轮要等下一次移进才恢复。
+        if !menu_shown
+            && self
+                .widget
+                .as_ref()
+                .is_some_and(|h| widget_wnd::cursor_over(h.hwnd()))
+        {
+            self.ensure_wheel_hook();
         }
     }
 
@@ -3736,6 +3756,14 @@ impl App {
         }
         self.menu_open = false;
         self.menu_hwnd = HWND::default();
+        // v1.21.0（G4 回修 1）：菜单期间摘掉的滚轮钩子补回来。指针还停在小组件上
+        // （常见：菜单贴边弹出、点击点仍在条带上）就当场重挂，不用先移出去再移进来；
+        // 已移走则等下一次 hover-enter 由 `ensure_wheel_hook` 正常挂。
+        if !self.interact.wheel_hooked
+            && self.widget.as_ref().is_some_and(|h| widget_wnd::cursor_over(h.hwnd()))
+        {
+            self.ensure_wheel_hook();
+        }
         let id = wparam.0 as i32;
         let Some(cmd) = MenuCommand::from_id(id) else {
             return;
@@ -5284,6 +5312,42 @@ mod tests {
         assert!(
             body.contains("settings.push("),
             "commit_config 必须把 state 推给设置页，否则界面开关不同步"
+        );
+    }
+
+    /// **v1.21.0（G4 回修 1）鼠标卡顿回归**：菜单动画期间必须摘掉 `WH_MOUSE_LL`。
+    ///
+    /// 入场 / 收起动画都在 UI 线程上同步 `sleep`（约 180ms / 110ms），而低级鼠标钩子
+    /// 的回调要靠同一个线程取消息——钩子还挂着，鼠标输入就得排队等动画跑完，
+    /// 表现就是「右键后鼠标卡住一段时间」。菜单里不需要滚轮调音量，所以：
+    /// ① `show_menu_at` 必须在 `menu::open` 之前摘钩子；
+    /// ② `on_menu_done` 要在指针仍停在小组件上时立刻挂回去。
+    #[test]
+    fn context_menu_pauses_wheel_hook_while_animating() {
+        let src = include_str!("app.rs");
+
+        let show = src.find("fn show_menu_at").expect("缺 show_menu_at");
+        let show_rest = &src[show..];
+        let show_end = show_rest.find("fn on_menu_done").expect("缺 on_menu_done");
+        let show_body = &show_rest[..show_end];
+        let off = show_body
+            .find("uninstall_wheel_hook()")
+            .expect("show_menu_at 必须在弹菜单前摘掉滚轮钩子");
+        let open = show_body.find("menu::open(").expect("show_menu_at 缺 menu::open");
+        assert!(off < open, "摘钩子必须在 menu::open 之前（动画才能不堵鼠标）");
+
+        let done_rest = &show_rest[show_end..];
+        let done_end = done_rest
+            .find("fn apply_menu_command")
+            .expect("缺 apply_menu_command");
+        let done_body = &done_rest[..done_end];
+        assert!(
+            done_body.contains("cursor_over("),
+            "菜单收起后要按指针位置判断是否重挂钩子"
+        );
+        assert!(
+            done_body.contains("ensure_wheel_hook()"),
+            "菜单收起后必须把滚轮钩子挂回去，否则要移出去再进来才恢复"
         );
     }
 
