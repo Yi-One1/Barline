@@ -536,10 +536,8 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 
 .link { color: var(--accent-text); cursor: pointer; text-decoration: none; }
 .link:hover { text-decoration: underline; }
-/* 歌词「默认目录」仍是 desc 双类名组合，特异性高于 .desc，链接色需要显式加回来；
-   v1.21.0（G3）起「数据目录 / 缓存位置」统一走 .path，不再依赖这条。 */
-.row .desc.link { color: var(--accent-text); cursor: pointer; }
-.row .desc.link:hover { text-decoration: underline; }
+/* v1.21.0：三处路径（数据目录 / 缓存位置 / 歌词默认目录）都走 .path，
+   旧的比例字体路径规则已全部删除，不再需要针对 desc 双类名补链接色。 */
 .about-line { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 0; }
 .card > .about-line { padding: 6px var(--s4); }
 .card > .about-line + .about-line { border-top: 1px solid var(--border); }
@@ -875,9 +873,12 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           <!-- v1.19.0（需求 9）：默认目录固定 `<exe 同级>\lyrics`，不可删；
                路径由 Rust 下发（JS 不拼路径），点击打开 -->
           <div class="row" data-dep="lyrics">
-            <div><div class="label" data-i18n="lyrics.defaultdir">默认目录</div>
+            <div class="field-main">
+              <div class="label" data-i18n="lyrics.defaultdir">默认目录</div>
+              <!-- v1.21.0：与「数据目录 / 缓存位置」同一套 .path（等宽、省略、悬停看全路径） -->
+              <button type="button" class="path" id="lyrics-default-dir" title="">—</button>
               <div class="desc" data-i18n="lyrics.defaultdir.desc">始终参与搜索，无需添加；点路径打开文件夹。</div>
-              <div class="desc link" id="lyrics-default-dir" style="user-select:text">—</div></div>
+            </div>
           </div>
           <div class="list" id="dirs"></div>
         </div>
@@ -1097,7 +1098,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           <div class="field-main">
             <div class="label" data-i18n="lyrics.cache.path">缓存位置</div>
             <button type="button" class="path" id="lyrics-cache-dir" title="">—</button>
-            <div class="label" id="lyrics-cache-usage">—</div>
+            <div class="desc" id="lyrics-cache-usage">—</div>
           </div>
           <div class="right">
             <button class="btn danger" id="lyrics-cache-clear" data-i18n="lyrics.cache.clear">清空缓存</button>

@@ -787,7 +787,7 @@ mod tests {
     #[test]
     fn lyrics_default_dir_row_is_wired() {
         assert!(
-            INDEX_HTML.contains("class=\"desc link\" id=\"lyrics-default-dir\""),
+            INDEX_HTML.contains("class=\"path\" id=\"lyrics-default-dir\""),
             "缺默认歌词目录的路径文本（动态填充，不许带 data-i18n）"
         );
         assert!(
@@ -1435,6 +1435,43 @@ mod tests {
             INDEX_HTML.contains("dirEl.title = cacheStats.dir"),
             "缓存位置必须继续回填 title"
         );
+    }
+
+    /// **v1.21.0 验收回修**：缓存占用改成普通说明文字（不再像小标题）；
+    /// 歌词「默认目录」并入 `.path`，三处路径共用同一套字体。
+    #[test]
+    fn cache_usage_is_plain_text_and_every_path_shares_one_style() {
+        let usage = tag_of(INDEX_HTML, "lyrics-cache-usage");
+        assert!(
+            usage.contains("class=\"desc\""),
+            "缓存占用应为普通说明文字（12.5px 常规灰字）：{usage}"
+        );
+        assert!(
+            !usage.contains("class=\"label\""),
+            "不许再用 13.5px / 字重 500 的标签样式：{usage}"
+        );
+
+        let def = tag_of(INDEX_HTML, "lyrics-default-dir");
+        assert!(def.starts_with("<button"), "歌词默认目录必须是按钮元素：{def}");
+        assert!(
+            def.contains("class=\"path\""),
+            "歌词默认目录必须用 .path：{def}"
+        );
+
+        // 比例字体的路径元素与它的专属 CSS 规则一起退场
+        assert!(!INDEX_HTML.contains("desc link"), "旧的 desc link 路径已全部删除");
+        assert!(
+            !INDEX_HTML.contains(".row .desc.link"),
+            "旧的比例字体路径 CSS 规则要一并删，别留死代码"
+        );
+
+        // 三处路径单一出处：都必须是 .path
+        for id in ["storage-dir", "lyrics-cache-dir", "lyrics-default-dir"] {
+            assert!(
+                tag_of(INDEX_HTML, id).contains("class=\"path\""),
+                "{id} 必须用 .path 保持同一套字体"
+            );
+        }
     }
 
     /// 收集 `prefix` 之后、下一个 `"` 之前的值（只收标识符形态，跳过动态参数）。

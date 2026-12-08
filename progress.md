@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-09 · 当前 **v1.20.0**（v1.21.0 进行中）· 测试 **792 个（791 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-09 · 当前 **v1.20.0**（v1.21.0 进行中）· 测试 **793 个（792 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/QuLan-Barline.git` · 分支 **main** |
 | 当前版本 | **v1.20.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（4 处）+ `installer/barline.nsi`，必须同步） |
-| 质量 | 测试 **792 个**（791 passed + 1 ignored 联网用例；v1.21.0 进行中的计数）· `clippy -D warnings` 0 警告 · release exe ≈ 1.26 MB |
+| 质量 | 测试 **793 个**（792 passed + 1 ignored 联网用例；v1.21.0 进行中的计数）· `clippy -D warnings` 0 警告 · release exe ≈ 1.26 MB |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → `target\nsis\曲栏Barline_v<版本>_setup.exe` + `.sha256`；发布包放 `dist\` |
@@ -94,8 +94,8 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
   - 写入只走 `app::reduce_filter_enabled`（幂等 → 改配置 → `index.set` → `sync_list_now` → 落盘 + 回推；**关闭时**额外推一轮 `MediaCommand::Refresh` 把范围放宽后的会话尽快捡回来）。`bridge::apply_set` 显式拒绝 `media.enabled`（纵深防御）。
   - **迁移**：`Config::load` 看**原始 JSON 有没有这个键**——缺字段且任一名单非空 → 一次性回填 `true` 并落盘；字段存在为 `false` 时永不再回填（用户主动关闭要算数）。
   - 页面：顶部「总开关」独立一组；关闭时筛选方式 / 名单增删清空 / 检测刷新 / 本页「恢复默认设置」全部 disabled + `.dimmed`，只有开关可点。`applyFilterEnabledUI` 在 `render()` 里必须排在 `syncResetButtons()` 之后（否则「恢复默认」又被点亮）。
-- **G3 关键点**：两处路径共用 `.path`（`Cascadia Mono → Consolas`、12.5px、`var(--accent-text)`、`nowrap + ellipsis`、悬停下划线）；数据目录从 `.desc.link` 的 UI 字体换为 `<button class="path">`，并用 `.field-main` 包住（与「缓存位置」同结构、同 6px 行距）；`el.title = el.textContent` 保证省略后能看全路径。歌词页的「默认目录」仍用 `.desc.link`，未纳入本次改动。
-- 契约测试：G1 见 §1.5 上一版；G2 新增 `media_enabled_defaults_off_and_backfills_only_for_legacy_lists`、`media_enabled_field_missing_detects_key_presence`、`media_enabled_roundtrips_in_json`（config）、`disabled_switch_passes_everything_even_with_both_lists`、`media_index_set_syncs_enabled_switch`（blacklist）、`media_enabled_requires_its_own_entry_and_resets_to_off`（bridge）、`settings_dispatch_routes_filter_enabled_through_its_own_entry`（app）、`filter_master_switch_gates_the_whole_section`（assets）；G3 新增 `general_storage_and_cache_paths_share_one_style`（assets）。
+- **G3 关键点**：两处路径共用 `.path`（`Cascadia Mono → Consolas`、12.5px、`var(--accent-text)`、`nowrap + ellipsis`、悬停下划线）；数据目录从 `.desc.link` 的 UI 字体换为 `<button class="path">`，并用 `.field-main` 包住（与「缓存位置」同结构、同 6px 行距）；`el.title = el.textContent` 保证省略后能看全路径。歌词页「默认目录」也已并入 `.path`（本轮验收回修）；缓存占用行 `#lyrics-cache-usage` 从 `.label`（13.5px / 字重 500 / 主色）降为 `.desc`（12.5px 常规灰字），不再像小标题。
+- 契约测试：G1 见 §1.5 上一版；G2 新增 `media_enabled_defaults_off_and_backfills_only_for_legacy_lists`、`media_enabled_field_missing_detects_key_presence`、`media_enabled_roundtrips_in_json`（config）、`disabled_switch_passes_everything_even_with_both_lists`、`media_index_set_syncs_enabled_switch`（blacklist）、`media_enabled_requires_its_own_entry_and_resets_to_off`（bridge）、`settings_dispatch_routes_filter_enabled_through_its_own_entry`（app）、`filter_master_switch_gates_the_whole_section`（assets）；G3 新增 `general_storage_and_cache_paths_share_one_style`、`cache_usage_is_plain_text_and_every_path_shares_one_style`（assets）。
 
 ---
 
@@ -253,7 +253,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **792 个测试**（791 passed + 1 ignored；v1.21.0 收尾时会随版本再核对）。
+- 当前 **793 个测试**（792 passed + 1 ignored；v1.21.0 收尾时会随版本再核对）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ---
