@@ -1395,6 +1395,48 @@ mod tests {
         );
     }
 
+    /// **v1.21.0（G3）**：通用页「数据目录 / 缓存位置」共用 `.path` ——
+    /// 等宽 12.5px、强调色、单行省略、悬停看全路径。两处再各自定义字体就是回退。
+    #[test]
+    fn general_storage_and_cache_paths_share_one_style() {
+        let storage = tag_of(INDEX_HTML, "storage-dir");
+        assert!(storage.starts_with("<button"), "数据目录必须是按钮元素：{storage}");
+        assert!(
+            storage.contains("class=\"path\""),
+            "数据目录必须用 .path（与缓存位置同款）：{storage}"
+        );
+        let cache = tag_of(INDEX_HTML, "lyrics-cache-dir");
+        assert!(cache.contains("class=\"path\""), "缓存位置必须用 .path：{cache}");
+
+        // 唯一样式出处：等宽 + 12.5px + 单行省略 + 强调色
+        let css_start = INDEX_HTML.find(".path {").expect("找不到 .path 样式");
+        let css: String = INDEX_HTML[css_start..].chars().take(400).collect();
+        for needle in [
+            "\"Cascadia Mono\"",
+            "Consolas",
+            "font-size: 12.5px",
+            "white-space: nowrap",
+            "text-overflow: ellipsis",
+            "var(--accent-text)",
+        ] {
+            assert!(css.contains(needle), ".path 样式缺少：{needle}");
+        }
+
+        // 不许再给这两处各开一套字体/字号
+        assert!(!INDEX_HTML.contains("#storage-dir {"), "数据目录不许另开字体");
+        assert!(!INDEX_HTML.contains("#lyrics-cache-dir {"), "缓存位置不许另开字体");
+
+        // 省略后必须能悬停看全路径
+        assert!(
+            INDEX_HTML.contains("el.title = el.textContent"),
+            "数据目录必须回填 title，否则省略后看不到全路径"
+        );
+        assert!(
+            INDEX_HTML.contains("dirEl.title = cacheStats.dir"),
+            "缓存位置必须继续回填 title"
+        );
+    }
+
     /// 收集 `prefix` 之后、下一个 `"` 之前的值（只收标识符形态，跳过动态参数）。
     fn attr_values(html: &str, prefix: &str) -> Vec<String> {
         let mut out = Vec::new();

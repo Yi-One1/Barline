@@ -536,7 +536,8 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 
 .link { color: var(--accent-text); cursor: pointer; text-decoration: none; }
 .link:hover { text-decoration: underline; }
-/* 数据目录的 desc 双类名组合特异性更高，链接色需要显式加回来 */
+/* 歌词「默认目录」仍是 desc 双类名组合，特异性高于 .desc，链接色需要显式加回来；
+   v1.21.0（G3）起「数据目录 / 缓存位置」统一走 .path，不再依赖这条。 */
 .row .desc.link { color: var(--accent-text); cursor: pointer; }
 .row .desc.link:hover { text-decoration: underline; }
 .about-line { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 0; }
@@ -1077,9 +1078,12 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
         <div class="group-head"><h2 class="group-title" data-i18n="general.group.storage">数据与缓存</h2></div>
         <div class="card">
         <div class="row">
-          <div><div class="label" data-i18n="storage.dir">数据目录</div>
+          <div class="field-main">
+            <div class="label" data-i18n="storage.dir">数据目录</div>
+            <!-- v1.21.0（G3）：与「缓存位置」共用 .path —— 等宽、强调色、单行省略、悬停看全路径 -->
+            <button type="button" class="path" id="storage-dir" title="">—</button>
             <div class="desc" data-i18n="storage.dir.desc">默认在程序同级 data 文件夹；更改后重启生效，点路径打开目录。</div>
-            <div class="desc link" id="storage-dir" style="user-select:text">—</div></div>
+          </div>
           <div class="right">
             <button class="btn" id="storage-browse" data-i18n="storage.browse">更改…</button>
             <button class="btn" id="storage-reset" data-i18n="storage.reset">恢复默认</button>
@@ -2397,6 +2401,7 @@ function render() {
   el.textContent = configured && configured !== effective
     ? `${effective}（${t("storage.pending")}：${configured}）`
     : effective;
+  el.title = el.textContent; // G3：单行省略后，悬停看全路径（与缓存位置同口径）
   // v1.19.0（需求 9）：本地歌词默认目录（`<exe 同级>\lyrics`），路径由 Rust 下发
   const defLyrics = document.getElementById("lyrics-default-dir");
   if (defLyrics) {
