@@ -1889,6 +1889,11 @@ impl App {
                 Vec::new()
             }
             Incoming::Set { path, value } => {
+                // v1.21.0（G2）：总开关走专属入口（同步索引 + 即时对账 + 限幅刷新）。
+                // 掉进 apply_set 只会改配置，判定链读不到新值。
+                if path == "media.enabled" {
+                    return self.reduce_filter_enabled(&value);
+                }
                 // v1.13.0：筛选方式切换走专属入口（解析失败丢弃 + 幂等 + 即时对账）。
                 // 必须在两条名单分流之前判——`media.mode` 与它们的判据不重叠，
                 // 但放在前面能让「什么 path 走哪条路」一眼看清。
@@ -2488,6 +2493,36 @@ impl App {
             Effect::Relayout,
             Effect::Media(MediaCommand::Refresh),
         ]
+    }
+
+    /// **媒体筛选总开关**（v1.21.0 / G2）：`media.enabled` 的唯一入口。
+    ///
+    /// 「关闭」是「不做筛选」，不是「清空名单」：两份名单原样保留，只是判定一律放行。
+    /// 收尾链与模式切换一致（幂等 → 改配置 → 同步索引 → 即时对账 → 落盘 + 回推）；
+    /// 关闭时额外推一轮 `MediaCommand::Refresh`——范围突然放宽，媒体线程要尽快把
+    /// 之前被排除的会话重新纳入选择，否则小组件要等更久才出现。
+    fn reduce_filter_enabled(&mut self, value: &serde_json::Value) -> Vec<Effect> {
+        let Some(on) = value.as_bool() else {
+            crate::log_debug!("media.enabled 的值不是布尔，忽略");
+            return Vec::new();
+        };
+        if on == self.config.media.enabled {
+            // 幂等：重复拨同一个位置不写盘、不重推
+            return Vec::new();
+        }
+        self.config.media.enabled = on;
+        self.index.set(&self.config.media);
+        self.sync_list_now();
+        let json = self.settings_state_json();
+        self.settings.push(&json);
+        let mut effects = vec![
+            Effect::SaveConfig(Box::new(self.config.clone())),
+            Effect::Relayout,
+        ];
+        if !on {
+            effects.push(Effect::Media(MediaCommand::Refresh));
+        }
+        effects
     }
 
     /// **筛选方式切换**（v1.13.0）：`media.mode` 的唯一入口。
@@ -4072,6 +4107,7 @@ mod tests {
     #[test]
     fn displayed_session_hit_only_when_the_shown_app_is_blacklisted() {
         let index = MediaIndex::new(&crate::config::MediaConfig {
+            enabled: true, // v1.21.0：总开关默认关，判据测试显式打开
             blacklist: vec!["cloudmusic.exe".to_string()],
             ..Default::default()
         });
@@ -4095,7 +4131,7 @@ mod tests {
     #[test]
     fn displayed_session_hit_follows_whitelist_too() {
         let index = MediaIndex::new(&crate::config::MediaConfig {
-            // v1.13.0：白名单只在白名单模式下生效，必须显式设模式
+            enabled: true,
             mode: crate::config::FilterMode::Whitelist,
             whitelist: vec!["cloudmusic.exe".to_string()],
             ..Default::default()
@@ -4260,6 +4296,40 @@ mod tests {
             !body.contains("MediaCommand::Refresh"),
             "切模式不需要 Refresh；多推一轮 COM 只是白花时间"
         );
+    }
+
+    /// **v1.21.0（G2）接线锁**：`media.enabled` 必须走自己的入口。
+    ///
+    /// 掉进 apply_set 的症状是「开关拨了没反应」：配置改了、页面也重新渲染了，
+    /// 但 MediaIndex 没同步，媒体线程照旧按旧值筛。这条把分流与四步收尾都锁住。
+    #[test]
+    fn settings_dispatch_routes_filter_enabled_through_its_own_entry() {
+        let src = include_str!("app.rs");
+        let start = src.find("Incoming::Set { path, value } =>").expect("找不到 Set 分支");
+        let end = src[start..].find("bridge::apply_set(").expect("找不到 apply_set 调用");
+        let arm = &src[start..start + end];
+        assert!(
+            arm.contains("if path == \"media.enabled\""),
+            "Incoming::Set 必须把 media.enabled 单独分流"
+        );
+        assert!(
+            arm.contains("self.reduce_filter_enabled(&value)"),
+            "media.enabled 必须走 reduce_filter_enabled"
+        );
+
+        let fstart = src.find("fn reduce_filter_enabled(").expect("找不到 reduce_filter_enabled");
+        let rest = &src[fstart + 1..];
+        let fend = rest.find("\n    fn ").expect("reduce_filter_enabled 没有下一个函数");
+        let body = &rest[..fend];
+        for needle in [
+            "self.config.media.enabled = on",
+            "self.index.set(&self.config.media)",
+            "self.sync_list_now()",
+            "Effect::SaveConfig",
+            "Effect::Media(MediaCommand::Refresh)",
+        ] {
+            assert!(body.contains(needle), "reduce_filter_enabled 缺少：{needle}");
+        }
     }
 
     /// **v1.20.0（G5）接线锁**：托盘右键不许再走系统原生菜单——它必须和小组件

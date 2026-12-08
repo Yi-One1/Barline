@@ -943,6 +943,18 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
       <h1 data-i18n="nav.blacklist">媒体筛选</h1>
       <p class="sub" data-i18n="filter.sub">一次只用一种筛选方式。另一份名单会原样保留，但不参与判定。</p>
 
+      <!-- v1.21.0（G2）：总开关。默认关闭；关闭时本页只有它能点，其余全部置灰禁用。 -->
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="filter.group.master">总开关</h2></div>
+        <div class="card">
+          <div class="row">
+            <div><div class="label" data-i18n="filter.enabled">启用媒体筛选</div>
+              <div class="desc" data-i18n="filter.enabled.desc">关闭时不筛选任何应用；下方设置全部禁用，名单与模式仍保留。</div></div>
+            <div class="right"><label class="switch"><input type="checkbox" id="filter-enabled"><span class="track"></span><span class="knob"></span></label></div>
+          </div>
+        </div>
+      </div>
+
       <div class="group">
         <div class="group-head"><h2 class="group-title" data-i18n="filter.group.mode">筛选方式</h2></div>
         <div class="card" id="filter-mode-card">
@@ -1251,6 +1263,9 @@ const I18N = {
     "filter.detected.toWhitelist": "加入白名单", "filter.detected.toBlacklist": "加入黑名单",
     "filter.detected.inList": "已在名单内",
     "filter.detected.already.tip": "已经在当前名单里了。要换到另一份，先切换筛选方式。",
+    "filter.group.master": "总开关",
+    "filter.enabled": "启用媒体筛选",
+    "filter.enabled.desc": "关闭时不筛选任何应用；下方设置全部禁用，名单与模式仍保留。",
     "blacklist.remove": "移除",
     "blacklist.detected.title": "检测到的应用", "blacklist.detected.at": "上次检测：", "blacklist.detected.never": "尚未检测",
     "blacklist.detected.refresh": "刷新", "blacklist.detected.empty": "未检测到正在播放的应用。",
@@ -1391,6 +1406,9 @@ const I18N = {
     "filter.detected.toWhitelist": "Add to whitelist", "filter.detected.toBlacklist": "Add to blacklist",
     "filter.detected.inList": "Already on the list",
     "filter.detected.already.tip": "Already on the current list. Switch the filter mode to use the other one.",
+    "filter.group.master": "Master switch",
+    "filter.enabled": "Enable media filter",
+    "filter.enabled.desc": "When off, nothing is filtered. The settings below are disabled but kept.",
     "blacklist.remove": "Remove",
     "blacklist.detected.title": "Detected apps", "blacklist.detected.at": "Last checked: ", "blacklist.detected.never": "Not checked yet",
     "blacklist.detected.refresh": "Refresh", "blacklist.detected.empty": "No playing apps detected.",
@@ -1477,6 +1495,7 @@ let firstState = true;  // 第一次收到 state：若初始就落在歌词分�
 let detectedApps = [];
 let detectedAt = 0;      // epoch 毫秒；0 = 尚未检测
 let detectedLoaded = false;
+let detectedPending = false; // v1.21.0（G2）：枚举进行中 → 刷新按钮保持置灰（与总开关无关）
 let navApplied = false;  // openSection 一次性导航守卫（P1-03）
 
 const ACTIONS = ["play_pause", "prev", "next", "toggle_lyrics", "mute"];
@@ -1552,6 +1571,7 @@ function requestCacheStats() {
    零定时器：置灰的解除靠 Rust 回推的 mediaApps 消息，不加延时回调。 */
 function requestDetect() {
   detectedLoaded = true;
+  detectedPending = true; // v1.21.0：置灰解除仍只靠 mediaApps / detectFailed 回推
   const btn = document.getElementById("detected-refresh");
   if (btn) btn.disabled = true;
   post({ type: "action", payload: "blacklistEnumerate" });
@@ -1563,6 +1583,42 @@ function requestDetect() {
 function currentMode() {
   const m = state && state.config && state.config.media && state.config.media.mode;
   return m === "whitelist" ? "whitelist" : "blacklist";
+}
+
+/* v1.21.0（G2）：总开关。读配置**单点**（state.config.media.enabled），不另存镜像。 */
+function filterEnabled() {
+  const m = state && state.config && state.config.media;
+  return !!(m && m.enabled);
+}
+
+/* 关闭时整页禁用：除总开关外一律 disabled + `.dimmed`。
+   列表行的 × / 加入按钮由 renderFilterList / renderDetected 按开关状态自行置灰，
+   这里只管静态控件与三张卡片的视觉。
+   ⚠️ 顺序：本函数在 render() 里必须排在 syncResetButtons() 之后——后者按
+   atDefaults 回填「恢复默认设置」的置灰，会覆盖掉这里的强制禁用。 */
+function applyFilterEnabledUI(on) {
+  if (typeof on !== "boolean") on = filterEnabled();
+  const seg = document.getElementById("filter-mode-seg");
+  if (seg) seg.querySelectorAll("button[data-mode]").forEach((b) => { b.disabled = !on; });
+  const modeCard = document.getElementById("filter-mode-card");
+  if (modeCard) modeCard.classList.toggle("dimmed", !on);
+  const input = document.getElementById("filter-input");
+  if (input) input.disabled = !on;
+  ["filter-add", "filter-clear"].forEach((id) => {
+    const b = document.getElementById(id);
+    if (b) b.disabled = !on;
+  });
+  const card = document.getElementById("filter-card");
+  if (card) card.classList.toggle("dimmed", !on);
+  const refresh = document.getElementById("detected-refresh");
+  if (refresh) refresh.disabled = !on || detectedPending;
+  const detectedCard = document.getElementById("detected-card");
+  if (detectedCard) detectedCard.classList.toggle("dimmed", !on);
+  // 本页「恢复默认设置」也一起禁用（关闭时整页不可操作）；打开时交回 syncResetButtons
+  if (!on) {
+    const reset = document.querySelector('#group-blacklist .section-reset');
+    if (reset) reset.disabled = true;
+  }
 }
 
 /* 切换控件的高亮 + 模式说明（#filter-mode-desc 不挂 data-i18n，动态文本）。
@@ -1629,6 +1685,7 @@ function renderFilterList() {
     btn.className = "btn danger";
     btn.textContent = "×";
     btn.title = t("blacklist.remove");
+    btn.disabled = !filterEnabled(); // v1.21.0（G2）：总开关关闭时名单只读
     btn.addEventListener("click", () => set(removePath, entry));
     row.appendChild(span);
     row.appendChild(btn);
@@ -1671,6 +1728,7 @@ function renderDetected() {
     return;
   }
   const white = currentMode() === "whitelist";
+  const on = filterEnabled(); // v1.21.0（G2）：总开关关闭时检测行只看不改
   const media = (state && state.config && state.config.media) || {};
   const list = (white ? media.whitelist : media.blacklist) || [];
   const addPath = white ? "media.whitelist_add" : "media.blacklist_add";
@@ -1706,7 +1764,9 @@ function renderDetected() {
     const btn = document.createElement("button");
     btn.className = "btn";
     btn.textContent = addLabel;
-    if (!a.playable) {
+    if (!on) {
+      btn.disabled = true;
+    } else if (!a.playable) {
       btn.disabled = true;
       btn.title = t("blacklist.detected.unparsed.title");
     } else if (inList) {
@@ -2312,6 +2372,7 @@ function render() {
 
   // 媒体筛选（v1.13.0）：切换控件 + 单卡。每次配置变更回推都重画，
   // 「切模式 / 加入 / 移除」后列表与检测行状态立即跟着变
+  document.getElementById("filter-enabled").checked = !!c.media.enabled;
   renderFilterList();
   renderDetected();
   refreshDetectedAt();
@@ -2353,6 +2414,9 @@ function render() {
 
   // G4：按 Rust 下发的 atDefaults 置灰每节的「恢复默认设置」
   syncResetButtons();
+
+  // v1.21.0（G2）：总开关关掉时整页禁用。必须排在 syncResetButtons 之后。
+  applyFilterEnabledUI(c.media.enabled);
 
   // G5：更新状态文案跟随语言（不重新联网）
   updateUi();
@@ -2645,6 +2709,13 @@ bind("wheel-enabled", "volume.wheel_enabled", "bool");
 bindSeg("volume-step", "volume.step", "num");
 bindSeg("volume-hud", "volume.hud_ms", "int");
 bind("hotkeys-enabled", "hotkeys.enabled", "bool");
+// v1.21.0（G2）：总开关。先本地点一次置灰，不等 Rust 回推 state；回推后 render() 再刷一次。
+bind("filter-enabled", "media.enabled", "bool");
+document.getElementById("filter-enabled").addEventListener("change", (e) => {
+  applyFilterEnabledUI(e.target.checked);
+  renderFilterList();
+  renderDetected();
+});
 bind("autostart", "general.autostart", "bool");
 bindSeg("language", "general.language", "str");
 bind("start-minimized", "general.start_minimized", "bool");
@@ -2804,8 +2875,9 @@ if (window.chrome && chrome.webview) {
       // v1.9.0 / G7：枚举快照落地 + 解除刷新按钮置灰（无延时回调，靠消息回推）
       detectedApps = msg.payload.apps || [];
       detectedAt = msg.payload.at || 0;
+      detectedPending = false;
       const btn = document.getElementById("detected-refresh");
-      if (btn) btn.disabled = false;
+      if (btn) btn.disabled = !filterEnabled();
       renderDetected();
       refreshDetectedAt();
       renderCandidates();
@@ -2813,8 +2885,9 @@ if (window.chrome && chrome.webview) {
       // v1.11.0 / D5：枚举根本没跑起来（媒体服务未启动 / 已退出）。
       // 请求枚举时刷新按钮会被置灰，且解除置灰只靠 mediaApps，所以这里必须补一条
       // 退路，否则按钮永远灰着，用户只能关窗重开设置。
+      detectedPending = false;
       const btn = document.getElementById("detected-refresh");
-      if (btn) btn.disabled = false;
+      if (btn) btn.disabled = !filterEnabled();
     } else if (msg.type === "windowState") {
       setMaximized(!!(msg.payload && msg.payload.maximized));
     } else if (msg.type === "updateState") {

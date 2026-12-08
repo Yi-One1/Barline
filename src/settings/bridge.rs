@@ -526,6 +526,12 @@ pub fn apply_set(cfg: &mut Config, path: &str, value: &Value) -> bool {
             crate::log_warn!("筛选方式切换必须走 reduce_filter_mode，拒绝路径：{path}");
             false
         }
+        // v1.21.0（G2）：总开关与模式切换同一条纪律——必须走 reduce_filter_enabled，
+        // 同样要先同步 MediaIndex，否则判定链读不到新值（症状：开关拨了没反应）。
+        "media.enabled" => {
+            crate::log_warn!("媒体筛选总开关必须走 reduce_filter_enabled，拒绝路径：{path}");
+            false
+        }
         // ---------------- 快捷键 ----------------
         "hotkeys.enabled" => {
             let Some(v) = value.as_bool() else { return false };
@@ -611,7 +617,8 @@ pub fn sections_at_defaults(cfg: &Config) -> Value {
         "group-appearance": cfg.appearance == d.appearance && cfg.ui == d.ui,
         "group-lyrics": cfg.lyrics == d.lyrics,
         "group-volume": cfg.volume == d.volume,
-        "group-blacklist": cfg.media.mode == d.media.mode
+        "group-blacklist": cfg.media.enabled == d.media.enabled
+            && cfg.media.mode == d.media.mode
             && cfg.media.blacklist == d.media.blacklist
             && cfg.media.whitelist == d.media.whitelist,
         "group-hotkeys": hotkeys_at_defaults(&cfg.hotkeys, &d.hotkeys),
@@ -643,6 +650,8 @@ pub fn reset_section(cfg: &mut Config, section: &str) -> bool {
         "group-lyrics" => cfg.lyrics = d.lyrics,
         "group-volume" => cfg.volume = d.volume,
         "group-blacklist" => {
+            // v1.21.0：恢复默认 = 总开关也回到默认关闭（名单一并清空）
+            cfg.media.enabled = d.media.enabled;
             cfg.media.mode = d.media.mode;
             cfg.media.blacklist.clear();
             cfg.media.whitelist.clear();
@@ -896,6 +905,25 @@ mod tests {
             &json!("blur")
         ));
         assert_eq!(c.appearance.background_mode, BackgroundMode::Translucent);
+    }
+
+    /// **v1.21.0（G2）**：`media.enabled` 不许从 `apply_set` 直接写——它会绕过
+    /// 「同步 MediaIndex + 即时对账」。整节恢复默认则必须把开关打回关闭。
+    #[test]
+    fn media_enabled_requires_its_own_entry_and_resets_to_off() {
+        let mut c = Config::default();
+        assert!(!c.media.enabled, "新装默认关闭");
+        assert!(
+            !apply_set(&mut c, "media.enabled", &json!(true)),
+            "apply_set 必须拒绝这条 path"
+        );
+        assert!(!c.media.enabled, "被拒绝的写入不许改动配置");
+
+        c.media.enabled = true;
+        c.media.blacklist = vec!["cloudmusic.exe".into()];
+        assert!(reset_section(&mut c, "group-blacklist"));
+        assert!(!c.media.enabled, "恢复默认 = 总开关回到关闭");
+        assert!(c.media.blacklist.is_empty());
     }
 
     /// v1.1.1：行数固定单行，`lyrics.mode` 不再在白名单里——旧页面/旧脚本的

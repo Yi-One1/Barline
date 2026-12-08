@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-08 · 当前 **v1.20.0** · 测试 **779 个（778 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-09 · 当前 **v1.20.0**（v1.21.0 进行中）· 测试 **791 个（790 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/QuLan-Barline.git` · 分支 **main** |
 | 当前版本 | **v1.20.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（4 处）+ `installer/barline.nsi`，必须同步） |
-| 质量 | 测试 **779 个**（778 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 · release exe ≈ 1.26 MB |
+| 质量 | 测试 **791 个**（790 passed + 1 ignored 联网用例；v1.21.0 进行中的计数）· `clippy -D warnings` 0 警告 · release exe ≈ 1.26 MB |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → `target\nsis\曲栏Barline_v<版本>_setup.exe` + `.sha256`；发布包放 `dist\` |
@@ -84,12 +84,17 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 
 | 组 | 内容 | 状态 |
 |---|---|---|
-| G1 | 媒体筛选名单行显示品牌名（`player_map::display_names()` 经 `state.mediaNames` 下发；进程名进悬停提示；未知进程原样回落）；删除「浏览器进程名」提示与「检测到的应用」小字（中英词条同删） | 已提交，待验收 |
-| G2 | 媒体筛选页统一总开关（`media.enabled`，默认关、关闭整页禁用；老配置有名单自动置开） | 未开始 |
+| G1 | 媒体筛选名单行显示品牌名（`player_map::display_names()` 经 `state.mediaNames` 下发；进程名进悬停提示；未知进程原样回落）；删除「浏览器进程名」提示与「检测到的应用」小字（中英词条同删） | 已验收 |
+| G2 | 媒体筛选页统一总开关（`media.enabled`，默认关、关闭整页禁用；老配置有名单自动置开） | 已提交，待验收 |
 | G3 | 通用页「数据目录 / 缓存位置」字体统一为等宽 + 强调色链接 + 单行省略 | 未开始 |
 
 - **G1 关键点**：`display_name_for_process()` 全等匹配（大小写不敏感）；`display_names()` 按进程名去重（汽水音乐在表内 4 条 → 1 条）；查不到品牌名时 JS 原样显示进程名，**绝不**替换成「未知应用」。
-- 契约测试：`filter_list_shows_brand_names_and_old_hints_are_gone`（`settings/assets.rs`）、`state_json_carries_media_display_names`（`settings/bridge.rs`）、`display_name_for_process_is_exact_and_case_insensitive` + `display_names_dedups_by_process_and_covers_major_players`（`media/player_map.rs`）。
+- **G2 关键点**：
+  - `MediaConfig.enabled`（默认 `false`）→ `MediaIndex.enabled`（`AtomicBool`）→ `is_filtered()` 首行早退放行。判定热路径只多读一个原子量。
+  - 写入只走 `app::reduce_filter_enabled`（幂等 → 改配置 → `index.set` → `sync_list_now` → 落盘 + 回推；**关闭时**额外推一轮 `MediaCommand::Refresh` 把范围放宽后的会话尽快捡回来）。`bridge::apply_set` 显式拒绝 `media.enabled`（纵深防御）。
+  - **迁移**：`Config::load` 看**原始 JSON 有没有这个键**——缺字段且任一名单非空 → 一次性回填 `true` 并落盘；字段存在为 `false` 时永不再回填（用户主动关闭要算数）。
+  - 页面：顶部「总开关」独立一组；关闭时筛选方式 / 名单增删清空 / 检测刷新 / 本页「恢复默认设置」全部 disabled + `.dimmed`，只有开关可点。`applyFilterEnabledUI` 在 `render()` 里必须排在 `syncResetButtons()` 之后（否则「恢复默认」又被点亮）。
+- 契约测试：G1 见 §1.5 上一版；G2 新增 `media_enabled_defaults_off_and_backfills_only_for_legacy_lists`、`media_enabled_field_missing_detects_key_presence`、`media_enabled_roundtrips_in_json`（config）、`disabled_switch_passes_everything_even_with_both_lists`、`media_index_set_syncs_enabled_switch`（blacklist）、`media_enabled_requires_its_own_entry_and_resets_to_off`（bridge）、`settings_dispatch_routes_filter_enabled_through_its_own_entry`（app）、`filter_master_switch_gates_the_whole_section`（assets）。
 
 ---
 
@@ -247,7 +252,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **779 个测试**（778 passed + 1 ignored）。
+- 当前 **791 个测试**（790 passed + 1 ignored；v1.21.0 收尾时会随版本再核对）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ---

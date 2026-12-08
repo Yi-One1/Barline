@@ -13,6 +13,7 @@
 //! 数值唯一定义处在 [`crate::config::defaults::limits`]，这里一律 `limits::` 引用。
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::config::defaults::limits;
@@ -263,6 +264,9 @@ pub fn matches_entry(entry: &str, key: &str) -> bool {
 /// **单读者（媒体线程）+ 写极少（配置变更）**，`Mutex` 足够。
 /// 实现铁律：先取快照（释放锁）→ 再算 → 绝不嵌套持锁。
 pub struct MediaIndex {
+    /// **总开关**（v1.21.0 / G2）：`false` 时 [`is_filtered`](Self::is_filtered)
+    /// 一律放行，两份名单原样保留。判定热路径只读一个原子量，不加锁。
+    enabled: AtomicBool,
     /// **当前生效的筛选方式**（v1.13.0）。切换后两份表都还在，只有这一档参与判定。
     mode: Mutex<FilterMode>,
     blacklist: Mutex<Vec<String>>,
@@ -281,6 +285,7 @@ impl MediaIndex {
     /// 的值——「UI 显示 = 判定 = 用户手输」三者同源的另一半保证。
     pub fn new(cfg: &MediaConfig) -> Arc<Self> {
         Arc::new(Self {
+            enabled: AtomicBool::new(cfg.enabled),
             mode: Mutex::new(cfg.mode),
             blacklist: Mutex::new(normalize_list(&cfg.blacklist)),
             whitelist: Mutex::new(normalize_list(&cfg.whitelist)),
@@ -293,6 +298,7 @@ impl MediaIndex {
     /// 否则会用旧表把刚学到的名字盖掉（ARCH-G7 §5.6 顺序陷阱）。
     /// 输入表同样先归一化（幂等：正常调用方传来的已是归一化值，无额外成本）。
     pub fn set(&self, cfg: &MediaConfig) {
+        self.enabled.store(cfg.enabled, Ordering::Relaxed);
         *self.mode.lock().unwrap() = cfg.mode;
         *self.blacklist.lock().unwrap() = normalize_list(&cfg.blacklist);
         *self.whitelist.lock().unwrap() = normalize_list(&cfg.whitelist);
@@ -302,6 +308,11 @@ impl MediaIndex {
     /// 当前生效的筛选方式。
     pub fn mode(&self) -> FilterMode {
         *self.mode.lock().unwrap()
+    }
+
+    /// 总开关当前状态（v1.21.0 / G2）。
+    pub fn enabled(&self) -> bool {
+        self.enabled.load(Ordering::Relaxed)
     }
 
     /// 三级身份解析。**每轮 tick 都会调**。
@@ -316,6 +327,7 @@ impl MediaIndex {
     /// `true` = 不接管（不渲染、不查歌词、不响应播控）。按**当前模式**二选一，
     /// 另一份名单完全不参与——这正是「切换控件」的语义基础：
     ///
+    /// * 总开关 `enabled == false`（v1.21.0）：**一律放行**，两份名单原样保留。
     /// * `Blacklist`：命中黑名单 → 过滤；名单为空 → 谁都不排除。
     /// * `Whitelist`：名单为空 → 功能未启用（全部放行）；非空 → **只放行名单内的**。
     ///
@@ -327,6 +339,10 @@ impl MediaIndex {
     ///
     /// **媒体线程每轮 tick 都会调**：纯内存、无 IO、无 COM（本模块铁律）。
     pub fn is_filtered(&self, process_name: &str, aumid: &str) -> bool {
+        // v1.21.0（G2）：总开关关闭 = 不筛选任何应用。放在最前面，连身份解析都省掉。
+        if !self.enabled() {
+            return false;
+        }
         let id = self.identity(process_name, aumid);
         match self.mode() {
             FilterMode::Blacklist => {
@@ -661,6 +677,7 @@ mod tests {
     fn media_index_matches_three_tiers() {
         // ① 缓存级：aumid 在缓存 → real.exe → 命中
         let mut hit_cfg = MediaConfig::default();
+        hit_cfg.enabled = true; // v1.21.0：总开关默认关，判据测试必须显式打开
         hit_cfg.app_names.insert("publisher.app!id".into(), "real.exe".into());
         hit_cfg.blacklist = vec!["real.exe".into()];
         let idx = MediaIndex::new(&hit_cfg);
@@ -670,6 +687,7 @@ mod tests {
         // ② 表级：网易云在静态表（真实调用路径里 process_name 来自 player_map::resolve）
         let resolved = player_map::resolve("NeteaseCloudMusic!App");
         let cfg = MediaConfig {
+            enabled: true,
             blacklist: vec!["cloudmusic".into()],
             ..Default::default()
         };
@@ -684,6 +702,7 @@ mod tests {
 
         // ③ 末段级：表外 win32，AUMID 就是 exe 名
         let cfg = MediaConfig {
+            enabled: true,
             blacklist: vec!["foo.exe".into()],
             ..Default::default()
         };
@@ -697,6 +716,7 @@ mod tests {
     #[test]
     fn media_index_set_replaces_and_learn_promotes_to_cache() {
         let cfg = MediaConfig {
+            enabled: true,
             blacklist: vec!["a.exe".into()],
             ..Default::default()
         };
@@ -720,6 +740,7 @@ mod tests {
     #[test]
     fn media_config_roundtrip_keeps_identity() {
         let mut cfg = MediaConfig {
+            enabled: true,
             blacklist: vec!["learned.exe".into()],
             ..Default::default()
         };
@@ -773,6 +794,7 @@ mod tests {
     #[test]
     fn is_filtered_with_empty_whitelist_only_uses_blacklist() {
         let cfg = MediaConfig {
+            enabled: true,
             blacklist: vec!["cloudmusic.exe".into()],
             ..Default::default()
         };
@@ -792,6 +814,7 @@ mod tests {
         // v1.13.0：白名单**只在 mode == Whitelist 时**参与判定，所以这里必须显式设模式。
         // 反过来也说明「填了白名单就自动生效」的旧语义已不存在。
         let cfg = MediaConfig {
+            enabled: true,
             mode: crate::config::FilterMode::Whitelist,
             whitelist: vec!["cloudmusic.exe".into(), "spotify".into()],
             ..Default::default()
@@ -807,6 +830,7 @@ mod tests {
         // 黑白都非空：白名单模式下**黑名单完全不参与**——名单外的应用一律过滤，
         // 名单内的放行（即使它同时还在黑名单里，因为此刻黑名单不生效）。
         let mut cfg = MediaConfig {
+            enabled: true,
             mode: crate::config::FilterMode::Whitelist,
             whitelist: vec!["cloudmusic.exe".into()],
             blacklist: vec!["spotify.exe".into()],
@@ -842,6 +866,7 @@ mod tests {
     #[test]
     fn is_filtered_treats_unresolvable_identity_as_outside_when_whitelist_active() {
         let cfg = MediaConfig {
+            enabled: true,
             mode: crate::config::FilterMode::Whitelist,
             whitelist: vec!["cloudmusic.exe".into()],
             ..Default::default()
@@ -861,6 +886,7 @@ mod tests {
 
         // 只填空名单但不切模式 → 仍然不生效（旧语义是"填了就生效"，v1.13.0 改了）
         let mut cfg = MediaConfig {
+            enabled: true,
             whitelist: vec!["cloudmusic.exe".into()],
             ..Default::default()
         };
@@ -879,6 +905,7 @@ mod tests {
 
         // 手改 json 让同一应用两边都有 → **允许重叠**，按当前模式判定
         let cfg = MediaConfig {
+            enabled: true,
             mode: crate::config::FilterMode::Whitelist,
             blacklist: vec!["cloudmusic.exe".into()],
             whitelist: vec!["cloudmusic.exe".into()],
@@ -892,6 +919,52 @@ mod tests {
         assert!(
             idx.is_filtered("QQMusic.exe", "QQMusic.exe"),
             "白名单模式：名单外 → 过滤"
+        );
+    }
+
+    /// **v1.21.0（G2）**：总开关关闭 = 一份名单都不生效，两档都一样放行。
+    #[test]
+    fn disabled_switch_passes_everything_even_with_both_lists() {
+        let cfg = MediaConfig {
+            enabled: false,
+            mode: crate::config::FilterMode::Whitelist,
+            blacklist: vec!["cloudmusic.exe".into()],
+            whitelist: vec!["spotify.exe".into()],
+            ..Default::default()
+        };
+        let idx = MediaIndex::new(&cfg);
+        assert!(!idx.enabled());
+        assert!(
+            !idx.is_filtered("cloudmusic.exe", "NeteaseCloudMusic!App"),
+            "关闭时黑名单命中也不筛"
+        );
+        assert!(
+            !idx.is_filtered("QQMusic.exe", "QQMusic.exe"),
+            "关闭时白名单外也不筛"
+        );
+    }
+
+    /// 开关走 `set` 整组同步：媒体线程下一轮 tick 就能看到，不必重启。
+    #[test]
+    fn media_index_set_syncs_enabled_switch() {
+        let idx = MediaIndex::new(&MediaConfig::default());
+        assert!(!idx.enabled(), "新装默认关闭");
+
+        let mut cfg = MediaConfig {
+            enabled: true,
+            blacklist: vec!["cloudmusic.exe".into()],
+            ..Default::default()
+        };
+        idx.set(&cfg);
+        assert!(idx.enabled());
+        assert!(idx.is_filtered("cloudmusic.exe", "NeteaseCloudMusic!App"));
+
+        cfg.enabled = false;
+        idx.set(&cfg);
+        assert!(!idx.enabled());
+        assert!(
+            !idx.is_filtered("cloudmusic.exe", "NeteaseCloudMusic!App"),
+            "关掉开关后同一份名单立即失效"
         );
     }
 

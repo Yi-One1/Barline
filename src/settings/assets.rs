@@ -1315,6 +1315,86 @@ mod tests {
         );
     }
 
+    /// **v1.21.0（G2）**：媒体筛选总开关在位；关闭时整页（含检测列表与恢复默认）禁用。
+    ///
+    /// 只有开关画在页面上是不够的：漏掉 `applyFilterEnabledUI` 的调用、或调用
+    /// 排在 `syncResetButtons` 之前，症状分别是「关了照样能点」和「恢复默认又亮起来」。
+    #[test]
+    fn filter_master_switch_gates_the_whole_section() {
+        // ① 开关本体 + 配置路径 + 各一张中英词条
+        assert!(
+            INDEX_HTML.contains("id=\"filter-enabled\""),
+            "缺少总开关 #filter-enabled"
+        );
+        assert!(
+            INDEX_HTML.contains("bind(\"filter-enabled\", \"media.enabled\", \"bool\")"),
+            "总开关必须绑定 media.enabled"
+        );
+        assert!(
+            INDEX_HTML.contains("document.getElementById(\"filter-enabled\").checked = !!c.media.enabled"),
+            "render() 必须按配置回填总开关"
+        );
+        for (key, zh, en) in [
+            ("filter.group.master", "总开关", "Master switch"),
+            ("filter.enabled", "启用媒体筛选", "Enable media filter"),
+            ("filter.enabled.desc", "关闭时不筛选任何应用", "When off, nothing is filtered"),
+        ] {
+            assert!(INDEX_HTML.contains(&format!("\"{key}\": \"{zh}")), "zh 缺词条：{key}");
+            assert!(INDEX_HTML.contains(&format!("\"{key}\": \"{en}")), "en 缺词条：{key}");
+        }
+
+        // ② 禁用函数必须覆盖：模式分段 / 输入框 / 添加 / 清空 / 检测刷新 / 本页恢复默认
+        let fstart = INDEX_HTML
+            .find("function applyFilterEnabledUI(on)")
+            .expect("缺少 applyFilterEnabledUI");
+        let body: String = INDEX_HTML[fstart..].chars().take(4000).collect();
+        for needle in [
+            "filter-mode-seg",
+            "filter-mode-card",
+            "filter-input",
+            "filter-add",
+            "filter-clear",
+            "detected-refresh",
+            "detected-card",
+            "#group-blacklist .section-reset",
+            "classList.toggle(\"dimmed\"",
+        ] {
+            assert!(body.contains(needle), "applyFilterEnabledUI 漏了：{needle}");
+        }
+
+        // ③ 调用顺序：必须在 syncResetButtons 之后（否则恢复默认按钮又被点亮）
+        let sync_at = INDEX_HTML
+            .find("  syncResetButtons();")
+            .expect("render() 里找不到 syncResetButtons()");
+        let apply_at = INDEX_HTML
+            .find("applyFilterEnabledUI(c.media.enabled);")
+            .expect("render() 没调用 applyFilterEnabledUI");
+        assert!(
+            apply_at > sync_at,
+            "applyFilterEnabledUI 必须排在 syncResetButtons 之后"
+        );
+
+        // ④ 动态行也要跟着开关走
+        assert!(
+            INDEX_HTML.contains("btn.disabled = !filterEnabled();"),
+            "名单行的 × 必须按总开关置灰"
+        );
+        let rstart = INDEX_HTML
+            .find("function renderDetected()")
+            .expect("找不到 renderDetected");
+        let rbody: String = INDEX_HTML[rstart..].chars().take(4000).collect();
+        assert!(
+            rbody.contains("const on = filterEnabled()") && rbody.contains("if (!on)"),
+            "检测行的「加入」按钮必须按总开关置灰"
+        );
+
+        // ⑤ 枚举回推解除置灰时也要看总开关（否则关着开关也会被点亮）
+        assert!(
+            INDEX_HTML.contains("if (btn) btn.disabled = !filterEnabled();"),
+            "mediaApps / detectFailed 解除置灰必须尊重总开关"
+        );
+    }
+
     /// 收集 `prefix` 之后、下一个 `"` 之前的值（只收标识符形态，跳过动态参数）。
     fn attr_values(html: &str, prefix: &str) -> Vec<String> {
         let mut out = Vec::new();

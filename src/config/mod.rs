@@ -355,6 +355,14 @@ pub struct StorageConfig {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MediaConfig {
+    /// **媒体筛选总开关**（v1.21.0 / G2）。`false` = 彻底不做筛选（所有应用都接管），
+    /// 两份名单原样保留；只有 `true` 才按 `mode` 判定。
+    ///
+    /// 默认 `false`（新装即关闭）。老配置的 JSON 里没有这个字段时，
+    /// `Config::load` 会在「任一名单非空」的情况下一次性回填为 `true`
+    /// （= 有名单就视为已启用），避免升级后用户原有筛选突然失效；回填后立即落盘，
+    /// 之后用户主动关掉就是关掉，不会被再次打开。
+    pub enabled: bool,
     /// **当前生效的筛选方式**（v1.13.0）。默认 `Blacklist`——老配置没有这个字段时
     /// 反序列化即为黑名单模式，行为与 v1.12.0 及更早逐字节一致（无迁移、无破坏）。
     pub mode: FilterMode,
@@ -439,6 +447,14 @@ impl Config {
                         crate::log_warn!("迁移后的配置保存失败：{e}");
                     }
                 }
+                // v1.21.0（G2）：老配置没有 `media.enabled` 时，按「有名单就视为已启用」
+                // 一次性回填。判据必须看**原始 JSON 字段是否存在**——只看名单非空的话，
+                // 用户主动关掉开关后每次启动都会被重新打开。
+                let enabled_backfilled =
+                    backfill_media_enabled(&mut cfg, media_enabled_field_missing(&raw));
+                if enabled_backfilled {
+                    crate::log_info!("media.enabled 字段缺失且名单非空，已回填为启用（v1.21.0 迁移）");
+                }
                 // v1.9.0（G7）：黑名单 + 真实名缓存归一化。手改 json 也安全——
                 // 坏值静默丢弃，不 panic、不弹窗。**顺序必须"先 normalize 后 save"**
                 // （反了会把未归一化的脏表写回磁盘，ARCH-G7 §3.3 / R12）。
@@ -451,6 +467,7 @@ impl Config {
                 if bl != cfg.media.blacklist
                     || wl != cfg.media.whitelist
                     || an != cfg.media.app_names
+                    || enabled_backfilled
                 {
                     crate::log_info!(
                         "media 已归一化：blacklist {} → {} 条，whitelist {} → {} 条，app_names {} → {} 条",
@@ -500,6 +517,32 @@ impl Config {
     }
 }
 
+/// v1.21.0（G2）：原始 JSON 里是否存在 `media.enabled` 字段。
+///
+/// 迁移判据必须是「字段缺失」，不能只看「名单非空」：否则用户主动关掉开关后，
+/// 每次启动都会被名单重新打开。解析失败（配置已损坏）按「字段存在」处理，
+/// 交给损坏分支兜底，不在迁移里猜。
+fn media_enabled_field_missing(raw: &[u8]) -> bool {
+    match serde_json::from_slice::<serde_json::Value>(raw) {
+        Ok(v) => v.get("media").and_then(|m| m.get("enabled")).is_none(),
+        Err(_) => false,
+    }
+}
+
+/// v1.21.0（G2）：字段缺失且任一名单非空 → 回填为启用（保住老用户的筛选意图）。
+///
+/// 返回是否发生回填；调用方据此落盘，保证只回填一次。
+fn backfill_media_enabled(cfg: &mut Config, field_missing: bool) -> bool {
+    if !field_missing || cfg.media.enabled {
+        return false;
+    }
+    if cfg.media.blacklist.is_empty() && cfg.media.whitelist.is_empty() {
+        return false;
+    }
+    cfg.media.enabled = true;
+    true
+}
+
 fn backup_bad_config(path: &PathBuf) {
     let stamp = crate::log::timestamp_compact();
     let backup = path.with_file_name(format!("config.bad.{stamp}.json"));
@@ -542,6 +585,70 @@ mod tests {
         let cfg: Config = serde_json::from_str(old).expect("老配置必须能反序列化");
         assert_eq!(cfg.media.mode, FilterMode::Blacklist);
         assert_eq!(cfg.media.blacklist, vec!["cloudmusic.exe".to_string()]);
+    }
+
+    /// **v1.21.0（G2）**：总开关默认关闭；老配置缺字段时**只在名单非空**才回填，
+    /// 用户显式关掉（字段存在为 false）绝不被名单重新打开。
+    #[test]
+    fn media_enabled_defaults_off_and_backfills_only_for_legacy_lists() {
+        // 缺字段 + 名单为空 → 保持关闭，也不落盘
+        let mut cfg: Config =
+            serde_json::from_str(r#"{"media":{"blacklist":[],"whitelist":[]}}"#).expect("合法");
+        assert!(!cfg.media.enabled, "缺字段时默认必须是关闭");
+        assert!(!backfill_media_enabled(&mut cfg, true), "空名单不该回填");
+        assert!(!cfg.media.enabled);
+
+        // 缺字段 + 黑名单非空 → 回填（老用户筛选不能突然失效）
+        let mut cfg: Config = serde_json::from_str(
+            r#"{"media":{"blacklist":["cloudmusic.exe"],"whitelist":[]}}"#,
+        )
+        .expect("合法");
+        assert!(backfill_media_enabled(&mut cfg, true));
+        assert!(cfg.media.enabled);
+
+        // 缺字段 + 只有白名单非空 → 同样回填
+        let mut cfg: Config =
+            serde_json::from_str(r#"{"media":{"blacklist":[],"whitelist":["spotify.exe"]}}"#)
+                .expect("合法");
+        assert!(backfill_media_enabled(&mut cfg, true));
+
+        // 字段存在（用户主动关掉）→ 名单再长也不回填，否则每次启动都会被打开
+        let mut cfg: Config = serde_json::from_str(
+            r#"{"media":{"enabled":false,"blacklist":["cloudmusic.exe"]}}"#,
+        )
+        .expect("合法");
+        assert!(!backfill_media_enabled(&mut cfg, false));
+        assert!(!cfg.media.enabled);
+    }
+
+    /// 迁移判据看「原始 JSON 有没有这个键」，不看反序列化后的值。
+    #[test]
+    fn media_enabled_field_missing_detects_key_presence() {
+        assert!(media_enabled_field_missing(
+            br#"{"media":{"blacklist":["a.exe"]}}"#
+        ));
+        assert!(!media_enabled_field_missing(
+            br#"{"media":{"enabled":false,"blacklist":["a.exe"]}}"#
+        ));
+        assert!(
+            media_enabled_field_missing(br#"{}"#),
+            "没有 media 对象也算字段缺失（此时名单必为空，不会回填）"
+        );
+        assert!(
+            !media_enabled_field_missing(b"not json"),
+            "损坏配置交给备份+默认值分支，不在迁移里猜"
+        );
+    }
+
+    /// 开关要跟着配置落盘，且能读回来（手改 json 写成 true 也认）。
+    #[test]
+    fn media_enabled_roundtrips_in_json() {
+        let mut cfg = Config::default();
+        cfg.media.enabled = true;
+        let s = serde_json::to_string(&cfg).expect("序列化失败");
+        assert!(s.contains("\"enabled\":true"), "落盘必须带 enabled：{s}");
+        let back: Config = serde_json::from_str(&s).expect("反序列化失败");
+        assert!(back.media.enabled);
     }
 
     /// `FilterMode` 在 JSON 里是 `snake_case` 字符串，与前端发的取值逐字一致；

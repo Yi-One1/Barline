@@ -3318,6 +3318,7 @@ mod g7_blacklist_regression {
 
         // 托盘拉黑 → index.set 整组替换 → 下一轮主循环立即识别
         let cfg = crate::config::MediaConfig {
+            enabled: true, // v1.21.0：总开关默认关，判定测试显式打开
             blacklist: vec!["cloudmusic.exe".into()],
             ..Default::default()
         };
@@ -3340,6 +3341,7 @@ mod g7_blacklist_regression {
 
         // 切到白名单模式，名单里只有网易云 → 正在缓存的 Spotify 立刻变「不该接管」
         let mut cfg = crate::config::MediaConfig {
+            enabled: true,
             mode: crate::config::FilterMode::Whitelist,
             whitelist: vec!["cloudmusic.exe".into()],
             ..Default::default()
@@ -3443,6 +3445,7 @@ mod g8_multi_session {
     /// 保证测试用的是与生产完全同源的三级回退判定，不是手写布尔。
     fn blacklist_index(entries: &[&str]) -> Arc<MediaIndex> {
         let cfg = crate::config::MediaConfig {
+            enabled: true,
             blacklist: entries.iter().map(|s| s.to_string()).collect(),
             ..Default::default()
         };
