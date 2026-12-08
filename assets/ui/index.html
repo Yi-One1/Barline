@@ -357,7 +357,14 @@ h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01e
   gap: var(--s3); padding: var(--s3) var(--s4) 0;
   font-size: 12.5px; font-weight: 600; color: var(--text-2);
 }
-.sec > .list + .row { border-top: 1px solid var(--border); }
+/* v1.21.0（G5 回修）：段里的列表自成一块——左右与卡片内边距对齐（16px），
+   上下各留 12px 呼吸（最后一段补底部），行间距放宽到 8px；列表与下方
+   「进程名 + 添加」行之间不再画分隔线，靠留白分组，免得横线压在列表胶囊下面。 */
+.sec > .list { padding: var(--s3) var(--s4) 0; gap: var(--s2); }
+.sec > .list:last-child { padding-bottom: var(--s3); }
+/* 行内也松一档：8 / 12（原 6 / 10 配 12px 等宽字太挤，检测行还是两行）。 */
+.sec > .list .item { padding: var(--s2) var(--s3); }
+.sec > .list + .row { border-top: 0; padding-top: var(--s2); }
 .row {
   display: flex; align-items: center; justify-content: space-between;
   gap: var(--s4); padding: var(--s3) var(--s4); min-height: 48px;

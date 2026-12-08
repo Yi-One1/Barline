@@ -2121,6 +2121,22 @@ mod tests {
             "段与段之间必须有分隔线"
         );
         assert!(INDEX_HTML.contains(".sec-head {"), "缺段标题样式");
+
+        // ⑤ 段内列表：左右 16px 内边距、上下留白、末段补底（验收回修「间距不好看」）
+        assert!(
+            INDEX_HTML.contains(
+                ".sec > .list { padding: var(--s3) var(--s4) 0; gap: var(--s2); }"
+            ),
+            "段内列表必须左右与卡片内边距对齐、上下留白"
+        );
+        assert!(
+            INDEX_HTML.contains(".sec > .list:last-child { padding-bottom: var(--s3); }"),
+            "最后一段的列表要补底部内边距，不能贴卡片下沿"
+        );
+        assert!(
+            INDEX_HTML.contains(".sec > .list + .row { border-top: 0; padding-top: var(--s2); }"),
+            "列表与输入行之间靠留白分组，不再画分隔线"
+        );
     }
 
     /// v1.21.0（G4 回修）：三处「总开关」的文案统一成短名，旧的长句必须彻底消失。
