@@ -2042,6 +2042,11 @@ impl App {
     /// 自启注册表、DWM、热键重绑、语言 / 托盘、小组件可见性、背景重采样。
     fn reduce_reset_section(&mut self, section: &str) -> Vec<Effect> {
         // 「通用」含开机自启动：先写注册表，失败就整体放弃，避免配置与系统不一致。
+        //
+        // v1.21.0（G6）：「通用」现在是整页判据，数据目录也在里面。自定义过目录时，
+        // 走与「选择数据目录」完全相同的弹窗（迁移？删旧目录？），选项存进 pending，
+        // 重启后由 `storage::init_from_config` 执行——运行中搬目录会损坏缓存。
+        let mut storage_prompt: Option<(bool, bool, &'static str)> = None;
         if section == "group-general" {
             let default_autostart = Config::default().general.autostart;
             if self.config.general.autostart != default_autostart
@@ -2051,12 +2056,41 @@ impl App {
                 return Vec::new();
             }
             // v1.19.0 / G4b：隐藏小组件功能已整体删除，这里不再需要复位运行期隐藏标记。
+            if !self.config.storage.data_dir.is_empty() {
+                let (caption, q_migrate, q_delete, done) = match self.lang {
+                    Lang::Zh => (
+                        "数据目录",
+                        "是否把当前目录中的文件迁回默认目录？\n（选「否」则默认目录从空开始）",
+                        "是否删除当前目录整个文件夹？\n（删干净；config.json 等配置文件永远保留）",
+                        "已保存数据目录，重启曲栏后生效",
+                    ),
+                    Lang::En => (
+                        "Data folder",
+                        "Migrate files back to the default folder?\n(No = default starts empty)",
+                        "Delete the current folder entirely?\n(config.json is always kept)",
+                        "Data folder saved. Restart Barline to apply",
+                    ),
+                };
+                let (migrate, delete) = self.ask_migrate_delete(caption, q_migrate, q_delete);
+                storage_prompt = Some((migrate, delete, done));
+            }
         }
         if !crate::settings::bridge::reset_section(&mut self.config, section) {
             crate::log_debug!("设置页请求了不可恢复的分区：{section}");
             return Vec::new();
         }
         crate::log_info!("设置页：恢复默认分区 {section}");
+
+        if let Some((migrate, delete, done)) = storage_prompt {
+            self.config.storage.pending_migrate = migrate;
+            self.config.storage.pending_delete_old = delete;
+            crate::log_info!(
+                "恢复「通用」默认设置：数据目录改回默认（迁移={migrate} 删除原文件={delete}）"
+            );
+            // 与「选择数据目录」同序：先 toast，函数末尾再回推 state。
+            self.settings
+                .push(&crate::settings::bridge::toast_json("info", done));
+        }
 
         let mut effects = vec![
             Effect::Relayout,
@@ -5348,6 +5382,32 @@ mod tests {
         assert!(
             done_body.contains("ensure_wheel_hook()"),
             "菜单收起后必须把滚轮钩子挂回去，否则要移出去再进来才恢复"
+        );
+    }
+
+    /// **v1.21.0（G6）接线锁**：通用页「恢复默认设置」也要把数据目录带回默认。
+    ///
+    /// 数据目录运行中搬会损坏缓存，所以不能只改配置：必须复用「选择数据目录」那套
+    /// 迁移 / 删旧目录弹窗，把选项写进 pending，重启后由存储层执行。
+    #[test]
+    fn general_reset_prompts_for_storage_migration() {
+        let src = include_str!("app.rs");
+        let start = src.find("fn reduce_reset_section").expect("缺 reduce_reset_section");
+        let rest = &src[start..];
+        let end = rest.find("\n    }\n").expect("函数没有闭合");
+        let body = &rest[..end];
+
+        assert!(
+            body.contains("data_dir"),
+            "通用页恢复默认必须判断数据目录"
+        );
+        assert!(
+            body.contains("ask_migrate_delete"),
+            "自定义过数据目录时必须弹迁移 / 删旧目录选项"
+        );
+        assert!(
+            body.contains("pending_migrate") && body.contains("pending_delete_old"),
+            "弹窗结果要写进 pending，重启后执行"
         );
     }
 

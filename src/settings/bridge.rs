@@ -607,8 +607,8 @@ pub fn action_name(a: crate::event::HotkeyAction) -> &'static str {
 
 /// 各分区是否已经全部等于默认值（v1.16.0 / G4）。
 ///
-/// 只比较「恢复默认」会动的项：
-/// - `通用` 不含数据目录（storage 有独立的「恢复默认」）；
+/// 只比较「恢复默认」会动的项（v1.21.0 / G6：判据完全按页面走）：
+/// - `通用` **含数据目录**（`storage.data_dir` 是这一页的一部分）；
 /// - `媒体筛选` 不含 `app_names` 实测缓存；
 /// - `快捷键` 不含 `hotkeys_version` / `conflict_notified` 两个内部标记。
 pub fn sections_at_defaults(cfg: &Config) -> Value {
@@ -622,7 +622,8 @@ pub fn sections_at_defaults(cfg: &Config) -> Value {
             && cfg.media.blacklist == d.media.blacklist
             && cfg.media.whitelist == d.media.whitelist,
         "group-hotkeys": hotkeys_at_defaults(&cfg.hotkeys, &d.hotkeys),
-        "group-general": cfg.general == d.general,
+        "group-general": cfg.general == d.general
+            && cfg.storage.data_dir == d.storage.data_dir,
         "group-about": true,
     })
 }
@@ -639,7 +640,8 @@ fn hotkeys_at_defaults(h: &crate::config::HotkeyConfig, d: &crate::config::Hotke
 /// 把某一节恢复出厂默认值（v1.16.0 / G4）。只动这一节的配置。
 ///
 /// 系统侧副作用（自启注册表、热键重绑、DWM、重绘）由 `App` 在调用后处理。
-/// 数据目录与 `app_names` 缓存不参与；`group-about` / 未知分区返回 `false`。
+/// v1.21.0（G6）：`通用` 是整页判据，数据目录也一起回默认（空 = 默认根）；
+/// `app_names` 实测缓存不参与；`group-about` / 未知分区返回 `false`。
 pub fn reset_section(cfg: &mut Config, section: &str) -> bool {
     let d = Config::default();
     match section {
@@ -657,7 +659,12 @@ pub fn reset_section(cfg: &mut Config, section: &str) -> bool {
             cfg.media.whitelist.clear();
         }
         "group-hotkeys" => cfg.hotkeys = d.hotkeys,
-        "group-general" => cfg.general = d.general,
+        "group-general" => {
+            cfg.general = d.general;
+            // v1.21.0（G6）：数据目录属于这一页，恢复默认要一起回默认根。
+            // 迁移 / 删旧目录的弹窗与 pending 标记由 `App` 负责。
+            cfg.storage.data_dir = d.storage.data_dir.clone();
+        }
         _ => return false,
     }
     true
@@ -805,20 +812,24 @@ mod tests {
         assert!(c.media.blacklist.is_empty() && c.media.whitelist.is_empty());
         assert_eq!(c.media.app_names.len(), 1, "app_names 是实测缓存");
 
-        // 通用：数据目录不动；新开关回到默认（启动时最小化=开）
+        // 通用：整页恢复（含数据目录回默认根）；实测缓存不参与
         assert!(reset_section(&mut c, "group-general"));
         assert!(!c.general.autostart);
         assert!(c.general.start_minimized, "整节恢复必须把「启动时最小化」打回默认开");
-        assert_eq!(c.storage.data_dir, "D:\\data");
+        assert_eq!(
+            c.storage.data_dir, "",
+            "v1.21.0（G6）：数据目录属于「通用」页，恢复默认要一起回默认根"
+        );
+        assert_eq!(c.media.app_names.len(), 1, "实测缓存不属于任何一页");
 
         // 关于 / 未知分区拒绝
         assert!(!reset_section(&mut c, "group-about"));
         assert!(!reset_section(&mut c, "nope"));
     }
 
-    /// v1.16.0 / G4：置灰判据只比「恢复默认」会动的项。
+    /// v1.16.0 / G4，v1.21.0 / G6 改为**纯页面级**：置灰判据 = 这一页是否全部等于默认。
     #[test]
-    fn sections_at_defaults_ignores_storage_and_learned_cache() {
+    fn sections_at_defaults_is_page_level() {
         let mut c = Config::default();
         let d = sections_at_defaults(&c);
         for g in [
@@ -833,11 +844,18 @@ mod tests {
             assert_eq!(d[g], json!(true), "默认配置下 {g} 应为 true");
         }
 
+        // 数据目录属于「通用」页：改了就置灰按钮要亮起来（v1.21.0 / G6）
         c.storage.data_dir = "D:\\data".into();
         assert_eq!(
             sections_at_defaults(&c)["group-general"],
+            json!(false),
+            "数据目录是「通用」页内容，必须参与判据"
+        );
+        assert!(reset_section(&mut c, "group-general"));
+        assert_eq!(
+            sections_at_defaults(&c)["group-general"],
             json!(true),
-            "数据目录不影响「通用」"
+            "恢复默认后必须立刻回到「等于默认」"
         );
 
         c.media.app_names.insert("x".into(), "x.exe".into());
@@ -864,6 +882,11 @@ mod tests {
 
         c.lyrics.scroll = false;
         assert_eq!(sections_at_defaults(&c)["group-lyrics"], json!(false));
+
+        // 媒体筛选：四个用户项任一偏离都算「不是默认」（总开关也在页内）
+        let mut m = Config::default();
+        m.media.whitelist.push("x.exe".into());
+        assert_eq!(sections_at_defaults(&m)["group-blacklist"], json!(false));
     }
 
     #[test]
