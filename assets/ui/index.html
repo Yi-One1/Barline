@@ -349,6 +349,15 @@ h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01e
 .card > .list { padding: var(--s3) var(--s4); }
 .card > .desc { padding: 0 var(--s4) var(--s3); }
 .card > .list + .row { border-top: 1px solid var(--border); }
+/* v1.21.0（G5）：媒体筛选三卡合一。一张卡里分三段，段标题比行标签小一号、
+   弱一档，不跟组标题抢层级；段与段之间用同一条 border 分隔。 */
+.sec + .sec { border-top: 1px solid var(--border); }
+.sec-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--s3); padding: var(--s3) var(--s4) 0;
+  font-size: 12.5px; font-weight: 600; color: var(--text-2);
+}
+.sec > .list + .row { border-top: 1px solid var(--border); }
 .row {
   display: flex; align-items: center; justify-content: space-between;
   gap: var(--s4); padding: var(--s3) var(--s4); min-height: 48px;
@@ -969,53 +978,55 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
         </div>
       </div>
 
+      <!-- v1.21.0（G5）：筛选方式 / 名单 / 检测到的应用 三卡合一。
+           一张卡里分三段，段标题（.sec-head）+ 段间分隔线（.sec + .sec），
+           不再各占一个 .group。 -->
       <div class="group">
-        <div class="group-head"><h2 class="group-title" data-i18n="filter.group.mode">筛选方式</h2></div>
-        <div class="card" id="filter-mode-card">
-          <div class="row">
-            <div>
-              <div class="label" data-i18n="filter.mode.current">使用名单</div>
-              <div class="desc" id="filter-mode-desc"></div>
-            </div>
-            <div class="right">
-              <div class="seg" id="filter-mode-seg" role="radiogroup" aria-label="筛选方式">
-                <button type="button" role="radio" aria-checked="true" data-mode="blacklist" data-i18n="filter.mode.blacklist">黑名单</button>
-                <button type="button" role="radio" aria-checked="false" data-mode="whitelist" data-i18n="filter.mode.whitelist">白名单</button>
+        <div class="group-head"><h2 class="group-title" data-i18n="filter.group.settings">筛选设置</h2></div>
+        <div class="card" id="filter-card">
+          <div class="sec" id="filter-mode-card">
+            <div class="sec-head" data-i18n="filter.group.mode">筛选方式</div>
+            <div class="row">
+              <div>
+                <div class="label" data-i18n="filter.mode.current">使用名单</div>
+                <div class="desc" id="filter-mode-desc"></div>
+              </div>
+              <div class="right">
+                <div class="seg" id="filter-mode-seg" role="radiogroup" aria-label="筛选方式">
+                  <button type="button" role="radio" aria-checked="true" data-mode="blacklist" data-i18n="filter.mode.blacklist">黑名单</button>
+                  <button type="button" role="radio" aria-checked="false" data-mode="whitelist" data-i18n="filter.mode.whitelist">白名单</button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      <div class="group">
-        <div class="group-head"><h2 class="group-title" id="filter-title">黑名单</h2></div>
-        <div class="card" id="filter-card">
-          <div class="list" id="filter-items"></div>
-          <div class="row">
-            <div class="field-main">
-              <div class="label" data-i18n="filter.add.label">进程名</div>
-              <div class="desc" data-i18n="filter.hint.match">只按进程名匹配，大小写不敏感，可不带 .exe。</div>
-              <input type="text" id="filter-input" list="blacklist-candidates" data-i18n-placeholder="filter.placeholder">
-              <datalist id="blacklist-candidates"></datalist>
-            </div>
-            <div class="right">
-              <button class="btn primary" id="filter-add" data-i18n="filter.add">添加</button>
-              <button class="btn danger" id="filter-clear" data-i18n="filter.clear">清空</button>
+          <div class="sec" id="filter-list-card">
+            <div class="sec-head" id="filter-title">黑名单</div>
+            <div class="list" id="filter-items"></div>
+            <div class="row">
+              <div class="field-main">
+                <div class="label" data-i18n="filter.add.label">进程名</div>
+                <div class="desc" data-i18n="filter.hint.match">只按进程名匹配，大小写不敏感，可不带 .exe。</div>
+                <input type="text" id="filter-input" list="blacklist-candidates" data-i18n-placeholder="filter.placeholder">
+                <datalist id="blacklist-candidates"></datalist>
+              </div>
+              <div class="right">
+                <button class="btn primary" id="filter-add" data-i18n="filter.add">添加</button>
+                <button class="btn danger" id="filter-clear" data-i18n="filter.clear">清空</button>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      <div class="group">
-        <div class="group-head">
-          <h2 class="group-title" data-i18n="blacklist.detected.title">检测到的应用</h2>
-          <div class="group-actions">
-            <span class="desc" id="detected-at">尚未检测</span>
-            <button class="btn compact" id="detected-refresh" data-i18n="blacklist.detected.refresh">刷新</button>
+          <div class="sec" id="detected-card">
+            <div class="sec-head">
+              <span data-i18n="blacklist.detected.title">检测到的应用</span>
+              <div class="group-actions">
+                <span class="desc" id="detected-at">尚未检测</span>
+                <button class="btn compact" id="detected-refresh" data-i18n="blacklist.detected.refresh">刷新</button>
+              </div>
+            </div>
+            <div class="list" id="detected-items"></div>
           </div>
-        </div>
-        <div class="card" id="detected-card">
-          <div class="list" id="detected-items"></div>
         </div>
       </div>
     </section>
@@ -1265,6 +1276,7 @@ const I18N = {
     "nav.blacklist": "媒体筛选",
     "filter.sub": "一次只用一种筛选方式：选哪一档，就只有那一份名单参与判定。另一份会原样保留，切回来还在。",
     "filter.mode": "筛选方式",
+    "filter.group.settings": "筛选设置",
     "filter.group.mode": "筛选方式",
     "filter.mode.current": "使用名单", "filter.add.label": "进程名",
     "filter.mode.blacklist": "黑名单", "filter.mode.whitelist": "白名单",
@@ -1407,6 +1419,7 @@ const I18N = {
     "nav.blacklist": "Media filter",
     "filter.sub": "One filter at a time: whichever side is selected is the only list that counts. The other list is kept as-is and comes back when you switch.",
     "filter.mode": "Filter mode",
+    "filter.group.settings": "Filter settings",
     "filter.group.mode": "Filter mode",
     "filter.mode.current": "Active list", "filter.add.label": "Process name",
     "filter.mode.blacklist": "Blacklist", "filter.mode.whitelist": "Whitelist",
@@ -1608,7 +1621,8 @@ function filterEnabled() {
 
 /* 关闭时整页禁用：除总开关外一律 disabled + `.dimmed`。
    列表行的 × / 加入按钮由 renderFilterList / renderDetected 按开关状态自行置灰，
-   这里只管静态控件与三张卡片的视觉。
+   这里只管静态控件与三段内容的视觉（G5 三卡合一后逐段置灰，不再整卡压暗，
+   否则段标题会被叠两层 opacity 变成一团灰）。
    ⚠️ 右上角「恢复默认设置」**不归这里管**：它只看本页当前值是否等于默认值
    （syncResetButtons + state.atDefaults）。总开关关掉后，若模式 / 名单已偏离默认，
    它照样可点——用户就是靠它把整页（含总开关）恢复原状（v1.21.0 回修）。 */
@@ -1624,8 +1638,8 @@ function applyFilterEnabledUI(on) {
     const b = document.getElementById(id);
     if (b) b.disabled = !on;
   });
-  const card = document.getElementById("filter-card");
-  if (card) card.classList.toggle("dimmed", !on);
+  const listCard = document.getElementById("filter-list-card");
+  if (listCard) listCard.classList.toggle("dimmed", !on);
   const refresh = document.getElementById("detected-refresh");
   if (refresh) refresh.disabled = !on || detectedPending;
   const detectedCard = document.getElementById("detected-card");

@@ -1360,6 +1360,15 @@ mod tests {
         ] {
             assert!(body.contains(needle), "applyFilterEnabledUI 漏了：{needle}");
         }
+        // G5 三卡合一：逐段置灰。整卡（#filter-card）不再压暗，否则段标题会叠两层 opacity。
+        assert!(
+            body.contains("filter-list-card"),
+            "名单段必须单独置灰（G5 后它是三段之一）"
+        );
+        assert!(
+            !body.contains("getElementById(\"filter-card\")"),
+            "整卡不许再统一 dim——三段各自 dim 就够了"
+        );
         // 回修（v1.21.0）：右上角「恢复默认设置」不归总开关管，只按 atDefaults 判据。
         assert!(
             !body.contains("section-reset"),
@@ -1991,13 +2000,17 @@ mod tests {
         let dir_add = INDEX_HTML.find("id=\"dir-add\"").expect("缺添加目录按钮");
         assert!(dir_add < dirs_card, "「添加」必须放在组标题右侧，不能独占卡片内一行");
 
-        let detected_card = INDEX_HTML.find("id=\"detected-card\"").expect("缺检测卡片");
+        // G5：刷新按钮跟着段标题走，仍在「检测到的应用」标题右侧，不独占一行。
+        let detected_card = INDEX_HTML.find("id=\"detected-card\"").expect("缺检测段");
         let detected_refresh = INDEX_HTML
             .find("id=\"detected-refresh\"")
             .expect("缺刷新按钮");
+        let head_at = INDEX_HTML[..detected_refresh]
+            .rfind("class=\"sec-head\"")
+            .expect("检测段必须有段标题");
         assert!(
-            detected_refresh < detected_card,
-            "「刷新」必须和检测状态同排，不能独占一行"
+            detected_card < head_at && head_at < detected_refresh,
+            "「刷新」必须在检测段的段标题右侧（同排），不能独占一行"
         );
 
         // 少选项下拉框统一改为分段控件
@@ -2033,6 +2046,81 @@ mod tests {
             INDEX_HTML.contains("id=\"filter-mode-seg\""),
             "筛选方式必须是分段控件"
         );
+    }
+
+    /// **v1.21.0（G5）**：媒体筛选三卡合一——一张卡、三段、三个段标题 + 段间分隔线。
+    #[test]
+    fn filter_three_cards_merge_into_one_with_sec_heads() {
+        let start = INDEX_HTML
+            .find("id=\"group-blacklist\"")
+            .expect("缺媒体筛选页");
+        let end = INDEX_HTML[start..].find("</section>").expect("没有闭合");
+        let body = &INDEX_HTML[start..start + end];
+
+        // ① 只剩两组（总开关 + 筛选设置），也只剩两张卡
+        assert_eq!(
+            body.matches("class=\"group\"").count(),
+            2,
+            "媒体筛选页应只剩「总开关」与「筛选设置」两组"
+        );
+        assert_eq!(
+            body.matches("class=\"card\"").count(),
+            2,
+            "只允许总开关卡 + 合并后的筛选卡"
+        );
+        assert!(
+            body.contains("data-i18n=\"filter.group.settings\""),
+            "合并卡需要一个组标题（filter.group.settings）"
+        );
+        for (zh, en) in [("筛选设置", "Filter settings")] {
+            assert!(
+                INDEX_HTML.contains(&format!("\"filter.group.settings\": \"{zh}\"")),
+                "缺中文词条：{zh}"
+            );
+            assert!(
+                INDEX_HTML.contains(&format!("\"filter.group.settings\": \"{en}\"")),
+                "缺英文词条：{en}"
+            );
+        }
+
+        // ② 三段顺序：筛选方式 → 名单 → 检测到的应用
+        let mode = body.find("id=\"filter-mode-card\"").expect("缺筛选方式段");
+        let list = body.find("id=\"filter-list-card\"").expect("缺名单段");
+        let detected = body.find("id=\"detected-card\"").expect("缺检测段");
+        assert!(mode < list && list < detected, "三段顺序必须是方式 → 名单 → 检测");
+        for sec in ["filter-mode-card", "filter-list-card", "detected-card"] {
+            let at = body.find(&format!("id=\"{sec}\"")).expect("缺段");
+            let tag_start = body[..at].rfind('<').expect("段起点");
+            assert!(
+                body[tag_start..at].contains("class=\"sec\""),
+                "{sec} 必须用 .sec 包裹（段间分隔线靠 .sec + .sec 画）"
+            );
+        }
+
+        // ③ 三个段标题：筛选方式 / 黑名单（动态）/ 检测到的应用
+        assert_eq!(
+            body.matches("class=\"sec-head\"").count(),
+            3,
+            "合并卡里应恰好三个段标题"
+        );
+        let mode_head = body
+            .find("data-i18n=\"filter.group.mode\"")
+            .expect("缺「筛选方式」段标题");
+        let list_head = body.find("id=\"filter-title\"").expect("缺名单段标题");
+        let detected_head = body
+            .find("data-i18n=\"blacklist.detected.title\"")
+            .expect("缺「检测到的应用」段标题");
+        assert!(
+            mode_head < list_head && list_head < detected_head,
+            "段标题顺序必须与三段内容一致"
+        );
+
+        // ④ 分隔线样式在位
+        assert!(
+            INDEX_HTML.contains(".sec + .sec { border-top: 1px solid var(--border); }"),
+            "段与段之间必须有分隔线"
+        );
+        assert!(INDEX_HTML.contains(".sec-head {"), "缺段标题样式");
     }
 
     /// v1.21.0（G4 回修）：三处「总开关」的文案统一成短名，旧的长句必须彻底消失。
