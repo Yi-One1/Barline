@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-09 · 当前 **v1.20.0**（v1.21.0 进行中）· 测试 **800 个（799 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-09 · 当前 **v1.21.0**（已发布）· 测试 **800 个（799 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -13,11 +13,11 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 |---|---|
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/QuLan-Barline.git` · 分支 **main** |
-| 当前版本 | **v1.20.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（4 处）+ `installer/barline.nsi`，必须同步） |
+| 当前版本 | **v1.21.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（4 处）+ `installer/barline.nsi`，必须同步） |
 | 质量 | 测试 **800 个**（799 passed + 1 ignored 联网用例；v1.21.0 进行中的计数）· `clippy -D warnings` 0 警告 · release exe ≈ 1.26 MB |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
-| 打包 | `-Task package` → `target\nsis\曲栏Barline_v<版本>_setup.exe` + `.sha256`；发布包放 `dist\` |
+| 打包 | `-Task package` → 仅 `target\nsis\曲栏Barline_v<版本>_setup.exe`（**不再生成 `.sha256`**）；发布包放 `dist\` |
 | 版本策略 | **严格 SemVer 2.0.0**：不兼容 → MAJOR；向下兼容的新能力 → MINOR；问题修正（含用户可感知的 bug 修复） → PATCH |
 | 节奏 | 一次一组 → 全绿测试 → 单提交 → **用户真人验收** → 更新文档 → 下一组；收尾时统一升版本、出包、发 Release |
 
@@ -40,6 +40,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | v1.18.0 | 设置界面重做：主题色、组标题、SVG 图标、Win11 控件规格、分段控件 |
 | v1.19.0 | 16 条问题/需求（见 §1.4） |
 | **v1.20.0** | **界面收尾：主题色块、两处右键菜单统一为自绘 jump list flyout（见 §1.2）** |
+| **v1.21.0** | **设置页界面改造：媒体筛选品牌名/总开关/三卡合一、歌词与音量总开关独立、恢复默认页面级判据（见 §1.5）** |
 
 ### 1.2 v1.20.0 本轮改造（G1–G5，已全部验收）
 
@@ -78,34 +79,26 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 
 ---
 
-### 1.5 v1.21.0 进行中（媒体筛选文案 + 总开关 + 路径字体）
+### 1.5 v1.21.0 本轮改造（G1–G6，已全部验收）
 
-本轮三组，逐组「实现 → 补测试 → `-Task test` + `-Task clippy` → 文档 → 单提交 → 用户验收」；版本号在收尾时统一升，当前仓库仍是 **v1.20.0**。
+设置页界面改造，逐组「实现 → 补测试 → `-Task test` / `-Task clippy` → 文档 → 单提交 → 用户验收」；验收用根目录 `1. 一键启动预览.bat`（`-Task build` + debug 日志），验收阶段不打包。
 
-| 组 | 内容 | 状态 |
+| 组 | 内容 | 提交 |
 |---|---|---|
-| G1 | 媒体筛选名单行显示品牌名（`player_map::display_names()` 经 `state.mediaNames` 下发；进程名进悬停提示；未知进程原样回落）；删除「浏览器进程名」提示与「检测到的应用」小字（中英词条同删） | 已验收 |
-| G2 | 媒体筛选页统一总开关（`media.enabled`，默认关、关闭整页禁用；老配置有名单自动置开） | 已验收 |
-| G3 | 通用页「数据目录 / 缓存位置」字体统一为等宽 + 强调色链接 + 单行省略 | 已验收 |
+| G1 | 媒体筛选名单行显示品牌名（进程名进悬停提示），删「浏览器进程名」与「检测到的应用」两条常驻小字 | `a3d5302` |
+| G2 | 媒体筛选页总开关 `media.enabled`（默认关、关闭整页禁用、老配置有名单自动置开） | `86fd5a7` |
+| G3 | 通用页数据目录 / 缓存位置字体统一为等宽路径（歌词默认目录并入、缓存占用降为说明文字） | `2d0d13b` / `0c6b97e` |
+| G4 | 歌词 / 音量总开关独立成组（统一叫「总开关」）；两轮验收回修 | `ce22674` / `87f09bd` / `dabc484` |
+| G5 | 媒体筛选三卡合一（保留三个小标题 + 段间分隔线）；回修列表间距 | `b22ff2f` / `62dbd51` |
+| G6 | 六节「恢复默认设置」改纯页面级判据；通用页纳入数据目录 | `faffbd2` |
 
-- **G1 关键点**：`display_name_for_process()` 全等匹配（大小写不敏感）；`display_names()` 按进程名去重（汽水音乐在表内 4 条 → 1 条）；查不到品牌名时 JS 原样显示进程名，**绝不**替换成「未知应用」。
-- **G2 关键点**：
-  - `MediaConfig.enabled`（默认 `false`）→ `MediaIndex.enabled`（`AtomicBool`）→ `is_filtered()` 首行早退放行。判定热路径只多读一个原子量。
-  - 写入只走 `app::reduce_filter_enabled`（幂等 → 改配置 → `index.set` → `sync_list_now` → 落盘 + 回推；**关闭时**额外推一轮 `MediaCommand::Refresh` 把范围放宽后的会话尽快捡回来）。`bridge::apply_set` 显式拒绝 `media.enabled`（纵深防御）。
-  - **迁移**：`Config::load` 看**原始 JSON 有没有这个键**——缺字段且任一名单非空 → 一次性回填 `true` 并落盘；字段存在为 `false` 时永不再回填（用户主动关闭要算数）。
-  - 页面：顶部「总开关」独立一组；关闭时筛选方式 / 名单增删清空 / 检测刷新 / 本页「恢复默认设置」全部 disabled + `.dimmed`，只有开关可点。`applyFilterEnabledUI` 在 `render()` 里必须排在 `syncResetButtons()` 之后（否则「恢复默认」又被点亮）。
-- **G3 关键点**：两处路径共用 `.path`（`Cascadia Mono → Consolas`、12.5px、`var(--accent-text)`、`nowrap + ellipsis`、悬停下划线）；数据目录从 `.desc.link` 的 UI 字体换为 `<button class="path">`，并用 `.field-main` 包住（与「缓存位置」同结构、同 6px 行距）；`el.title = el.textContent` 保证省略后能看全路径。歌词页「默认目录」也已并入 `.path`（本轮验收回修）；缓存占用行 `#lyrics-cache-usage` 从 `.label`（13.5px / 字重 500 / 主色）降为 `.desc`（12.5px 常规灰字），不再像小标题。
-| G4 | 歌词 / 音量页总开关独立成组（组名统一 `common.master` = 总开关）+ 验收回修（短名 / 音量联动禁用 / 菜单↔设置页同步） | 已提交（含回修），待验收 |
-| G5 | 媒体筛选「筛选方式 / 名单 / 检测到的应用」三卡合并为一卡（保留三段小标题 + 段间分隔线） | 已提交，待验收 |
-| G6 | 恢复默认改为纯页面级判据（去掉媒体筛选的总开关耦合；通用页含数据目录） | 已提交，待验收 |
-
-- **G4 关键点**：`#lyrics-enabled` / `#wheel-enabled` 各自搬到页面顶部独立「总开关」组，依赖项留在原组；原「歌词显示」「滚轮与步进」两组的标题与行序不动。`filter.group.master` 并入通用词条 `common.master`，三页同叫法。
-- **G4 回修关键点**（用户验收三条）：① 三处文案统一短名——音量「滚轮调节」→「音量调节」、媒体筛选「启用媒体筛选」→「媒体筛选」、快捷键组标题改为 `common.master`「总开关」且开关改「全局快捷键」（`hotkeys.group` 词条删除）；② 音量总开关关闭时，依赖组挂 `data-dep="volume"`，`syncVolumeDeps()` 整片 `.dimmed` + 分段按钮 `disabled`（与歌词页 `syncLyricsDeps` 同构）；③ `commit_config()`（菜单 / 快捷键改歌词开关的唯一收口）补 `settings_state_json()` + `settings.push`，打开着的设置页立刻跟上。
-- **G4 回修第二轮**（再验收三条）：① 菜单动画期间摘掉 `WH_MOUSE_LL`——入场 / 收起动画在 UI 线程同步 sleep（180/110ms），钩子回调也要这个线程取消息，于是「右键后鼠标卡住一会儿」；`show_menu_at` 在 `menu::open` 前 `uninstall_wheel_hook()`，`on_menu_done` 用新增的 `widget_wnd::cursor_over()` 判断指针还在小组件上就立刻 `ensure_wheel_hook()`（菜单没弹起来的分支同样补挂）；② `applyFilterEnabledUI` 不再强制禁用 `#group-blacklist .section-reset`——「恢复默认设置」只按 atDefaults 判据，关掉总开关后仍可点（一次把整页含总开关复原）；③ 验收改用根目录 `1. 一键启动预览.bat`（`-Task build` + debug 日志），验收阶段不再打包。
-- **G5 关键点**：媒体筛选页只剩两组——顶部「总开关」+ 新的「筛选设置」（`filter.group.settings`）。合并卡内三个 `.sec`（`filter-mode-card` / `filter-list-card` / `detected-card`），段标题 `.sec-head`（12.5px / 600 / `--text-2`），段间 `.sec + .sec { border-top }`，段内 `.sec > .list + .row` 补一条分隔；置灰改为逐段 `.dimmed`，整卡不再压暗（避免与段内 `.dimmed` 叠成两层 opacity）。
-- **G5 回修（列表间距）**：列表搬进 `.sec` 后 `.card > .list` 内边距选择器失效（不再匹配直接子元素），列表贴卡片边。补 `.sec > .list { padding: 12px 16px 0; gap: 8px }`、`:last-child { padding-bottom: 12px }`；列表与「进程名 + 添加」行之间去掉分隔线，改 `.sec > .list + .row { border-top: 0; padding-top: 8px }` 靠留白分组；行内边距 6/10 → 8/12。
-- **G6 关键点**：`sections_at_defaults` 改为纯页面级——`group-general` 除 `general` 外纳入 `storage.data_dir`（其它页本来已是整页：外观含 `ui`，媒体筛选排除 `app_names` 缓存，快捷键排除 `conflict_notified` / `version` 两个内部标记）。`reset_section("group-general")` 也把 `data_dir` 回默认根（空串）。数据目录不参与运行期搬迁：`reduce_reset_section` 发现自定义过目录时，复用「选择数据目录」的 `ask_migrate_delete` 弹窗，结果写 `pending_migrate` / `pending_delete_old`，重启后执行；媒体筛选的「总开关耦合」已在 G4 回修时删除，页面按钮只看 `atDefaults`。
-- 契约测试：G4 新增 `lyrics_and_volume_master_switches_standalone`（assets）；回修新增 `master_switch_names_are_short_and_consistent`、`volume_master_switch_gates_its_rows`（assets）与 `menu_and_hotkey_lyrics_toggle_push_settings_state`、`context_menu_pauses_wheel_hook_while_animating`（app）；G5 新增 `filter_three_cards_merge_into_one_with_sec_heads`（assets，含列表内边距断言）；G6 新增 `sections_at_defaults_is_page_level`（bridge，替换旧 `sections_at_defaults_ignores_storage_and_learned_cache`）与 `general_reset_prompts_for_storage_migration`（app）；G1 见 §1.5 首条；G2 新增 `media_enabled_defaults_off_and_backfills_only_for_legacy_lists`、`media_enabled_field_missing_detects_key_presence`、`media_enabled_roundtrips_in_json`（config）、`disabled_switch_passes_everything_even_with_both_lists`、`media_index_set_syncs_enabled_switch`（blacklist）、`media_enabled_requires_its_own_entry_and_resets_to_off`（bridge）、`settings_dispatch_routes_filter_enabled_through_its_own_entry`（app）、`filter_master_switch_gates_the_whole_section`（assets）；G3 新增 `general_storage_and_cache_paths_share_one_style`、`cache_usage_is_plain_text_and_every_path_shares_one_style`（assets）。
+- **G1**：`player_map::display_name_for_process()`（全等、大小写不敏感）+ `display_names()`（按进程名去重）经 `state.mediaNames` 下发；JS 用 `names[entry] || entry`，查不到品牌名时原样显示进程名，绝不换成「未知应用」。
+- **G2**：`MediaConfig.enabled`（默认 `false`）→ `MediaIndex.enabled`（`AtomicBool`），`is_filtered()` 首行早退放行；写入只走 `app::reduce_filter_enabled`（幂等 → 改配置 → `index.set` → `sync_list_now` → 落盘 + 回推，关闭时补 `MediaCommand::Refresh`）；`bridge::apply_set` 拒绝 `media.enabled`。迁移看原始 JSON 缺键且名单非空 → 一次性回填 `true`，之后用户主动关掉不再回填。
+- **G3**：三处路径统一 `<button class="path">`（Consolas 12.5px、强调色、单行省略、title 悬停全路径）；数据目录行用 `.field-main`；缓存占用 `#lyrics-cache-usage` 从 `.label` 降为 `.desc`。
+- **G4**：`#lyrics-enabled` / `#wheel-enabled` 搬到页面顶部独立「总开关」组（`common.master`），依赖项留在原组。两轮回修：① 音量「音量调节」、媒体筛选「媒体筛选」、快捷键组「总开关」+「全局快捷键」；② 音量关闭时依赖组挂 `data-dep="volume"`，`syncVolumeDeps()` 整片 `.dimmed` + 分段按钮 `disabled`；③ `commit_config()` 补 `settings_state_json()` + `push`，右键菜单 / 快捷键改歌词开关与设置页双向同步；④ 菜单动画期间 `show_menu_at` 先 `uninstall_wheel_hook()`，`on_menu_done` 用 `widget_wnd::cursor_over()` 按指针位置重挂（修「右键后鼠标卡住」）；⑤ 「恢复默认设置」不再受总开关管制（`applyFilterEnabledUI` 删掉对 `.section-reset` 的强制禁用）。
+- **G5**：媒体筛选页只剩「总开关」+「筛选设置」两组；合并卡内三个 `.sec`（`filter-mode-card` / `filter-list-card` / `detected-card`），段标题 `.sec-head`（12.5px / 600 / `--text-2`），段间 `.sec + .sec { border-top }`；置灰逐段 `.dimmed`，整卡不再压暗。回修：`.sec > .list { padding: 12px 16px 0; gap: 8px }` + `:last-child` 补底 + 行内 8/12；列表与输入行之间去掉分隔线（`.sec > .list + .row { border-top: 0; padding-top: 8px }`）。
+- **G6**：`sections_at_defaults` 纯页面级——通用页 `general` + `storage.data_dir`；媒体筛选排除 `app_names` 缓存；快捷键排除 `conflict_notified` / `version`。`reset_section("group-general")` 把 `data_dir` 回默认根；`reduce_reset_section` 发现自定义目录时复用 `ask_migrate_delete` 弹窗，结果写 `pending_migrate` / `pending_delete_old`，重启后执行。
+- **契约测试**：G4 `lyrics_and_volume_master_switches_standalone`、`master_switch_names_are_short_and_consistent`、`volume_master_switch_gates_its_rows`（assets）、`menu_and_hotkey_lyrics_toggle_push_settings_state`、`context_menu_pauses_wheel_hook_while_animating`（app）；G5 `filter_three_cards_merge_into_one_with_sec_heads`（assets，含列表内边距）；G6 `sections_at_defaults_is_page_level`（bridge，替换旧 `sections_at_defaults_ignores_storage_and_learned_cache`）、`general_reset_prompts_for_storage_migration`（app）；G1–G3 的契约测试见各条实现（`media_enabled_*`、`filter_master_switch_gates_the_whole_section`、`general_storage_and_cache_paths_share_one_style` 等）。
 
 ---
 
@@ -153,6 +146,8 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 7. `src/main.rs` 有全局 `#![allow(dead_code)]`，死码编译器不报，清理只能人工逐符号盘点。
 8. 大段批量改测试后必须跑一次 `--list` 核对总数（曾有大段替换吞掉 `#[test]`）。
 9. 菜单不许用系统原生 `TrackPopupMenuEx`（外观不符），也不许自建 `PeekMessage` 模态循环（与 Explorer 互锁）——理由见 §2.6。
+10. 页内开关不许接管「恢复默认设置」：每页按钮只看 `state.atDefaults`（整页是否等于默认），总开关只是页内一项（v1.21.0 / G4–G6 实证，曾被强制禁用又回退）。
+11. 菜单入场 / 收起动画是 UI 线程上的同步 `sleep`（180 / 110ms），这期间**必须摘掉 `WH_MOUSE_LL`**，否则低级鼠标钩子回调要等这条线程，表现为「右键后鼠标卡住」。
 
 ### 2.4 发 Release 的正确顺序
 
@@ -252,7 +247,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 4.3 发布包现状
 
-- **`dist\`（唯一发布目录）**：当前 `v1.20.0` 的安装版 `曲栏Barline_v1.20.0.exe`、自动更新资产 `…_setup.exe` + `.sha256`、便携版 `…_portable.exe`，以及 v1.1.10 起的历史包与 `RELEASE-NOTES-*.md`，**只增不删**。
+- **`dist\`（唯一发布目录）**：当前 `v1.21.0` 的安装版 `曲栏Barline_v1.21.0.exe`、自动更新资产 `…_setup.exe`、便携版 `…_portable.exe`，以及 v1.1.10 起的历史包与 `RELEASE-NOTES-*.md`，**只增不删**。发布校验统一用 GitHub Release 资产自带 digest，**不再生成/上传 `.sha256`**。
 - `v1.14.0`–`v1.14.2` 是图标功能的中间构建物，**不是有效发布包**。
 - ⚠️ `v1.0.0`、`v1.1.0`–`v1.1.9` 已不在磁盘（早前清理误删，目录在 `.gitignore` 内无法恢复）。
 - exe 哈希不可复现，不作身份凭证；交付身份写「源码全文件 + 字节数 + 资源版本」。
@@ -263,7 +258,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **800 个测试**（799 passed + 1 ignored；v1.21.0 收尾时会随版本再核对）。
+- 当前 **800 个测试**（799 passed + 1 ignored；v1.21.0 发布时核对）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ---

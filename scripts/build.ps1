@@ -204,16 +204,10 @@ if ($Task -eq 'package') {
 
     $setup = Join-Path $outDir "曲栏Barline_v${version}_setup.exe"
     if (-not (Test-Path $setup)) { throw "安装包未生成：$setup" }
-    $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
-    $shaFile = "$setup.sha256"
-    [IO.File]::WriteAllText(
-        $shaFile,
-        "$hash  $(Split-Path $setup -Leaf)`n",
-        (New-Object System.Text.UTF8Encoding($false))
-    )
+    # 不再生成本地 .sha256：发布校验统一用 GitHub Release 资产自带的 digest
+    # （sha256:<hex>），少一个文件就少一处会过期的副本。
     $sizeMb = [math]::Round((Get-Item $setup).Length / 1MB, 2)
     Write-Ok "安装包：$setup（$sizeMb MB）"
-    Write-Ok "校验文件：$shaFile"
     return
 }
 

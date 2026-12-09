@@ -2,20 +2,12 @@
 
 **Windows 10/11 任务栏媒体播控小组件**：一条贴着托盘区左侧的内嵌任务栏条带，逐像素透明，用 Rust + Direct2D 直接绘制——不注入 Explorer、不弹独立悬浮窗。
 
-**最新版本 [v1.20.0](https://github.com/Yi-One1/QuLan-Barline/releases/latest)** — 从 [Releases](https://github.com/Yi-One1/QuLan-Barline/releases) 下载：
+**最新版本 [v1.21.0](https://github.com/Yi-One1/QuLan-Barline/releases/latest)** — 从 [Releases](https://github.com/Yi-One1/QuLan-Barline/releases) 下载：
 
-- **安装版（推荐）** `Barline_v1.20.0.exe`（本地打包名 `曲栏Barline_v1.20.0.exe`，GitHub 发布时会过滤中文前缀）：per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，带开始菜单快捷方式、卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，名字为 `曲栏Barline`），支持在「设置 → 关于」里**检查更新并一键升级**。
-- **便携版** `Barline_v1.20.0_portable.exe`（本地名 `曲栏Barline_v1.20.0_portable.exe`；约 1.26 MB，零运行时依赖）：双击即用，不写注册表；发现新版本时只打开发布页，不自动替换。
+- **安装版（推荐）** `Barline_v1.21.0.exe`（本地打包名 `曲栏Barline_v1.21.0.exe`，GitHub 发布时会过滤中文前缀）：per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，带开始菜单快捷方式、卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，名字为 `曲栏Barline`），支持在「设置 → 关于」里**检查更新并一键升级**。
+- **便携版** `Barline_v1.21.0_portable.exe`（本地名 `曲栏Barline_v1.21.0_portable.exe`；约 1.27 MB，零运行时依赖）：双击即用，不写注册表；发现新版本时只打开发布页，不自动替换。
 
-> 自动更新只对安装版生效：安装版会把安装目录写到 `HKCU\Software\Barline\InstallDir`，程序据此判断是否需要下载安装包。校验优先使用 GitHub Release 资产自带的 **SHA-256 digest**；旧版本或接口缺字段时回退下载 `.sha256` 文件。
-
-> 界面截图仍是 **v1.19.0 实拍**（`assets/screenshots/` 的 `settings.png` / `widget.png`）。v1.20.0 只改了右键菜单与主题色块形状，两处截图未重拍：设置页「主题色」现在是 32×24 圆角矩形色块（此前是圆形），以实际运行画面为准。
-
-## 界面预览
-
-![设置页（v1.19.0）：歌词分区与两页式左栏](assets/screenshots/settings.png)
-
-![任务栏小组件（v1.19.0）：封面、歌名歌手、歌词与三播控键](assets/screenshots/widget.png)
+> 自动更新只对安装版生效：安装版会把安装目录写到 `HKCU\Software\Barline\InstallDir`，程序据此判断是否需要下载安装包。校验使用 GitHub Release 资产自带的 **SHA-256 digest**；发布时不再附带 `.sha256` 文件（代码仍保留回退分支，供历史版本使用）。
 
 ## 功能
 
@@ -49,7 +41,7 @@
 - **标题栏更新提醒（v1.19.0）**：窗口打开与每次聚焦时后台检查新版本（距上次**成功**检查不足 10 分钟不重复联网，失败有 60 秒重试退避）；发现新版本时版本号右侧出现「新版本 vX.Y.Z」胶囊 +「更新」按钮，两者都在拖动区之外
 - **界面细化（v1.18.0）**：左栏 10 个图标统一为 BarWright 风格几何 SVG；每张卡片都有组标题，重复小字收敛为悬停提示；少选项下拉改为分段控件（支持方向键）；补齐 Win11 键盘焦点、减少动效与 40×23 开关等控件规格；预览启动器在程序退出时自动关闭旧 cmd 窗口
 - **主题色色块（v1.20.0）**：设置页「外观 → 主题色」的 5 个色块由圆形改为 **32×24、圆角 8px 的圆角矩形**（Apple 圆角规范），间距 8px，深浅主题下都有内描边
-- **安装版与自动更新（v1.16.0 起，v1.17.0 改进）**：NSIS per-user 安装包，无需管理员，最后一步可选创建桌面快捷方式；安装版在「关于」页可一键下载 → SHA-256 校验 → 静默安装并重启。校验优先读 GitHub 资产 digest，读不到才回退 `.sha256`。请求的版本与下载地址都经过白名单校验，页面无法诱使程序下载任意文件
+- **安装版与自动更新（v1.16.0 起，v1.17.0 改进）**：NSIS per-user 安装包，无需管理员，最后一步可选创建桌面快捷方式；安装版在「关于」页可一键下载 → SHA-256 校验 → 静默安装并重启。校验读 GitHub 资产 digest（不再随包发布 `.sha256`）。请求的版本与下载地址都经过白名单校验，页面无法诱使程序下载任意文件
 
 ## 系统要求
 
@@ -67,13 +59,13 @@ pwsh -NoProfile -File scripts\build.ps1 -Task package    # release 构建 + NSIS
 
 **必须经 `scripts/build.ps1`，不要裸跑 `cargo build`**：该脚本会把 MSVC 的 `link.exe` 与 Windows SDK 的 `LIB` / `INCLUDE` 注入环境。在 Git Bash / MSYS2 环境下裸跑时，PATH 里的 GNU coreutils `usr/bin/link.exe` 会抢占 MSVC 链接器，报 `link: extra operand` 之类的诡异错误。
 
-依赖：Rust 1.82+（MSVC 工具链）+ Visual Studio BuildTools（「使用 C++ 的桌面开发」工作负载）+ Windows SDK。产出单文件 `target\release\barline.exe`（约 1.26 MB，零运行时依赖，绿色便携）；`-Task package` 另需 NSIS 3（`makensis`）。
+依赖：Rust 1.82+（MSVC 工具链）+ Visual Studio BuildTools（「使用 C++ 的桌面开发」工作负载）+ Windows SDK。产出单文件 `target\release\barline.exe`（约 1.27 MB，零运行时依赖，绿色便携）；`-Task package` 另需 NSIS 3（`makensis`）。
 
 **产物目录约定**：编译产物在 `target\release\`；`-Task package` 的安装包与 SHA-256 在 `target\nsis\`。
 **验收用根目录 `1. 一键启动预览.bat`**（关旧进程 → `-Task build` → 以 debug 日志启动并跟日志）；验收阶段不必 `-Task package`，打包只在版本收尾时做一次。
 **面向用户的发布包放 `dist\`**（v1.16.0 起），所有打包文件都带中英文名：
 - 安装版 `曲栏Barline_v<版本>.exe`
-- 自动更新资产 `曲栏Barline_v<版本>_setup.exe` + `.sha256`
+- 自动更新资产 `曲栏Barline_v<版本>_setup.exe`（校验用 GitHub 资产 digest，不再生成 `.sha256`）
 - 便携版 `曲栏Barline_v<版本>_portable.exe`
 
 上传 GitHub 后，中文前缀会被过滤，Release 上的资产名变成 `Barline_v<版本>_setup.exe` 等；程序按过滤后的名字精确匹配。

@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档 | `docs/ARCHITECTURE.md` |
-| 版本 | 文档基线 v1.0；2026-12-08 同步至产品 **v1.20.0** |
+| 版本 | 文档基线 v1.0；2026-12-09 同步至产品 **v1.21.0**（本轮只改设置页与菜单钩子，架构无新增模块，详见 `progress.md` §1.5） |
 | 作者 | 高见远（架构师） |
 | 上游输入 | `docs/PRD.md`（543 行 / 30 条需求 / P0 16 条） |
 | 下游产出 | `docs/TASKS.md`（20 个任务 / 5 个里程碑） |
@@ -2209,6 +2209,12 @@ WM_MOUSELEAVE
 
 低级钩子只在悬停期间存在，开销可忽略，且不需要管理员权限（`WH_MOUSE_LL` 是用户态钩子）。
 
+**菜单期间例外（v1.21.0）**：右键菜单的入场 / 收起动画在 UI 线程上同步 `sleep`（180 / 110ms），
+而低级钩子的回调要靠同一线程取消息——钩子还挂着，鼠标输入就得排队等动画跑完（表现为
+「右键后鼠标卡住」）。所以 `App::show_menu_at` 在 `menu::open` 之前 `uninstall_wheel_hook()`，
+`on_menu_done` 用 `widget_wnd::cursor_over()` 判断指针是否还在小组件上，是则立刻重挂；
+菜单没弹起来的分支同样补挂。
+
 ### 10.8 双击防抖（PRD §4.3）
 
 ```text
@@ -2851,10 +2857,10 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **两页结构**：功能页（歌词 / 音量 / 媒体筛选）+ 设置页（**通用 / 外观 / 快捷键 / 关于**，2026-12-07 起「通用」排第一），左侧 186px 导航；7 个 section id、全部设置项与中英双语保留。
 - **窗口主题**：`config.ui.theme` = `follow / light / dark / custom`；`ui.accent` = `orange / pink / green / blue / purple`（仅 `custom` 生效）。页面由 `[data-theme]` 驱动，Rust 同步 DWM 明暗；只写 `cfg.ui`，不碰小组件 `cfg.appearance`。
 - **搜索**：`Ctrl+F` 聚焦设置页搜索框，只过滤分区（不拆卡片）；匹配分区标题 / 副标题 / 组标题 / 行标签与说明。
-- **恢复默认**：`resetSection` 按节恢复，并补齐自启注册表、DWM 明暗、热键重绑、托盘语言、小组件可见性等系统副作用；`atDefaults` 随 state 下发控制置灰。
+- **恢复默认**：`resetSection` 按节恢复，并补齐自启注册表、DWM 明暗、热键重绑、托盘语言等系统副作用；`atDefaults` 随 state 下发控制置灰。v1.21.0 起判据**纯页面级**（本页所有用户项是否都等于默认；通用页含 `storage.data_dir`，重置时复用迁移弹窗写 pending，重启执行），与页内开关（如媒体筛选总开关）无关。
 - **关于页与检查更新**：`openRepo` / `openIssues` / `openReleases` 三个固定外链；检查更新只在点击时请求 GitHub Releases API（10 秒超时、跳过 draft/prerelease）。
 - **自动更新**（`src/update.rs` + `update/{download,sha256}.rs`）：安装版判定 = 当前 exe 父目录等于 `HKCU\Software\Barline\InstallDir`；Release 资产名精确匹配 `Barline_v<版本>_setup.exe`。校验优先使用 GitHub 资产元数据的 `digest`（`sha256:<hex>`），缺失时回退下载同名 `.sha256`。WinHTTP 下载（允许跨主机 302）→ SHA-256 校验 → `/S` 静默安装并退出当前进程。版本号、URL、文件名与哈希格式四重校验，页面注入无法让程序下载任意文件。
-- **打包**：`installer/barline.nsi` + `scripts/build.ps1 -Task package`；输出 `target\nsis\曲栏Barline_v<版本>_setup.exe` + `.sha256`（上传 GitHub 后中文前缀会被过滤为 `Barline_v<版本>_setup.exe`）。NSIS per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，开始菜单快捷方式 + 卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，`曲栏Barline.lnk`），安装前 `taskkill` 旧进程。
+- **打包**：`installer/barline.nsi` + `scripts/build.ps1 -Task package`；输出仅 `target\nsis\曲栏Barline_v<版本>_setup.exe`（**不再生成 `.sha256`**，发布校验用 GitHub 资产 digest；上传 GitHub 后中文前缀会被过滤为 `Barline_v<版本>_setup.exe`）。NSIS per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，开始菜单快捷方式 + 卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，`曲栏Barline.lnk`），安装前 `taskkill` 旧进程。
 - **预览退出联动**：`BARLINE_PREVIEW=1` 时 `main.rs` 在 `log::init()` 前 `AttachConsole(ATTACH_PARENT_PROCESS)`；关闭启动它的 cmd 窗口，曲栏随 `CTRL_CLOSE_EVENT` 一起退出。
 
 ### 13.6 v1.18.0 设置界面细化
