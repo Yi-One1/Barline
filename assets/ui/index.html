@@ -1005,20 +1005,13 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           </div>
 
           <div class="sec" id="filter-list-card">
-            <div class="sec-head" id="filter-title">黑名单</div>
-            <div class="list" id="filter-items"></div>
-            <div class="row">
-              <div class="field-main">
-                <div class="label" data-i18n="filter.add.label">进程名</div>
-                <div class="desc" data-i18n="filter.hint.match">只按进程名匹配，大小写不敏感，可不带 .exe。</div>
-                <input type="text" id="filter-input" list="blacklist-candidates" data-i18n-placeholder="filter.placeholder">
-                <datalist id="blacklist-candidates"></datalist>
-              </div>
-              <div class="right">
-                <button class="btn primary" id="filter-add" data-i18n="filter.add">添加</button>
-                <button class="btn danger" id="filter-clear" data-i18n="filter.clear">清空</button>
+            <div class="sec-head">
+              <span id="filter-title">黑名单</span>
+              <div class="group-actions">
+                <button class="btn compact danger" id="filter-clear" data-i18n="filter.clear">清空</button>
               </div>
             </div>
+            <div class="list" id="filter-items"></div>
           </div>
 
           <div class="sec" id="detected-card">
@@ -1282,17 +1275,15 @@ const I18N = {
     "filter.mode": "筛选方式",
     "filter.group.settings": "筛选设置",
     "filter.group.mode": "筛选方式",
-    "filter.mode.current": "使用名单", "filter.add.label": "进程名",
+    "filter.mode.current": "使用名单",
     "filter.mode.blacklist": "黑名单", "filter.mode.whitelist": "白名单",
     "filter.mode.desc.blacklist": "黑名单里的应用不被接管：不显示信息、封面与进度，不查歌词，不响应播控。名单为空时，所有应用都会被接管。",
     "filter.mode.desc.whitelist": "只接管白名单里的应用。名单为空 = 一个都不接管（小组件进入空态）；加入条目后，名单外的应用会立刻被忽略。",
-    "filter.hint.match": "只按进程名匹配，大小写不敏感，可不带 .exe。",
     "filter.title.blacklist": "黑名单（{n}）", "filter.title.blacklist.empty": "黑名单",
     "filter.title.whitelist": "白名单（{n}）", "filter.title.whitelist.empty": "白名单",
     "filter.empty.blacklist": "黑名单为空 —— 所有应用都会被接管。",
     "filter.empty.whitelist": "白名单为空 —— 不接管任何应用，小组件显示空态。",
-    "filter.placeholder": "输入进程名，如 CloudMusic.exe",
-    "filter.add": "添加", "filter.clear": "清空",
+    "filter.clear": "清空",
     "filter.clear.confirm": "清空当前这份名单？另一份名单不受影响。",
     "filter.detected.toWhitelist": "加入白名单", "filter.detected.toBlacklist": "加入黑名单",
     "filter.detected.inList": "已在名单内",
@@ -1424,17 +1415,15 @@ const I18N = {
     "filter.mode": "Filter mode",
     "filter.group.settings": "Filter settings",
     "filter.group.mode": "Filter mode",
-    "filter.mode.current": "Active list", "filter.add.label": "Process name",
+    "filter.mode.current": "Active list",
     "filter.mode.blacklist": "Blacklist", "filter.mode.whitelist": "Whitelist",
     "filter.mode.desc.blacklist": "Apps on the blacklist are ignored: no info, cover or progress, no lyrics, no playback control. When the list is empty, every app is picked up.",
     "filter.mode.desc.whitelist": "Only apps on the whitelist are picked up. An empty list picks up nothing (the widget shows its empty state); once you add an entry, everything else is ignored right away.",
-    "filter.hint.match": "Matched by process name only, case-insensitive; the .exe suffix is optional.",
     "filter.title.blacklist": "Blacklist ({n})", "filter.title.blacklist.empty": "Blacklist",
     "filter.title.whitelist": "Whitelist ({n})", "filter.title.whitelist.empty": "Whitelist",
     "filter.empty.blacklist": "The blacklist is empty — every app is picked up.",
     "filter.empty.whitelist": "The whitelist is empty — no app is picked up, so the widget shows its empty state.",
-    "filter.placeholder": "Process name, e.g. CloudMusic.exe",
-    "filter.add": "Add", "filter.clear": "Clear",
+    "filter.clear": "Clear",
     "filter.clear.confirm": "Clear this list? The other list is not affected.",
     "filter.detected.toWhitelist": "Add to whitelist", "filter.detected.toBlacklist": "Add to blacklist",
     "filter.detected.inList": "Already on the list",
@@ -1634,12 +1623,8 @@ function applyFilterEnabledUI(on) {
   if (seg) seg.querySelectorAll("button[data-mode]").forEach((b) => { b.disabled = !on; });
   const modeCard = document.getElementById("filter-mode-card");
   if (modeCard) modeCard.classList.toggle("dimmed", !on);
-  const input = document.getElementById("filter-input");
-  if (input) input.disabled = !on;
-  ["filter-add", "filter-clear"].forEach((id) => {
-    const b = document.getElementById(id);
-    if (b) b.disabled = !on;
-  });
+  const clear = document.getElementById("filter-clear");
+  if (clear) clear.disabled = !on;
   const listCard = document.getElementById("filter-list-card");
   if (listCard) listCard.classList.toggle("dimmed", !on);
   const refresh = document.getElementById("detected-refresh");
@@ -1819,19 +1804,6 @@ function refreshDetectedAt() {
   const d = new Date(detectedAt);
   const hhmm = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
   el.textContent = t("blacklist.detected.at") + hhmm;
-}
-
-/* P1-02：输入框 datalist 候选 = 枚举到的进程名（没枚举过就是空，功能不受影响）。 */
-function renderCandidates() {
-  const dl = document.getElementById("blacklist-candidates");
-  if (!dl) return;
-  dl.innerHTML = "";
-  (detectedApps || []).forEach((a) => {
-    if (!a.process) return;
-    const o = document.createElement("option");
-    o.value = a.process;
-    dl.appendChild(o);
-  });
 }
 
 /* ---------------- 导航 ---------------- */
@@ -2404,7 +2376,6 @@ function render() {
   renderFilterList();
   renderDetected();
   refreshDetectedAt();
-  renderCandidates();
 
   // 快捷键
   document.getElementById("hotkeys-enabled").checked = c.hotkeys.enabled;
@@ -2811,21 +2782,9 @@ document.addEventListener("visibilitychange", () => {
 document.getElementById("lyrics-cache-dir").addEventListener("click", () => post({ type: "action", payload: "openLyricsCacheDir" }));
 document.getElementById("lyrics-cache-open").addEventListener("click", () => post({ type: "action", payload: "openLyricsCacheDir" }));
 
-/* ---------------- 媒体筛选控件事件（v1.9.0 / G7 → v1.13.0 合并） ----------------
-   前端**不做**归一化校验（归一化只在 Rust 一处，前端校验是第二套规则，必然漂移）；
-   输入错误由 Rust 的分档 toast 反馈。清空走 window.confirm()（裁决 A5）。
-   名单路径按当前模式拼——这是"一份控件管两张表"的全部差异。 */
-function filterAddClicked() {
-  const input = document.getElementById("filter-input");
-  if (!input) return;
-  // 空输入也不做前端拦截：照发，Rust 归一化返回 Empty → toast「请输入进程名」
-  set(currentMode() === "whitelist" ? "media.whitelist_add" : "media.blacklist_add", input.value.trim());
-  input.value = "";
-}
-document.getElementById("filter-add").addEventListener("click", filterAddClicked);
-document.getElementById("filter-input").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") filterAddClicked();
-});
+/* ---------------- 媒体筛选控件事件（v1.9.0 / G7 → v1.21.2 简化） ----------------
+   手动输入进程名已删除（v1.21.2）：加名单只走「检测到的应用」行；
+   v1.13.0：清空走 window.confirm()，路径按当前模式拼。 */
 document.getElementById("filter-clear").addEventListener("click", () => {
   if (!confirm(t("filter.clear.confirm"))) return;
   set(currentMode() === "whitelist" ? "media.whitelist_clear" : "media.blacklist_clear", true);

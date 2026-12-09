@@ -1036,9 +1036,8 @@ mod tests {
     fn blacklist_section_ids_and_paths_exist() {
         // v1.13.0：两张名单卡已合并进切换控件（名单相关的 id 由
         // `filter_mode_switch_ids_paths_and_keys_exist` 负责），这里只剩
-        // 枚举候选的 datalist 与「检测到的应用」那张卡。
+        // 「检测到的应用」那张卡；v1.21.2 起手动输入的 datalist 已删除。
         for id in [
-            "blacklist-candidates",
             "detected-card",
             "detected-at",
             "detected-refresh",
@@ -1073,7 +1072,6 @@ mod tests {
         for (key, zh, en) in [
             ("nav.blacklist", "媒体筛选", "Media filter"),
             ("blacklist.detected.unverified", "进程名未能验证", "Process name unverified"),
-            ("filter.hint.match", "只按进程名匹配", "Matched by process name only"),
             ("filter.clear.confirm", "清空当前这份名单", "Clear this list"),
         ] {
             let needle_zh = format!("\"{key}\": \"{zh}");
@@ -1081,15 +1079,16 @@ mod tests {
             let needle_en = format!("\"{key}\": \"{en}");
             assert!(INDEX_HTML.contains(&needle_en), "en 缺词条：{key}");
         }
-        // v1.18.0 / G2：说明已精简为一行（悬停与默认行为不再常驻小字）
-        assert!(
-            INDEX_HTML.contains("可不带 .exe"),
-            "filter.hint.match 缺少关键操作信息"
-        );
-        assert!(
-            !INDEX_HTML.contains("填完整路径"),
-            "filter.hint.match 已精简，不许回退成长说明"
-        );
+        // v1.21.2：手动输入整块已删除，相关文案与键位不许回魂
+        for gone in [
+            "filter.add.label",
+            "filter.hint.match",
+            "filter.placeholder",
+            "id=\"filter-input\"",
+            "id=\"filter-add\"",
+        ] {
+            assert!(!INDEX_HTML.contains(gone), "手动输入残留：{gone}");
+        }
         // ③ placeholder 属性与 JS 循环补齐
         assert!(
             INDEX_HTML.contains("data-i18n-placeholder"),
@@ -1111,8 +1110,6 @@ mod tests {
             "filter-mode-desc",
             "filter-title",
             "filter-items",
-            "filter-input",
-            "filter-add",
             "filter-clear",
         ] {
             assert!(INDEX_HTML.contains(&format!("id=\"{id}\"")), "缺少 #{id}");
@@ -1180,7 +1177,6 @@ mod tests {
             ("filter.mode.whitelist", "白名单", "Whitelist"),
             ("filter.mode.desc.blacklist", "黑名单里的应用不被接管", "Apps on the blacklist are ignored"),
             ("filter.mode.desc.whitelist", "只接管白名单里的应用", "Only apps on the whitelist are picked up"),
-            ("filter.add", "添加", "Add"),
             ("filter.clear", "清空", "Clear"),
             ("filter.clear.confirm", "清空当前这份名单", "Clear this list"),
             ("filter.empty.blacklist", "黑名单为空", "The blacklist is empty"),
@@ -1257,12 +1253,12 @@ mod tests {
             INDEX_HTML.contains("b.dataset.mode === (white ? \"whitelist\" : \"blacklist\")"),
             "切换控件必须按当前模式设置 aria-checked"
         );
-        // 添加/清空按模式拼路径
+        // 清空按模式拼路径；添加只走「检测到的应用」行（v1.21.2 删手动输入）
         assert!(
             INDEX_HTML.contains(
-                "currentMode() === \"whitelist\" ? \"media.whitelist_add\" : \"media.blacklist_add\""
+                "currentMode() === \"whitelist\" ? \"media.whitelist_clear\" : \"media.blacklist_clear\""
             ),
-            "添加按钮必须按当前模式拼路径"
+            "清空按钮必须按当前模式拼路径"
         );
         assert!(
             INDEX_HTML.contains(
@@ -1354,7 +1350,7 @@ mod tests {
             assert!(INDEX_HTML.contains(&format!("\"{key}\": \"{en}")), "en 缺词条：{key}");
         }
 
-        // ② 禁用函数必须覆盖：模式分段 / 输入框 / 添加 / 清空 / 检测刷新
+        // ② 禁用函数必须覆盖：模式分段 / 清空 / 检测刷新（手动输入已删）
         let fstart = INDEX_HTML
             .find("function applyFilterEnabledUI(on)")
             .expect("缺少 applyFilterEnabledUI");
@@ -1362,8 +1358,6 @@ mod tests {
         for needle in [
             "filter-mode-seg",
             "filter-mode-card",
-            "filter-input",
-            "filter-add",
             "filter-clear",
             "detected-refresh",
             "detected-card",
