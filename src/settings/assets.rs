@@ -852,26 +852,38 @@ mod tests {
         );
     }
 
-    /// 契约回归（v1.1.22）：「显示歌词」的描述必须与真实渲染行为一致。
+    /// 契约回归（v1.21.2）：三个页级总开关行下**不再挂说明小字**。
     ///
-    /// 关闭后走 `WidgetForm::Compact`——窗口高度恒为任务栏条带厚度，只是不画歌词行，
-    /// 歌名/歌手/播控照常。旧文案「关闭后小组件收合到任务栏高度」是错的，
-    /// 这里同时断言错误文案已清除、正确文案 zh 的静态标签与字典两处都已更新。
+    /// 用户要求删除「显示歌词 / 音量调节 / 媒体筛选」三处 desc（开关语义已足够直白），
+    /// 这里同时锁住：静态标签、zh/en 字典里都不能再出现这些 key 或旧文案。
     #[test]
-    fn lyrics_enabled_desc_matches_render_behavior() {
-        assert!(
-            !INDEX_HTML.contains("收合到任务栏高度"),
-            "「显示歌词」描述仍写着「收合到任务栏高度」，与 WidgetForm::Compact 行为不符"
-        );
-        assert!(
-            !INDEX_HTML.contains("collapses the widget to the taskbar height"),
-            "英文描述仍在说收合高度"
-        );
-        assert_eq!(
-            INDEX_HTML.matches("不再显示歌词行").count(),
-            2,
-            "zh 的静态标签与 i18n 字典两处都要改成「不再显示歌词行」"
-        );
+    fn master_switches_have_no_description() {
+        for key in [
+            "lyrics.enabled.desc",
+            "volume.wheel.desc",
+            "filter.enabled.desc",
+        ] {
+            assert!(
+                !INDEX_HTML.contains(&format!("\"{key}\"")),
+                "总开关不该再有说明词条：{key}"
+            );
+        }
+        for text in [
+            "关闭后不再显示歌词行",
+            "仅指针悬停",
+            "关闭时不筛选任何应用",
+            "Turning this off hides the lyric line",
+            "Only while the pointer is over the widget",
+            "When off, nothing is filtered",
+        ] {
+            assert!(!INDEX_HTML.contains(text), "总开关旧说明仍在：{text}");
+        }
+        for id in ["lyrics-enabled", "wheel-enabled", "filter-enabled"] {
+            assert!(
+                INDEX_HTML.contains(&format!("id=\"{id}\"")),
+                "总开关本体被误删：{id}"
+            );
+        }
     }
 
     // ------------------------------------------------ v1.9.0（G7）黑名单分区
@@ -1337,7 +1349,6 @@ mod tests {
         for (key, zh, en) in [
             ("common.master", "总开关", "Master switch"),
             ("filter.enabled", "媒体筛选", "Media filter"),
-            ("filter.enabled.desc", "关闭时不筛选任何应用", "When off, nothing is filtered"),
         ] {
             assert!(INDEX_HTML.contains(&format!("\"{key}\": \"{zh}")), "zh 缺词条：{key}");
             assert!(INDEX_HTML.contains(&format!("\"{key}\": \"{en}")), "en 缺词条：{key}");
