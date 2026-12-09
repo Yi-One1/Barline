@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-09 · 当前 **v1.21.0**（已发布）· 测试 **800 个（799 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-09 · 当前 **v1.21.1**（已发布）· 测试 **800 个（799 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -13,7 +13,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 |---|---|
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/Barline.git` · 分支 **main** |
-| 当前版本 | **v1.21.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（4 处）+ `installer/barline.nsi`，必须同步） |
+| 当前版本 | **v1.21.1**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（4 处）+ `installer/barline.nsi`，必须同步） |
 | 质量 | 测试 **800 个**（799 passed + 1 ignored 联网用例；v1.21.0 进行中的计数）· `clippy -D warnings` 0 警告 · release exe ≈ 1.26 MB |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
@@ -41,6 +41,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | v1.19.0 | 16 条问题/需求（见 §1.4） |
 | **v1.20.0** | **界面收尾：主题色块、两处右键菜单统一为自绘 jump list flyout（见 §1.2）** |
 | **v1.21.0** | **设置页界面改造：媒体筛选品牌名/总开关/三卡合一、歌词与音量总开关独立、恢复默认页面级判据（见 §1.5）** |
+| **v1.21.1** | **元数据补丁：GitHub 仓库改名 `Barline`、许可证与 exe 属性署名改「毅One」，无功能改动** |
 
 ### 1.2 v1.20.0 本轮改造（G1–G5，已全部验收）
 
@@ -248,7 +249,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 4.3 发布包现状
 
-- **`dist\`（唯一发布目录）**：当前 `v1.21.0` 只含 `曲栏Barline_v1.21.0_setup.exe`（安装版 + 自动更新资产）与 `曲栏Barline_v1.21.0_portable.exe`（便携版），以及 v1.1.10 起的历史包与 `RELEASE-NOTES-*.md`，**只增不删**。发布校验统一用 GitHub Release 资产自带 digest，**不再生成/上传 `.sha256`**；无后缀的 `曲栏Barline_v<版本>.exe` 自 v1.21.0 起不再产出。
+- **`dist\`（唯一发布目录）**：当前 `v1.21.1` 只含 `曲栏Barline_v1.21.1_setup.exe`（安装版 + 自动更新资产）与 `曲栏Barline_v1.21.1_portable.exe`（便携版），以及 v1.1.10 起的历史包与 `RELEASE-NOTES-*.md`，**只增不删**。发布校验统一用 GitHub Release 资产自带 digest，**不再生成/上传 `.sha256`**；无后缀的 `曲栏Barline_v<版本>.exe` 自 v1.21.0 起不再产出。
 - `v1.14.0`–`v1.14.2` 是图标功能的中间构建物，**不是有效发布包**。
 - ⚠️ `v1.0.0`、`v1.1.0`–`v1.1.9` 已不在磁盘（早前清理误删，目录在 `.gitignore` 内无法恢复）。
 - exe 哈希不可复现，不作身份凭证；交付身份写「源码全文件 + 字节数 + 资源版本」。

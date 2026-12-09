@@ -1233,7 +1233,7 @@ mod tests {
     /// 「进程名 → 品牌名」映射；键一律是归一化后的 `.exe` 小写形式。
     #[test]
     fn state_json_carries_media_display_names() {
-        let s = state_json(&Config::default(), "1.21.0", &[]);
+        let s = state_json(&Config::default(), "1.21.1", &[]);
         let v: Value = serde_json::from_str(&s).expect("state 不是合法 JSON");
         let names = &v["payload"]["mediaNames"];
         assert_eq!(names["cloudmusic.exe"], "网易云音乐");

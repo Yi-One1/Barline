@@ -1,7 +1,7 @@
-﻿; 曲栏 Barline 安装脚本（v1.21.0 / G5 卸载询问保留 data）
+﻿; 曲栏 Barline 安装脚本（v1.21.1 / 收尾 卸载询问保留 data）
 ;
 ; 由 scripts/build.ps1 -Task package 调用：
-;   makensis /DVERSION=1.21.0 barline.nsi
+;   makensis /DVERSION=1.21.1 barline.nsi
 ;
 ; 设计约束：
 ;   * per-user 安装到 %LOCALAPPDATA%\Programs\Barline，不需要管理员权限。
@@ -20,11 +20,11 @@ SetCompressor /SOLID lzma
 !include "LogicLib.nsh"
 
 !ifndef VERSION
-    !define VERSION "1.21.0"
+    !define VERSION "1.21.1"
 !endif
 
 !define PRODUCT "曲栏 Barline"
-!define PUBLISHER "Yi-One1"
+!define PUBLISHER "毅One"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Barline"
 !define INSTALL_KEY "Software\Barline"
 !define DESKTOP_LNK "曲栏Barline.lnk"
@@ -43,7 +43,7 @@ VIAddVersionKey "ProductName" "${PRODUCT}"
 VIAddVersionKey "CompanyName" "${PUBLISHER}"
 VIAddVersionKey "FileDescription" "${PRODUCT} 安装程序"
 VIAddVersionKey "FileVersion" "${VERSION}"
-VIAddVersionKey "LegalCopyright" "MIT License"
+VIAddVersionKey "LegalCopyright" "MIT License. 毅One."
 
 !define MUI_ABORTWARNING
 !define MUI_ICON "..\assets\icon.ico"
