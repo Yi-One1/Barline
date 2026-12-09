@@ -1399,6 +1399,63 @@ mod tests {
         );
     }
 
+    /// **v1.21.2 回归**：总开关关闭后整页（不只是按钮）都要变灰。
+    ///
+    /// 三张卡都是 `.sec`（不是 `.card`），旧 CSS 只写了 `.card.dimmed`，选择器对不上，
+    /// 于是 JS 明明加了 `dimmed`，文字与列表仍保持原色——症状正是「只有按钮变灰」。
+    /// 这里同时锁 CSS 选择器与 JS 的三处 toggle。
+    #[test]
+    fn filter_section_dims_all_content_when_master_off() {
+        let css_start = INDEX_HTML
+            .find(".group.dimmed")
+            .expect("找不到置灰选择器");
+        let css: String = INDEX_HTML[css_start..].chars().take(180).collect();
+        assert!(
+            css.contains(".sec.dimmed"),
+            "置灰选择器缺 .sec.dimmed（三张筛选卡都是 .sec）：{css}"
+        );
+        for (var, card) in [
+            ("modeCard", "filter-mode-card"),
+            ("listCard", "filter-list-card"),
+            ("detectedCard", "detected-card"),
+        ] {
+            assert!(
+                INDEX_HTML.contains(&format!(
+                    "const {var} = document.getElementById(\"{card}\");"
+                )) && INDEX_HTML.contains(&format!(
+                    "if ({var}) {var}.classList.toggle(\"dimmed\", !on);"
+                )),
+                "总开关关闭时 {card} 没有整段置灰"
+            );
+        }
+    }
+
+    /// **v1.21.2**：检测行「已在名单内」是应用名右侧的小胶囊，不再是第三行小字。
+    #[test]
+    fn detected_in_list_badge_sits_next_to_the_app_name() {
+        let dstart = INDEX_HTML
+            .find("function renderDetected()")
+            .expect("找不到 renderDetected");
+        let dbody: String = INDEX_HTML[dstart..].chars().take(4000).collect();
+        assert!(
+            dbody.contains("title.className = \"item-title\"")
+                && dbody.contains("badge.className = \"badge\""),
+            "「已在名单内」必须挂在 item-title 行内的小胶囊上"
+        );
+        assert!(
+            dbody.contains("title.appendChild(badge)") && dbody.contains("span.appendChild(title)"),
+            "胶囊必须加在应用名所在行，且整行先于进程名描述"
+        );
+        assert!(
+            !dbody.contains("note.textContent = t(\"filter.detected.inList\")"),
+            "「已在名单内」不能再作为第三行 desc 渲染"
+        );
+        assert!(
+            INDEX_HTML.contains(".list .item .item-title .badge"),
+            "缺少 badge 的胶囊样式（强调色低透明底 + 10.5px/600）"
+        );
+    }
+
     /// **v1.21.0（G3）**：通用页「数据目录 / 缓存位置」共用 `.path` ——
     /// 等宽 12.5px、强调色、单行省略、悬停看全路径。两处再各自定义字体就是回退。
     #[test]

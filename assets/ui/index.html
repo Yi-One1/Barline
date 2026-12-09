@@ -436,8 +436,8 @@ h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01e
 
 /* v1.1.22：「显示歌词」关闭时，依赖歌词的整块降透明度（含标题与描述文字）。
    交互由 JS 写 disabled 属性拦住，这里只负责视觉；主开关本身不加 dimmed。 */
-.group, .row, .card { transition: opacity .12s ease; }
-.group.dimmed, .row.dimmed, .card.dimmed { opacity: .45; }
+.group, .row, .card, .sec { transition: opacity .12s ease; }
+.group.dimmed, .row.dimmed, .card.dimmed, .sec.dimmed { opacity: .45; }
 
 /* v1.11.0 / D2：黑名单「检测到的应用」里的灰态行。
    此前 JS 给行加了 .item.dimmed（index.html 的 renderDetected），但这里只写了
@@ -548,6 +548,18 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 /* 路径文本吃满剩余宽度，操作按钮成组靠右相邻（v1.1.8 修复更改按钮偏左） */
 .list .item > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .list .item .btn { flex: none; margin-left: 6px; }
+/* v1.21.2：检测行「已在名单内」标签——贴在应用名右侧，用品牌强调色小胶囊
+   （不抢主标题：只有 10.5px / 600 字重，底色为强调色的低透明混合）。 */
+.list .item .item-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.list .item .item-title .label {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.list .item .item-title .badge {
+  flex: none; padding: 1px 6px; border-radius: 999px; line-height: 16px;
+  font-size: 10.5px; font-weight: 600; white-space: nowrap;
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
 .list .empty { color: var(--text-2); font-size: 12px; }
 
 .link { color: var(--accent-text); cursor: pointer; text-decoration: none; }
@@ -1752,24 +1764,29 @@ function renderDetected() {
     row.className = "item";
     if (!a.playable) row.classList.add("dimmed");
     const span = document.createElement("span");
+    const title = document.createElement("div");
+    title.className = "item-title";
     const label = document.createElement("div");
     label.className = "label";
     label.textContent = a.displayName || t("blacklist.detected.unknown");
-    span.appendChild(label);
+    title.appendChild(label);
+    // v1.21.2：已在本份名单里 → 应用名右侧的小胶囊（不再作为第三行小字）
+    if (inList) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = t("filter.detected.inList");
+      title.appendChild(badge);
+    }
+    span.appendChild(title);
     const desc = document.createElement("div");
     desc.className = "desc";
     desc.textContent = a.process ? a.process : t("blacklist.detected.unparsed");
     span.appendChild(desc);
-    // 行尾小字：解析不出来 → 提示手输；已在当前名单 → 标出来
+    // 解析不出来 → 仍保留提示行
     if (a.playable && !a.resolved) {
       const note = document.createElement("div");
       note.className = "desc";
       note.textContent = t("blacklist.detected.unverified");
-      span.appendChild(note);
-    } else if (inList) {
-      const note = document.createElement("div");
-      note.className = "desc";
-      note.textContent = t("filter.detected.inList");
       span.appendChild(note);
     }
 
