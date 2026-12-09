@@ -270,7 +270,7 @@ pub struct MediaIndex {
     /// **当前生效的筛选方式**（v1.13.0）。切换后两份表都还在，只有这一档参与判定。
     mode: Mutex<FilterMode>,
     blacklist: Mutex<Vec<String>>,
-    /// 白名单（v1.12.0）。**空 = 不启用**；非空时只有名单内的应用会被接管。
+    /// 白名单（v1.12.0）。**空 = 一个都不接管**（v1.21.2 起）；非空时只有名单内的应用会被接管。
     /// 只在 `mode == Whitelist` 时参与判定，否则原样保留但不生效。
     whitelist: Mutex<Vec<String>>,
     /// AUMID（小写）→ 真实进程名。数据源是 `Config.media.app_names`（落盘），
@@ -329,13 +329,14 @@ impl MediaIndex {
     ///
     /// * 总开关 `enabled == false`（v1.21.0）：**一律放行**，两份名单原样保留。
     /// * `Blacklist`：命中黑名单 → 过滤；名单为空 → 谁都不排除。
-    /// * `Whitelist`：名单为空 → 功能未启用（全部放行）；非空 → **只放行名单内的**。
+    /// * `Whitelist`：名单为空 → **一个都不接管**（v1.21.2 起；旧语义是「未启用 = 全部放行」）；
+    ///   非空 → **只放行名单内的**。
     ///
     /// 身份解析失败（`key` 为空）时：黑名单不可能命中（用户填不进空键）→ 放行；
-    /// 白名单非空时无法证明它在名单内 → 过滤（白名单语义的自然结果）。
+    /// 白名单只要处于启用状态就无法证明它在名单内 → 过滤（白名单语义的自然结果）。
     ///
-    /// 「空名单」在两档下都是放行全部，所以**切换模式永远不会让小组件突然消失**，
-    /// 只有往白名单里加条目才会收窄范围。
+    /// 切到白名单且名单为空时小组件会进入空态，这是用户明确要的语义：
+    /// 「白名单」就是只接管列出来的应用，没列任何应用就等于谁都不接管。
     ///
     /// **媒体线程每轮 tick 都会调**：纯内存、无 IO、无 COM（本模块铁律）。
     pub fn is_filtered(&self, process_name: &str, aumid: &str) -> bool {
@@ -357,8 +358,9 @@ impl MediaIndex {
             }
             FilterMode::Whitelist => {
                 let wl = self.whitelist.lock().unwrap();
+                // v1.21.2：空名单 = 一个都不接管（旧语义「未启用 = 全部放行」已废弃）。
                 if wl.is_empty() {
-                    return false;
+                    return true;
                 }
                 if id.key.is_empty() {
                     return true;
@@ -790,9 +792,9 @@ mod tests {
         assert_eq!(normalize_list(&w), w, "归一化必须幂等（R12）");
     }
 
-    /// **空白名单 = 功能不启用**：判定退化为「只看黑名单」，与 v1.11.0 完全一致。
+    /// **黑名单模式下白名单完全不参与**：空白的白名单不影响任何判定。
     #[test]
-    fn is_filtered_with_empty_whitelist_only_uses_blacklist() {
+    fn blacklist_mode_ignores_empty_whitelist() {
         let cfg = MediaConfig {
             enabled: true,
             blacklist: vec!["cloudmusic.exe".into()],
@@ -806,6 +808,43 @@ mod tests {
         );
         assert!(idx.is_filtered("cloudmusic.exe", "NeteaseCloudMusic!App"), "黑名单模式下 is_filtered 等价于旧 matches");
         assert!(!idx.is_filtered("Spotify.exe", "Spotify.exe"));
+    }
+
+    /// **v1.21.2：空白名单 = 一个都不接管**。
+    ///
+    /// 旧语义（空 = 未启用 = 全部放行）会让「切到白名单」看起来什么都没发生；
+    /// 现在白名单就是「只接管列出来的」，没列任何应用 = 全部过滤（小组件空态）。
+    /// 总开关关闭或切回黑名单时立即恢复，两档语义互不污染。
+    #[test]
+    fn empty_whitelist_filters_everything() {
+        let mut cfg = MediaConfig {
+            enabled: true,
+            mode: crate::config::FilterMode::Whitelist,
+            ..Default::default()
+        };
+        let idx = MediaIndex::new(&cfg);
+        assert!(
+            idx.is_filtered("spotify.exe", "Spotify.exe"),
+            "空白名单 → 连身份可解析的应用也过滤"
+        );
+        assert!(
+            idx.is_filtered("", ""),
+            "身份解析失败时，白名单同样无法证明在名单内 → 过滤"
+        );
+
+        // 关掉总开关：一律放行（名单语义完全让位）
+        cfg.enabled = false;
+        idx.set(&cfg);
+        assert!(!idx.is_filtered("spotify.exe", "Spotify.exe"), "总开关关闭 → 放行");
+
+        // 切回黑名单（空表）：放行
+        cfg.enabled = true;
+        cfg.mode = crate::config::FilterMode::Blacklist;
+        idx.set(&cfg);
+        assert!(
+            !idx.is_filtered("spotify.exe", "Spotify.exe"),
+            "黑名单空表仍是放行全部，两档语义不同"
+        );
     }
 
     /// **非空白名单 = 只接管名单内**：名单外过滤、名单内放行、黑名单照样否决。

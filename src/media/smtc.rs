@@ -3337,7 +3337,7 @@ mod g7_blacklist_regression {
         let mut st = PollState::new(Arc::new(AtomicBool::new(false)), idx);
         st.parts.aumid = "Spotify.exe".into();
         st.parts.process_name = "spotify.exe".into();
-        assert!(!st.filtered_now(), "白名单为空（未启用）→ 放行");
+        assert!(!st.filtered_now(), "默认黑名单模式 + 空表 → 放行");
 
         // 切到白名单模式，名单里只有网易云 → 正在缓存的 Spotify 立刻变「不该接管」
         let mut cfg = crate::config::MediaConfig {
