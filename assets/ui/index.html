@@ -548,7 +548,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 /* 路径文本吃满剩余宽度，操作按钮成组靠右相邻（v1.1.8 修复更改按钮偏左） */
 .list .item > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .list .item .btn { flex: none; margin-left: 6px; }
-/* v1.21.2：检测行「已在名单内」标签——贴在应用名右侧，用品牌强调色小胶囊
+/* v1.22.0：检测行「已在名单内」标签——贴在应用名右侧，用品牌强调色小胶囊
    （不抢主标题：只有 10.5px / 600 字重，底色为强调色的低透明混合）。 */
 .list .item .item-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .list .item .item-title .label {
@@ -1770,7 +1770,7 @@ function renderDetected() {
     label.className = "label";
     label.textContent = a.displayName || t("blacklist.detected.unknown");
     title.appendChild(label);
-    // v1.21.2：已在本份名单里 → 应用名右侧的小胶囊（不再作为第三行小字）
+    // v1.22.0：已在本份名单里 → 应用名右侧的小胶囊（不再作为第三行小字）
     if (inList) {
       const badge = document.createElement("span");
       badge.className = "badge";
@@ -2799,8 +2799,8 @@ document.addEventListener("visibilitychange", () => {
 document.getElementById("lyrics-cache-dir").addEventListener("click", () => post({ type: "action", payload: "openLyricsCacheDir" }));
 document.getElementById("lyrics-cache-open").addEventListener("click", () => post({ type: "action", payload: "openLyricsCacheDir" }));
 
-/* ---------------- 媒体筛选控件事件（v1.9.0 / G7 → v1.21.2 简化） ----------------
-   手动输入进程名已删除（v1.21.2）：加名单只走「检测到的应用」行；
+/* ---------------- 媒体筛选控件事件（v1.9.0 / G7 → v1.22.0 简化） ----------------
+   手动输入进程名已删除（v1.22.0）：加名单只走「检测到的应用」行；
    v1.13.0：清空走 window.confirm()，路径按当前模式拼。 */
 document.getElementById("filter-clear").addEventListener("click", () => {
   if (!confirm(t("filter.clear.confirm"))) return;

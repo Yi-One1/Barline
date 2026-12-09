@@ -852,7 +852,7 @@ mod tests {
         );
     }
 
-    /// 契约回归（v1.21.2）：三个页级总开关行下**不再挂说明小字**。
+    /// 契约回归（v1.22.0）：三个页级总开关行下**不再挂说明小字**。
     ///
     /// 用户要求删除「显示歌词 / 音量调节 / 媒体筛选」三处 desc（开关语义已足够直白），
     /// 这里同时锁住：静态标签、zh/en 字典里都不能再出现这些 key 或旧文案。
@@ -1036,7 +1036,7 @@ mod tests {
     fn blacklist_section_ids_and_paths_exist() {
         // v1.13.0：两张名单卡已合并进切换控件（名单相关的 id 由
         // `filter_mode_switch_ids_paths_and_keys_exist` 负责），这里只剩
-        // 「检测到的应用」那张卡；v1.21.2 起手动输入的 datalist 已删除。
+        // 「检测到的应用」那张卡；v1.22.0 起手动输入的 datalist 已删除。
         for id in [
             "detected-card",
             "detected-at",
@@ -1079,7 +1079,7 @@ mod tests {
             let needle_en = format!("\"{key}\": \"{en}");
             assert!(INDEX_HTML.contains(&needle_en), "en 缺词条：{key}");
         }
-        // v1.21.2：手动输入整块已删除，相关文案与键位不许回魂
+        // v1.22.0：手动输入整块已删除，相关文案与键位不许回魂
         for gone in [
             "filter.add.label",
             "filter.hint.match",
@@ -1253,7 +1253,7 @@ mod tests {
             INDEX_HTML.contains("b.dataset.mode === (white ? \"whitelist\" : \"blacklist\")"),
             "切换控件必须按当前模式设置 aria-checked"
         );
-        // 清空按模式拼路径；添加只走「检测到的应用」行（v1.21.2 删手动输入）
+        // 清空按模式拼路径；添加只走「检测到的应用」行（v1.22.0 删手动输入）
         assert!(
             INDEX_HTML.contains(
                 "currentMode() === \"whitelist\" ? \"media.whitelist_clear\" : \"media.blacklist_clear\""
@@ -1399,7 +1399,7 @@ mod tests {
         );
     }
 
-    /// **v1.21.2 回归**：总开关关闭后整页（不只是按钮）都要变灰。
+    /// **v1.22.0 回归**：总开关关闭后整页（不只是按钮）都要变灰。
     ///
     /// 三张卡都是 `.sec`（不是 `.card`），旧 CSS 只写了 `.card.dimmed`，选择器对不上，
     /// 于是 JS 明明加了 `dimmed`，文字与列表仍保持原色——症状正是「只有按钮变灰」。
@@ -1430,7 +1430,7 @@ mod tests {
         }
     }
 
-    /// **v1.21.2**：检测行「已在名单内」是应用名右侧的小胶囊，不再是第三行小字。
+    /// **v1.22.0**：检测行「已在名单内」是应用名右侧的小胶囊，不再是第三行小字。
     #[test]
     fn detected_in_list_badge_sits_next_to_the_app_name() {
         let dstart = INDEX_HTML

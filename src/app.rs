@@ -2565,7 +2565,7 @@ impl App {
     /// 但**不需要** `MediaCommand::Refresh`：模式变化不改变任何会话的身份，
     /// 媒体线程下一轮 tick 自己会按新判据重算；强制刷新反而会多打一轮 COM。
     ///
-    /// 切到白名单且名单为空时会**直接进入空态**（v1.21.2 起：空白名单 = 一个都不接管）；
+    /// 切到白名单且名单为空时会**直接进入空态**（v1.22.0 起：空白名单 = 一个都不接管）；
     /// 黑名单空表仍是放行全部，两档语义不再相同（见 `MediaIndex::is_filtered`）。
     fn reduce_filter_mode(&mut self, value: &serde_json::Value) -> Vec<Effect> {
         use crate::config::FilterMode;
