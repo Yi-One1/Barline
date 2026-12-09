@@ -2,7 +2,7 @@
 
 **Windows 10/11 任务栏媒体播控小组件**：一条贴着托盘区左侧的内嵌任务栏条带，逐像素透明，用 Rust + Direct2D 直接绘制——不注入 Explorer、不弹独立悬浮窗。
 
-**最新版本 [v1.21.0](https://github.com/Yi-One1/QuLan-Barline/releases/latest)** — 从 [Releases](https://github.com/Yi-One1/QuLan-Barline/releases) 下载：
+**最新版本 [v1.21.0](https://github.com/Yi-One1/Barline/releases/latest)** — 从 [Releases](https://github.com/Yi-One1/Barline/releases) 下载：
 
 - **安装版（推荐）** `Barline_v1.21.0_setup.exe`（本地打包名 `曲栏Barline_v1.21.0_setup.exe`，GitHub 发布时会过滤中文前缀）：per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，带开始菜单快捷方式、卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，名字为 `曲栏Barline`），支持在「设置 → 关于」里**检查更新并一键升级**。
 - **便携版** `Barline_v1.21.0_portable.exe`（本地名 `曲栏Barline_v1.21.0_portable.exe`；约 1.27 MB，零运行时依赖）：双击即用，不写注册表；发现新版本时只打开发布页，不自动替换。

@@ -12,7 +12,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | 项 | 值 |
 |---|---|
 | 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
-| 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/QuLan-Barline.git` · 分支 **main** |
+| 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/Barline.git` · 分支 **main** |
 | 当前版本 | **v1.21.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（4 处）+ `installer/barline.nsi`，必须同步） |
 | 质量 | 测试 **800 个**（799 passed + 1 ignored 联网用例；v1.21.0 进行中的计数）· `clippy -D warnings` 0 警告 · release exe ≈ 1.26 MB |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
@@ -224,7 +224,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 构建用 PowerShell 7 跑 `build.ps1`；Bash 里调 powershell 会被安全策略拦。
 - 若 `build.ps1` 报 `NativeCommandError`，手工注入 MSVC 环境（`PATH` / `LIB` / `INCLUDE` + 显式 `CC` / `CXX` 绝对路径）。
 - `git worktree` 检出 `.ps1` 会触发 working-tree-encoding 转码失败；重建历史包用「detached checkout → build → 拷 exe → 回 main」。
-- push 遇代理 502 时走 SSH：`git@github.com:Yi-One1/QuLan-Barline.git`。
+- push 遇代理 502 时走 SSH：`git@github.com:Yi-One1/Barline.git`。
 - 用户日常用**网易云 / 汽水音乐 / Edge（B 站）**测试；网易云 SMTC 恒报 `(duration=0, position=0)`，进度条/时长对它不可用。
 - `.bat` 必须 **CRLF 无 BOM**；`.nsi` 必须 **UTF-8 BOM**（NSIS 3 读中文要求）。两者都有字节级测试锁住。
 

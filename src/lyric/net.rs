@@ -448,7 +448,7 @@ mod tests {
         let t0 = std::time::Instant::now();
         let r = get_with(
             "https://lrclib.net/api/get?artist_name=Coldplay&track_name=Yellow",
-            "Barline/0.0.1 (https://github.com/Yi-One1/QuLan-Barline-Next)",
+            "Barline/0.0.1 (https://github.com/Yi-One1/Barline)",
             TIMEOUT_GET,
         )
         .expect("请求失败");

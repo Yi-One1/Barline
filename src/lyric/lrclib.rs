@@ -37,7 +37,7 @@ const BASE_GET: &str = "https://lrclib.net/api/get";
 /// lrclib 的模糊搜索接口（v1.3.0）。
 const BASE_SEARCH: &str = "https://lrclib.net/api/search";
 /// 项目 UA（lrclib 要求能识别调用方）。
-pub const USER_AGENT: &str = "Barline/0.0.1 (https://github.com/Yi-One1/QuLan-Barline-Next)";
+pub const USER_AGENT: &str = "Barline/0.0.1 (https://github.com/Yi-One1/Barline)";
 /// 模糊搜索里**最多**取前几条候选做本地择优（G1 提速）。
 ///
 /// 为什么砍到 2：`/api/search` 实测 12s 才回，一次搜索就能烧掉整个 8s 预算。

@@ -1159,14 +1159,14 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           <div class="about-line">
             <span class="k" data-i18n="about.repo">GitHub 仓库</span>
             <span class="about-value">
-              <span class="link" id="open-repo">github.com/Yi-One1/QuLan-Barline</span>
+              <span class="link" id="open-repo">github.com/Yi-One1/Barline</span>
               <button type="button" class="btn compact" id="open-repo-btn" data-i18n="about.openRepo">打开仓库</button>
             </span>
           </div>
           <div class="about-line">
             <span class="k" data-i18n="about.issues">问题反馈</span>
             <span class="about-value">
-              <span class="link" id="open-issues">github.com/Yi-One1/QuLan-Barline/issues</span>
+              <span class="link" id="open-issues">github.com/Yi-One1/Barline/issues</span>
               <button type="button" class="btn compact" id="open-issues-btn" data-i18n="about.openIssues">问题反馈</button>
             </span>
           </div>
@@ -1971,7 +1971,7 @@ function syncResetButtons() {
    只在用户点按钮时联网读 GitHub Releases；只读 tag / 发布说明 / 资产地址，
    不上报任何数据。安装版可以在页面里直接下载、校验并静默安装；
    便携版只打开发布页（没有可替换的安装目录）。 */
-const RELEASES_API = "https://api.github.com/repos/Yi-One1/QuLan-Barline/releases?per_page=20";
+const RELEASES_API = "https://api.github.com/repos/Yi-One1/Barline/releases?per_page=20";
 let updateCheckState = "idle"; // idle | checking | latest | available | downloading | verifying | installing | failed | error
 let latestRelease = null;
 let updateDetail = "";

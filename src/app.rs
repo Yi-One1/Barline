@@ -2427,10 +2427,10 @@ impl App {
                 }
             }
             // v1.16.0（G5）：关于页的仓库 / 问题反馈 / 发布页
-            "openRepo" => open_external("https://github.com/Yi-One1/QuLan-Barline"),
-            "openIssues" => open_external("https://github.com/Yi-One1/QuLan-Barline/issues"),
+            "openRepo" => open_external("https://github.com/Yi-One1/Barline"),
+            "openIssues" => open_external("https://github.com/Yi-One1/Barline/issues"),
             "openReleases" => {
-                open_external("https://github.com/Yi-One1/QuLan-Barline/releases/latest")
+                open_external("https://github.com/Yi-One1/Barline/releases/latest")
             }
             // v1.9.0（G7）：枚举"检测到的应用"（唯一两个触发点：
             // 首次进入黑名单分区 + 点「刷新」；零定时器、零轮询）
@@ -4317,7 +4317,7 @@ mod tests {
         for action in ["\"openRepo\"", "\"openIssues\"", "\"openReleases\""] {
             assert!(src.contains(action), "缺少 {action} 分支");
         }
-        assert!(src.contains("https://github.com/Yi-One1/QuLan-Barline/releases/latest"));
+        assert!(src.contains("https://github.com/Yi-One1/Barline/releases/latest"));
         assert!(src.contains("fn open_external(url: &str)"));
         // 预览 bat 跟着日志看操作：设置变更 / 恢复默认 / 外链都要落日志
         assert!(src.contains("设置页：设置 {path} = {value}"));

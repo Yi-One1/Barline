@@ -240,7 +240,7 @@ mod tests {
         }
         assert!(INDEX_HTML.contains("function checkForUpdates"));
         assert!(INDEX_HTML.contains("function compareVersion"));
-        assert!(INDEX_HTML.contains("api.github.com/repos/Yi-One1/QuLan-Barline/releases"));
+        assert!(INDEX_HTML.contains("api.github.com/repos/Yi-One1/Barline/releases"));
         // 双语状态
         assert!(INDEX_HTML.contains("\"update.available\": \"发现新版本 v{version}\""));
         assert!(

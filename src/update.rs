@@ -29,9 +29,9 @@ pub const REG_INSTALL_DIR: &str = "InstallDir";
 /// 安装器写入的程序文件名（自动更新按这个找安装后的 exe）。
 pub const EXE_NAME: &str = "barline.exe";
 /// 发布仓库与发布页。
-pub const REPO: &str = "Yi-One1/QuLan-Barline";
-pub const RELEASES_PAGE: &str = "https://github.com/Yi-One1/QuLan-Barline/releases";
-const ASSET_PREFIX: &str = "https://github.com/Yi-One1/QuLan-Barline/releases/download/";
+pub const REPO: &str = "Yi-One1/Barline";
+pub const RELEASES_PAGE: &str = "https://github.com/Yi-One1/Barline/releases";
+const ASSET_PREFIX: &str = "https://github.com/Yi-One1/Barline/releases/download/";
 
 /// 设置页发来的更新请求（资产地址由 G5 的检查结果提供）。
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -345,11 +345,11 @@ mod tests {
         let req = InstallUpdateRequest {
             version: String::from("1.16.0"),
             setup_url: String::from(
-                "https://github.com/Yi-One1/QuLan-Barline/releases/download/v1.16.0/Barline_v1.16.0_setup.exe",
+                "https://github.com/Yi-One1/Barline/releases/download/v1.16.0/Barline_v1.16.0_setup.exe",
             ),
             digest: String::new(),
             sha_url: String::from(
-                "https://github.com/Yi-One1/QuLan-Barline/releases/download/v1.16.0/Barline_v1.16.0_setup.exe.sha256",
+                "https://github.com/Yi-One1/Barline/releases/download/v1.16.0/Barline_v1.16.0_setup.exe.sha256",
             ),
         };
         assert!(validate_request(&req, "1.15.0").is_ok());
