@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-09 · 当前 **v1.21.1**（已发布）· 测试 **800 个（799 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-09 · 当前 **v1.21.2**（开发中）· 测试 **801 个（800 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -100,6 +100,15 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 - **G5**：媒体筛选页只剩「总开关」+「筛选设置」两组；合并卡内三个 `.sec`（`filter-mode-card` / `filter-list-card` / `detected-card`），段标题 `.sec-head`（12.5px / 600 / `--text-2`），段间 `.sec + .sec { border-top }`；置灰逐段 `.dimmed`，整卡不再压暗。回修：`.sec > .list { padding: 12px 16px 0; gap: 8px }` + `:last-child` 补底 + 行内 8/12；列表与输入行之间去掉分隔线（`.sec > .list + .row { border-top: 0; padding-top: 8px }`）。
 - **G6**：`sections_at_defaults` 纯页面级——通用页 `general` + `storage.data_dir`；媒体筛选排除 `app_names` 缓存；快捷键排除 `conflict_notified` / `version`。`reset_section("group-general")` 把 `data_dir` 回默认根；`reduce_reset_section` 发现自定义目录时复用 `ask_migrate_delete` 弹窗，结果写 `pending_migrate` / `pending_delete_old`，重启后执行。
 - **契约测试**：G4 `lyrics_and_volume_master_switches_standalone`、`master_switch_names_are_short_and_consistent`、`volume_master_switch_gates_its_rows`（assets）、`menu_and_hotkey_lyrics_toggle_push_settings_state`、`context_menu_pauses_wheel_hook_while_animating`（app）；G5 `filter_three_cards_merge_into_one_with_sec_heads`（assets，含列表内边距）；G6 `sections_at_defaults_is_page_level`（bridge，替换旧 `sections_at_defaults_ignores_storage_and_learned_cache`）、`general_reset_prompts_for_storage_migration`（app）；G1–G3 的契约测试见各条实现（`media_enabled_*`、`filter_master_switch_gates_the_whole_section`、`general_storage_and_cache_paths_share_one_style` 等）。
+
+### 1.6 v1.21.2 本轮改造（G1–G4，逐组验收）
+
+| 组 | 内容 | 提交 |
+| --- | --- | --- |
+| G1 | 三个页级总开关（显示歌词 / 音量调节 / 媒体筛选）删除行下说明小字，词条与旧文案一并清掉 | `c42a8dd` |
+| G2 | **白名单空名单 = 一个都不接管**（小组件直接空态）；黑名单空表仍放行全部，两档语义从此不同 | `f9a666f` |
+| G3 | 删除手动输入进程名（输入框 / 添加按钮 / datalist / 相关词条与测试）；加名单只走「检测到的应用」，清空按钮移到段标题右侧 | `39b119c` |
+| G4 | 只记录仓库改名导致 v1.21.0 自动更新失效的根因（见 §4.5），不加兼容代码 | 本次文档提交 |
 
 ---
 
@@ -260,8 +269,15 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **800 个测试**（799 passed + 1 ignored；v1.21.0 发布时核对）。
+- 当前 **801 个测试**（800 passed + 1 ignored；v1.21.2 进行中核对）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
+
+### 4.5 v1.21.0 自动更新在仓库改名后失效（已诊断，不补兼容代码）
+
+- **现象**：仓库由 `QuLan-Barline` 改名 `Barline` 后，v1.21.0 安装版「检查更新」失败，用户手动升级到 v1.21.1 才恢复。
+- **根因**：v1.21.0 把仓库地址写死为旧名（`REPO` / `RELEASES_PAGE` / `ASSET_PREFIX` 三处）。旧 API 地址会 301 重定向（`api.github.com/repositories/<id>/...`），返回的资产 URL 已是新仓库 `github.com/Yi-One1/Barline/releases/download/...`；而 `validate_request` 用旧的 `ASSET_PREFIX` 做白名单前缀校验，地址对不上 → 直接判为不受信任，更新中止。**GitHub 的 301 救不了这条前缀校验**，所以旧版只能手动升级一次。
+- **现状**：v1.21.1 已把三处常量同步到 `Yi-One1/Barline`，从这版起自动更新正常。
+- **裁决（2026-12-09）**：只记录、不加兼容代码；未来若再改名，必须同步 `REPO` / `RELEASES_PAGE` / `ASSET_PREFIX`（及测试里的 URL 字面量）并立即发一个 PATCH 版本。
 
 ---
 
