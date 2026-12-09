@@ -515,7 +515,7 @@ stateDiagram-v2
 #### P1-10 版本号规范
 
 **验收标准**
-- 发布包文件名与"关于"页版本号一致：安装版 `曲栏Barline_v<版本>.exe`，便携版 `Barline_v<版本>.exe`；自动更新资产固定为 `Barline_v<版本>_setup.exe`，校验使用 Release 资产 digest，不再附带 `.sha256`。
+- 发布包文件名与"关于"页版本号一致：安装版（也是自动更新资产）`曲栏Barline_v<版本>_setup.exe`，便携版 `曲栏Barline_v<版本>_portable.exe`；不再单独产出无后缀的 `曲栏Barline_v<版本>.exe`（与 setup 重复），校验使用 Release 资产 digest，不附带 `.sha256`。
 - 版本严格遵循 SemVer 2.0.0；核心功能全部完成后为 1.0.0。
 
 ### 8.3 P2 — 可选增强（3 条未实现 + 1 条已完成）

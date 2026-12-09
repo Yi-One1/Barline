@@ -4,7 +4,7 @@
 
 **最新版本 [v1.21.0](https://github.com/Yi-One1/QuLan-Barline/releases/latest)** — 从 [Releases](https://github.com/Yi-One1/QuLan-Barline/releases) 下载：
 
-- **安装版（推荐）** `Barline_v1.21.0.exe`（本地打包名 `曲栏Barline_v1.21.0.exe`，GitHub 发布时会过滤中文前缀）：per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，带开始菜单快捷方式、卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，名字为 `曲栏Barline`），支持在「设置 → 关于」里**检查更新并一键升级**。
+- **安装版（推荐）** `Barline_v1.21.0_setup.exe`（本地打包名 `曲栏Barline_v1.21.0_setup.exe`，GitHub 发布时会过滤中文前缀）：per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，带开始菜单快捷方式、卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，名字为 `曲栏Barline`），支持在「设置 → 关于」里**检查更新并一键升级**。
 - **便携版** `Barline_v1.21.0_portable.exe`（本地名 `曲栏Barline_v1.21.0_portable.exe`；约 1.27 MB，零运行时依赖）：双击即用，不写注册表；发现新版本时只打开发布页，不自动替换。
 
 > 自动更新只对安装版生效：安装版会把安装目录写到 `HKCU\Software\Barline\InstallDir`，程序据此判断是否需要下载安装包。校验使用 GitHub Release 资产自带的 **SHA-256 digest**；发布时不再附带 `.sha256` 文件（代码仍保留回退分支，供历史版本使用）。
@@ -61,12 +61,13 @@ pwsh -NoProfile -File scripts\build.ps1 -Task package    # release 构建 + NSIS
 
 依赖：Rust 1.82+（MSVC 工具链）+ Visual Studio BuildTools（「使用 C++ 的桌面开发」工作负载）+ Windows SDK。产出单文件 `target\release\barline.exe`（约 1.27 MB，零运行时依赖，绿色便携）；`-Task package` 另需 NSIS 3（`makensis`）。
 
-**产物目录约定**：编译产物在 `target\release\`；`-Task package` 的安装包与 SHA-256 在 `target\nsis\`。
+**产物目录约定**：编译产物在 `target\release\`；`-Task package` 的安装包在 `target\nsis\`（不生成校验文件）。
 **验收用根目录 `1. 一键启动预览.bat`**（关旧进程 → `-Task build` → 以 debug 日志启动并跟日志）；验收阶段不必 `-Task package`，打包只在版本收尾时做一次。
-**面向用户的发布包放 `dist\`**（v1.16.0 起），所有打包文件都带中英文名：
-- 安装版 `曲栏Barline_v<版本>.exe`
-- 自动更新资产 `曲栏Barline_v<版本>_setup.exe`（校验用 GitHub 资产 digest，不再生成 `.sha256`）
+**面向用户的发布包放 `dist\`**（v1.16.0 起），所有打包文件都带中英文名，**只出这两份**：
+- 安装版 / 自动更新资产 `曲栏Barline_v<版本>_setup.exe`（校验用 GitHub 资产 digest，不再生成 `.sha256`）
 - 便携版 `曲栏Barline_v<版本>_portable.exe`
+
+不再单独产出无后缀的 `曲栏Barline_v<版本>.exe`——它与 `_setup` 是同一份文件，重复上传只会多一个容易混淆的资产。
 
 上传 GitHub 后，中文前缀会被过滤，Release 上的资产名变成 `Barline_v<版本>_setup.exe` 等；程序按过滤后的名字精确匹配。
 该目录在 `.gitignore` 内，不进仓库。

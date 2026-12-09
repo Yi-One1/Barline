@@ -107,7 +107,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 ### 2.1 铁律（不可违反）
 
 1. **构建**：只走 `scripts/build.ps1`（PowerShell 7），禁裸 cargo；该脚本注入 MSVC `link.exe` 与 Windows SDK 的 `LIB` / `INCLUDE`。
-2. **交付**：发版 bump 版本（全部位置）+ 出包；`dist\` 放全部发布包（历史 + 当前），只增不删。**所有打包文件名必须带中英文名**：`曲栏Barline_v<版本>.exe` / `曲栏Barline_v<版本>_setup.exe` / `曲栏Barline_v<版本>_portable.exe`（GitHub 上传后中文前缀会被过滤）。**用户明确说「不打包/不发 Release」时按当轮指令执行**。
+2. **交付**：发版 bump 版本（全部位置）+ 出包；`dist\` 放全部发布包（历史 + 当前），只增不删。**所有打包文件名必须带中英文名**，且**只出两份**：`曲栏Barline_v<版本>_setup.exe`（安装版，也是自动更新资产）/ `曲栏Barline_v<版本>_portable.exe`（便携版）——**不再产出无后缀的 `曲栏Barline_v<版本>.exe`**（它与 setup 是同一份文件，重复资产只是噪音）。GitHub 上传后中文前缀会被过滤。**用户明确说「不打包/不发 Release」时按当轮指令执行**。
 3. **本机安全约束**：禁 `reg.exe` / `Add-Type` / `cmd.exe`；注册表读取用 Rust API；结束进程用 `Stop-Process -Name barline -Force`；不自行启动 exe、不截屏替代用户验收（截图须先征得同意）。
 4. **文档纪律**：验收通过后同步 `progress.md` + 受影响的 PRD / README / ARCHITECTURE。
 5. **验收纪律**：用户真人验收为准，工程师自测只是第一层；不要用「测试通过」代替「行为正确」。
@@ -248,7 +248,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 4.3 发布包现状
 
-- **`dist\`（唯一发布目录）**：当前 `v1.21.0` 的安装版 `曲栏Barline_v1.21.0.exe`、自动更新资产 `…_setup.exe`、便携版 `…_portable.exe`，以及 v1.1.10 起的历史包与 `RELEASE-NOTES-*.md`，**只增不删**。发布校验统一用 GitHub Release 资产自带 digest，**不再生成/上传 `.sha256`**。
+- **`dist\`（唯一发布目录）**：当前 `v1.21.0` 只含 `曲栏Barline_v1.21.0_setup.exe`（安装版 + 自动更新资产）与 `曲栏Barline_v1.21.0_portable.exe`（便携版），以及 v1.1.10 起的历史包与 `RELEASE-NOTES-*.md`，**只增不删**。发布校验统一用 GitHub Release 资产自带 digest，**不再生成/上传 `.sha256`**；无后缀的 `曲栏Barline_v<版本>.exe` 自 v1.21.0 起不再产出。
 - `v1.14.0`–`v1.14.2` 是图标功能的中间构建物，**不是有效发布包**。
 - ⚠️ `v1.0.0`、`v1.1.0`–`v1.1.9` 已不在磁盘（早前清理误删，目录在 `.gitignore` 内无法恢复）。
 - exe 哈希不可复现，不作身份凭证；交付身份写「源码全文件 + 字节数 + 资源版本」。

@@ -2860,7 +2860,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **恢复默认**：`resetSection` 按节恢复，并补齐自启注册表、DWM 明暗、热键重绑、托盘语言等系统副作用；`atDefaults` 随 state 下发控制置灰。v1.21.0 起判据**纯页面级**（本页所有用户项是否都等于默认；通用页含 `storage.data_dir`，重置时复用迁移弹窗写 pending，重启执行），与页内开关（如媒体筛选总开关）无关。
 - **关于页与检查更新**：`openRepo` / `openIssues` / `openReleases` 三个固定外链；检查更新只在点击时请求 GitHub Releases API（10 秒超时、跳过 draft/prerelease）。
 - **自动更新**（`src/update.rs` + `update/{download,sha256}.rs`）：安装版判定 = 当前 exe 父目录等于 `HKCU\Software\Barline\InstallDir`；Release 资产名精确匹配 `Barline_v<版本>_setup.exe`。校验优先使用 GitHub 资产元数据的 `digest`（`sha256:<hex>`），缺失时回退下载同名 `.sha256`。WinHTTP 下载（允许跨主机 302）→ SHA-256 校验 → `/S` 静默安装并退出当前进程。版本号、URL、文件名与哈希格式四重校验，页面注入无法让程序下载任意文件。
-- **打包**：`installer/barline.nsi` + `scripts/build.ps1 -Task package`；输出仅 `target\nsis\曲栏Barline_v<版本>_setup.exe`（**不再生成 `.sha256`**，发布校验用 GitHub 资产 digest；上传 GitHub 后中文前缀会被过滤为 `Barline_v<版本>_setup.exe`）。NSIS per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，开始菜单快捷方式 + 卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，`曲栏Barline.lnk`），安装前 `taskkill` 旧进程。
+- **打包**：`installer/barline.nsi` + `scripts/build.ps1 -Task package`；输出仅 `target\nsis\曲栏Barline_v<版本>_setup.exe`，发布只放 `_setup.exe`（安装版 + 自动更新资产）与 `_portable.exe` 两份，**不再产出无后缀 exe、不再生成 `.sha256`**（校验用 GitHub 资产 digest；上传 GitHub 后中文前缀会被过滤为 `Barline_v<版本>_setup.exe`）。NSIS per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，开始菜单快捷方式 + 卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，`曲栏Barline.lnk`），安装前 `taskkill` 旧进程。
 - **预览退出联动**：`BARLINE_PREVIEW=1` 时 `main.rs` 在 `log::init()` 前 `AttachConsole(ATTACH_PARENT_PROCESS)`；关闭启动它的 cmd 窗口，曲栏随 `CTRL_CLOSE_EVENT` 一起退出。
 
 ### 13.6 v1.18.0 设置界面细化
