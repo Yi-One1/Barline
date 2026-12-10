@@ -309,7 +309,8 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
 }
 .modal-backdrop[hidden] { display: none; }
 .modal {
-  width: min(420px, 100%);
+  /* 规范 §5：二次确认框最多 400px */
+  width: min(400px, 100%);
   padding: 20px;
   border: 1px solid var(--border); border-radius: 12px;
   background: var(--card); color: var(--text);
@@ -1087,6 +1088,13 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           <div class="right"><label class="switch"><input type="checkbox" id="start-minimized"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row">
+          <div class="label" data-i18n="general.close_action">关闭窗口时</div>
+          <div class="right"><div class="seg" data-seg="close-action" role="radiogroup" aria-label="关闭窗口时">
+            <button type="button" role="radio" aria-checked="true" tabindex="0" data-value="hide" data-i18n="general.close_action.hide">隐藏到托盘</button>
+            <button type="button" role="radio" aria-checked="false" tabindex="-1" data-value="quit" data-i18n="general.close_action.quit">退出程序</button>
+          </div></div>
+        </div>
+        <div class="row">
           <div class="label" data-i18n="general.language">界面语言</div>
           <div class="right"><div class="seg" data-seg="language" role="radiogroup" aria-label="界面语言">
             <button type="button" role="radio" aria-checked="true" data-value="system" data-i18n="general.lang.system">跟随系统</button>
@@ -1220,6 +1228,18 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
   </div>
 </div>
 
+<!-- G3：把「关闭窗口时」改成退出程序前的二次确认（取消时连分段控件都不动） -->
+<div class="modal-backdrop" id="quit-confirm" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="quit-confirm-title">
+    <h2 class="modal-title" id="quit-confirm-title" data-i18n="quit.confirm.title"></h2>
+    <p class="modal-text" id="quit-confirm-message" data-i18n="quit.confirm.message"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="quit-cancel" data-i18n="common.cancel">取消</button>
+      <button type="button" class="btn danger" id="quit-ok" data-i18n="quit.confirm.ok">仍然退出</button>
+    </div>
+  </div>
+</div>
+
 <script>
 /* ============================================================
    协议：{type:"state"|"toast"} ← Rust；{type:"set"|"action"|"record"} → Rust
@@ -1240,7 +1260,10 @@ const I18N = {
     "reset.msg.lyrics": "会清空已添加的本地歌词目录，并恢复歌词开关、滚动与在线歌词选项。",
     "reset.msg.blacklist": "会清空黑名单与白名单，并把筛选方式恢复为黑名单；检测到的应用缓存保留。",
     "reset.msg.hotkeys": "会恢复全部默认按键，并立即重新注册。",
-    "reset.msg.general": "会恢复开机自启动、界面语言与双击开关；数据目录不变。",
+    "reset.msg.general": "会恢复开机自启动、界面语言、双击开关与关闭窗口行为；数据目录不变。",
+    "quit.confirm.title": "关闭窗口时退出程序？",
+    "quit.confirm.message": "设置后点窗口右上角的 × 或按 Esc 会直接退出程序（托盘图标也会消失）。",
+    "quit.confirm.ok": "仍然退出",
     "appearance.sub": "窗口主题，以及小组件的背景、缩放与显示位置。",
     "appearance.theme": "窗口主题",
     "appearance.theme.desc": "只影响设置窗口；任务栏小组件仍跟随壁纸。",
@@ -1322,11 +1345,14 @@ const I18N = {
     "hotkeys.conflict": "被其它程序占用",
     "hk.play_pause": "播放 / 暂停", "hk.prev": "上一首", "hk.next": "下一首",
     "hk.toggle_lyrics": "歌词开关", "hk.mute": "静音",
-    "general.sub": "开机自启动、启动时最小化、语言与双击行为。",
+    "general.sub": "开机自启动、启动时最小化、关闭行为、语言与双击行为。",
     "general.group": "启动与显示", "general.group.storage": "数据与缓存",
     "general.autostart": "开机自启动",
     "general.start_minimized": "启动时最小化",
     "general.start_minimized.desc": "只在开机自启动时生效；手动启动不受影响。",
+    "general.close_action": "关闭窗口时",
+    "general.close_action.hide": "隐藏到托盘",
+    "general.close_action.quit": "退出程序",
     "general.language": "界面语言", "general.lang.system": "跟随系统",
     "general.dblclick": "双击小组件",
     "general.dblclick.desc": "双击空白、歌曲信息或歌词区域时做什么。",
@@ -1380,7 +1406,10 @@ const I18N = {
     "reset.msg.lyrics": "This clears added local lyric folders and restores the lyric toggles, scrolling and online options.",
     "reset.msg.blacklist": "This clears both lists and sets the filter mode back to blacklist; the detected-app cache is kept.",
     "reset.msg.hotkeys": "This restores all default key bindings and re-registers them immediately.",
-    "reset.msg.general": "This restores autostart, language and double-click; the data folder is unchanged.",
+    "reset.msg.general": "This restores autostart, language, double-click and the close behaviour; the data folder is unchanged.",
+    "quit.confirm.title": "Quit the app when closing the window?",
+    "quit.confirm.message": "After this, clicking the title-bar × or pressing Esc will quit the app (the tray icon disappears too).",
+    "quit.confirm.ok": "Quit anyway",
     "appearance.sub": "Window theme, plus the widget's background, scaling and position.",
     "appearance.theme": "Window theme",
     "appearance.theme.desc": "Affects the settings window only; the taskbar widget still follows the wallpaper.",
@@ -1462,11 +1491,14 @@ const I18N = {
     "hotkeys.conflict": "Taken by another app",
     "hk.play_pause": "Play / Pause", "hk.prev": "Previous", "hk.next": "Next",
     "hk.toggle_lyrics": "Toggle lyrics", "hk.mute": "Mute",
-    "general.sub": "Autostart, start-minimized, language and double-click.",
+    "general.sub": "Autostart, start-minimized, close behaviour, language and double-click.",
     "general.group": "Startup & display", "general.group.storage": "Data & cache",
     "general.autostart": "Start with Windows",
     "general.start_minimized": "Start minimized",
     "general.start_minimized.desc": "Only applies when started by Windows; manual launch is unaffected.",
+    "general.close_action": "When closing the window",
+    "general.close_action.hide": "Hide to tray",
+    "general.close_action.quit": "Quit the app",
     "general.language": "Language", "general.lang.system": "System",
     "general.dblclick": "Double-click the widget",
     "general.dblclick.desc": "What double-clicking empty space, track info or lyrics does.",
@@ -1931,6 +1963,28 @@ function closeResetConfirm() {
   document.getElementById("reset-confirm").hidden = true;
 }
 
+/* G3：「关闭窗口时」改成退出程序前的二次确认。
+   只在确认后才提交 quit；取消时连分段控件的选中态都不动（不调 setSegValue）。 */
+let quitReturnFocus = null;
+
+function closeQuitConfirm() {
+  const modal = document.getElementById("quit-confirm");
+  if (modal) modal.hidden = true;
+  // 关框后把焦点还给触发它的分段按钮（键盘用户不会丢位置）。
+  const back = quitReturnFocus;
+  quitReturnFocus = null;
+  if (back && back.isConnected) back.focus();
+}
+
+function openQuitConfirm() {
+  const modal = document.getElementById("quit-confirm");
+  if (!modal) return;
+  quitReturnFocus = document.activeElement;
+  modal.hidden = false;
+  const ok = document.getElementById("quit-ok");
+  if (ok) ok.focus();
+}
+
 function requestReset(group) {
   const section = document.getElementById(group);
   if (!section) return;
@@ -2284,6 +2338,17 @@ document.getElementById("reset-confirm").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) closeResetConfirm();
 });
 
+/* G3：退出程序的二次确认（确认后才写配置） */
+document.getElementById("quit-cancel").addEventListener("click", closeQuitConfirm);
+document.getElementById("quit-ok").addEventListener("click", () => {
+  closeQuitConfirm();
+  setSegValue("close-action", "quit");
+  set("general.close_action", "quit");
+});
+document.getElementById("quit-confirm").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) closeQuitConfirm();
+});
+
 /* ---------------- 快捷键文本化 ---------------- */
 function bindingText(b) {
   if (!b || !b.vk) return "—";
@@ -2401,6 +2466,7 @@ function render() {
   // 通用
   document.getElementById("autostart").checked = c.general.autostart;
   document.getElementById("start-minimized").checked = c.general.start_minimized;
+  setSegValue("close-action", c.general.close_action);
   setSegValue("language", c.general.language);
   // v1.19.0（G4 需求 14）：双击行为三档。**直接读配置**，不做"缺字段兜底"——
   // 缺字段时的默认值只有一处（Rust 的 GeneralConfig::default = open_main）。
@@ -2608,7 +2674,9 @@ function stopRecord() {
 document.addEventListener("keydown", (e) => {
   if (!recording) return;
   e.preventDefault();
-  e.stopPropagation();
+  // 录制态必须**吃掉同节点后续所有监听器**：Esc 在这里收尾后，下面的
+  // 「Esc 关窗」监听器不能再把窗口关掉（stopPropagation 拦不住同节点）。
+  e.stopImmediatePropagation();
   if (e.key === "Escape") { stopRecord(); return; }
   let mods = 0;
   if (e.ctrlKey) mods |= 2;
@@ -2639,13 +2707,26 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-/* G4：确认框打开时 Esc 关闭 */
+/* G3/G4：Esc 先关弹窗，再按「关闭窗口时」关闭窗口。
+   - 录制态被上面的监听器 stopImmediatePropagation 收口，不会跑到这里；
+   - 恢复默认 / 退出程序确认框打开时，Esc 只关框；
+   - 其余情况发 windowClose：隐藏还是退出由 Rust 读 general.close_action 决定。 */
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  const modal = document.getElementById("reset-confirm");
-  if (!modal || modal.hidden) return;
+  const reset = document.getElementById("reset-confirm");
+  if (reset && !reset.hidden) {
+    e.preventDefault();
+    closeResetConfirm();
+    return;
+  }
+  const quit = document.getElementById("quit-confirm");
+  if (quit && !quit.hidden) {
+    e.preventDefault();
+    closeQuitConfirm();
+    return;
+  }
   e.preventDefault();
-  closeResetConfirm();
+  post({ type: "action", payload: "windowClose" });
 });
 
 /* ---------------- 控件事件 ---------------- */
@@ -2723,6 +2804,23 @@ function bindSeg(id, path, kind) {
     set(path, v);
   });
 }
+
+/* G3：「关闭窗口时」分段控件。改成「退出程序」必须先弹确认；
+   取消时连分段控件都不动（不提前 setSegValue），确认后才提交。 */
+(function () {
+  const root = document.querySelector('.seg[data-seg="close-action"]');
+  segNav(root, "button[data-value]", (btn) => {
+    const v = btn.dataset.value;
+    if (v === "quit") {
+      const cur = state && state.config && state.config.general;
+      if (cur && cur.close_action === "quit") return; // 已经是退出程序，不必重复确认
+      openQuitConfirm();
+      return;
+    }
+    setSegValue("close-action", "hide");
+    set("general.close_action", "hide");
+  });
+})();
 
 bindSeg("bg-mode", "appearance.background_mode", "str");
 bindSeg("bg-idle-mode", "appearance.idle_mode", "str");

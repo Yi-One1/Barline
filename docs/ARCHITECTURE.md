@@ -1208,6 +1208,8 @@ pub struct GeneralConfig {
     pub autostart: bool,
     /// v1.19.0（G4 需求 12）：只对开机自启生效——开 = 自启拉起不弹任何窗口。
     pub start_minimized: bool,
+    /// 本轮（G3）：关闭设置窗口时隐藏到托盘 / 退出程序；serde 短字符串 `hide` / `quit`。
+    pub close_action: CloseAction,
     pub language: LangSerde,
     /// v1.19.0（G4 需求 14）：双击空白的三档。
     /// serde：字符串 `none` / `open_main` / `open_settings`；
@@ -2930,6 +2932,15 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **预览豁免**：`BARLINE_PREVIEW=1`（`1. 一键启动预览.bat`）时跳过对齐——预览跑的是 `target\release\barline.exe`，写进 Run 会让下次开机启动构建产物。
 - **为什么必须补这一步**：改默认常量只影响 `config.json` 的内容，不会自动写 `Run` 键；不补写会出现「设置页开关显示开、开机却不自启」的假象。顺带自愈 exe 被移动后 `Run` 指向旧路径的情况。
 - **测试**：`startup_write_needs_config_on_and_registry_off`（四组合 + 预览豁免；只有「配置开 + 注册表关 + 非预览」才写）。
+
+### 13.14 本轮（G3）：关闭窗口时与 Esc
+
+- **配置**：`GeneralConfig.close_action: CloseAction{HideToTray, Quit}`，serde 稳定短字符串 `"hide"` / `"quit"`，默认 `HideToTray`；老配置缺字段取默认，脏值由 `CloseAction::parse` 拒绝（`general.close_action` 走 `apply_set` 白名单分支）。
+- **唯一分流点**：`App::on_settings_close_request`（`WM_CLOSE` ← 点 × / Esc 的 `windowClose` / Alt+F4）。`HideToTray` → `settings.close()`（销毁窗口、释放 WebView2，进程留托盘）；`Quit` → `settings.close()` + `Effect::Quit`。
+- **设置页**：通用页 `seg data-seg="close-action"` 两档。`bindSeg` 会先 `setSegValue` 再提交，所以这里改用 `segNav` 自定义：点 `quit` 只 `openQuitConfirm()`，确认后才 `setSegValue` + `set("general.close_action","quit")`；取消连选中态都不动。`#quit-confirm` 复用 `.modal` 样式。
+- **Esc**：录制态监听器改用 `stopImmediatePropagation()`（Esc 收尾录制后不得继续关窗）；否则依次检查 `#reset-confirm` / `#quit-confirm`，有打开的只关框；都没有才 `post windowClose`（隐藏 / 退出由 Rust 读设置）。
+- **恢复默认**：`reset_section("group-general")` 整段替换 `cfg.general`，`close_action` 自动回 `HideToTray`。
+- **测试**：`close_action_defaults_to_hide_and_uses_stable_keys`、`apply_set_close_action`、`close_action_segmented_control_and_esc_are_wired`、`close_request_respects_close_action`；`reset_section_only_touches_its_own_section` 增加回默认断言。
 
 ---
 

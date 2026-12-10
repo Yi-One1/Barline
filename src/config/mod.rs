@@ -239,6 +239,11 @@ pub struct GeneralConfig {
     /// 只对**自启拉起**（命令行带 `--autostart`，见 `config::autostart::AUTOSTART_ARG`）生效；
     /// 用户手动启动时这个开关不起作用（手动启动本来就不会自弹窗口）。
     pub start_minimized: bool,
+    /// **关闭设置窗口时做什么**（本轮 G3）：隐藏到托盘 / 退出程序。
+    ///
+    /// 默认 `HideToTray`（保持旧行为：销毁设置窗口、释放 WebView2，进程留在托盘）。
+    /// `Quit` = 连托盘与小组件一起退出；切换成 `Quit` 由前端先弹二次确认。
+    pub close_action: CloseAction,
     pub language: LangSerde,
     /// **双击小组件**（空白 / 信息区 / 歌词区）要做什么（v1.19.0 / G4 需求 14）。
     ///
@@ -322,6 +327,40 @@ impl<'de> Deserialize<'de> for DoubleClickAction {
             }
         }
         d.deserialize_any(V)
+    }
+}
+
+/// 「关闭窗口时」的行为（本轮 G3）。
+///
+/// 序列化为稳定短字符串（`"hide"` / `"quit"`）：配置文件与设置页分段控件的
+/// `data-value` 共用一套 key；前端在提交 `quit` 前必须先弹应用内二次确认。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum CloseAction {
+    /// 关闭设置窗口 = 销毁窗口、进程留在托盘（默认，也是 v1.22.0 之前的唯一行为）。
+    #[default]
+    #[serde(rename = "hide")]
+    HideToTray,
+    /// 关闭设置窗口 = 退出整个程序（托盘与小组件一起退出）。
+    #[serde(rename = "quit")]
+    Quit,
+}
+
+impl CloseAction {
+    /// 稳定字符串：配置 / 设置页 `data-value` / 日志共用。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CloseAction::HideToTray => "hide",
+            CloseAction::Quit => "quit",
+        }
+    }
+
+    /// 字符串 → 行为。脏值返回 `None`（**不 panic、不静默落到默认**）。
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s {
+            "hide" => CloseAction::HideToTray,
+            "quit" => CloseAction::Quit,
+            _ => return None,
+        })
     }
 }
 
@@ -798,6 +837,39 @@ mod tests {
             serde_json::from_slice(br#"{"version":1,"general":{"autostart":true}}"#)
                 .expect("带显式 autostart 的旧配置必须能加载");
         assert!(on.general.autostart, "显式开启的必须保持开启");
+    }
+
+    /// 本轮（G3）：「关闭窗口时」默认隐藏到托盘；落盘用稳定短字符串；
+    /// 老配置缺字段取默认，显式 `quit` 原样加载。
+    #[test]
+    fn close_action_defaults_to_hide_and_uses_stable_keys() {
+        assert_eq!(CloseAction::default(), CloseAction::HideToTray);
+        assert_eq!(CloseAction::HideToTray.as_str(), "hide");
+        assert_eq!(CloseAction::Quit.as_str(), "quit");
+        assert_eq!(CloseAction::parse("hide"), Some(CloseAction::HideToTray));
+        assert_eq!(CloseAction::parse("quit"), Some(CloseAction::Quit));
+        assert_eq!(CloseAction::parse("bogus"), None, "脏值必须被拒绝");
+
+        let cfg = Config::default();
+        let json = serde_json::to_value(&cfg).expect("序列化不应失败");
+        assert_eq!(
+            json["general"]["close_action"], "hide",
+            "默认落盘键名必须是 general.close_action，值 hide"
+        );
+
+        let quit: Config = serde_json::from_slice(
+            br#"{"version":1,"general":{"close_action":"quit"}}"#,
+        )
+        .expect("显式 quit 必须能加载");
+        assert_eq!(quit.general.close_action, CloseAction::Quit);
+
+        let only_version: Config =
+            serde_json::from_slice(br#"{"version":1}"#).expect("只有 version 的旧配置必须仍能加载");
+        assert_eq!(
+            only_version.general.close_action,
+            CloseAction::HideToTray,
+            "老配置缺字段 → 默认隐藏到托盘"
+        );
     }
 
     /// **v1.2.2 旧配置兼容（删除 `ui_scale` 后最重要的回归保障）**：

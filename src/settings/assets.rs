@@ -2315,4 +2315,81 @@ mod tests {
             );
         }
     }
+
+    /// G3：设置页「关闭窗口时」必须成套接线——分段控件、二次确认、Esc 兜底。
+    #[test]
+    fn close_action_segmented_control_and_esc_are_wired() {
+        // 1) 分段控件：两个稳定值（与 Rust 的 serde key 一致）+ 双语属性。
+        let seg_at = INDEX_HTML
+            .find("data-seg=\"close-action\"")
+            .expect("缺「关闭窗口时」分段控件");
+        let rest = &INDEX_HTML[seg_at..];
+        let seg_end = rest.find("<div class=\"row\">").unwrap_or(rest.len());
+        let seg = &rest[..seg_end];
+        assert!(seg.contains("data-value=\"hide\""), "缺「隐藏到托盘」档");
+        assert!(seg.contains("data-value=\"quit\""), "缺「退出程序」档");
+        assert!(seg.contains("data-i18n=\"general.close_action.hide\""));
+        assert!(seg.contains("data-i18n=\"general.close_action.quit\""));
+
+        // 2) 中英字典成对，组件不靠自己硬编码默认值。
+        for key in [
+            "general.close_action",
+            "general.close_action.hide",
+            "general.close_action.quit",
+            "quit.confirm.title",
+            "quit.confirm.message",
+            "quit.confirm.ok",
+        ] {
+            assert_eq!(i18n_values(key).len(), 2, "{key} 必须中英各一条");
+        }
+        assert!(INDEX_HTML.contains("setSegValue(\"close-action\", c.general.close_action)"));
+        assert!(INDEX_HTML.contains("set(\"general.close_action\""));
+
+        // 3) 改成 quit：先弹确认，确认后才提交；取消不写配置。
+        let bind_at = INDEX_HTML
+            .find("const root = document.querySelector('.seg[data-seg=\"close-action\"]')")
+            .expect("找不到「关闭窗口时」分段的绑定");
+        let bind_rest = &INDEX_HTML[bind_at..];
+        let bind_end = bind_rest
+            .find("bindSeg(\"bg-mode\"")
+            .expect("找不到分段绑定代码块的结尾");
+        let bind = &bind_rest[..bind_end];
+        assert!(
+            bind.contains("openQuitConfirm()"),
+            "点「退出程序」必须先弹确认框"
+        );
+        assert!(
+            !bind.contains("set(\"general.close_action\", \"quit\")"),
+            "未确认前不得直接提交 quit"
+        );
+        assert!(INDEX_HTML.contains("id=\"quit-confirm\""));
+        assert!(INDEX_HTML.contains("id=\"quit-ok\""));
+        assert!(INDEX_HTML.contains(
+            "setSegValue(\"close-action\", \"quit\");\n  set(\"general.close_action\", \"quit\");"
+        ));
+
+        // 4) Esc：先关两个弹窗，再发 windowClose（隐藏/退出由 Rust 读设置决定）。
+        let rec_at = INDEX_HTML
+            .find("function stopRecord()")
+            .expect("找不到快捷键录制收尾函数");
+        let rec = &INDEX_HTML[rec_at..rec_at + 600];
+        assert!(
+            rec.contains("stopImmediatePropagation"),
+            "录制态必须吃掉同节点后续监听器，否则 Esc 会顺手关窗"
+        );
+
+        let esc_at = INDEX_HTML
+            .find("/* G3/G4：Esc 先关弹窗")
+            .expect("找不到 Esc 关窗监听器");
+        let esc_rest = &INDEX_HTML[esc_at..];
+        let esc_end = esc_rest
+            .find("/* ---------------- 控件事件")
+            .expect("找不到 Esc 监听器的结尾");
+        let esc = &esc_rest[..esc_end];
+        assert!(esc.contains("getElementById(\"reset-confirm\")"));
+        assert!(esc.contains("closeResetConfirm()"));
+        assert!(esc.contains("getElementById(\"quit-confirm\")"));
+        assert!(esc.contains("closeQuitConfirm()"));
+        assert!(esc.contains("payload: \"windowClose\""));
+    }
 }

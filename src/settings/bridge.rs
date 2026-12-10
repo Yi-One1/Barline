@@ -15,7 +15,7 @@
 use serde_json::{json, Value};
 
 use crate::config::{
-    Config, HotkeyBinding, HotkeyConfig, LangSerde, UiAccent, UiTheme, VolumeScope,
+    CloseAction, Config, HotkeyBinding, HotkeyConfig, LangSerde, UiAccent, UiTheme, VolumeScope,
 };
 use crate::render::theme::BackgroundMode;
 
@@ -472,6 +472,17 @@ pub fn apply_set(cfg: &mut Config, path: &str, value: &Value) -> bool {
             cfg.general.start_minimized = v;
             true
         }
+        // 本轮（G3）：「关闭窗口时」。只改配置，行为在 `App::on_settings_close_request`
+        // 读取；`quit` 的二次确认由前端负责（取消时根本不会发这条 set）。
+        "general.close_action" => {
+            let Some(s) = value.as_str() else { return false };
+            let Some(action) = CloseAction::parse(s) else {
+                crate::log_warn!("设置页请求了未知的关闭窗口行为：{s}");
+                return false;
+            };
+            cfg.general.close_action = action;
+            true
+        }
         // v1.10.0（G8-③）；v1.19.0（G4 需求 14）改为三档字符串。
         //
         // 与 `autostart` 不同，这里**没有**外部世界要同步：只影响下一次双击的判定，
@@ -793,6 +804,7 @@ mod tests {
         c.hotkeys.enabled = true;
         c.general.autostart = false;
         c.general.start_minimized = false;
+        c.general.close_action = CloseAction::Quit;
         c.storage.data_dir = "D:\\data".into();
 
         // 外观：连同设置窗口主题一起回到默认
@@ -816,6 +828,11 @@ mod tests {
         assert!(reset_section(&mut c, "group-general"));
         assert!(c.general.autostart, "本轮（G2）：整节恢复要把自启打回默认「开」");
         assert!(c.general.start_minimized, "整节恢复必须把「启动时最小化」打回默认开");
+        assert_eq!(
+            c.general.close_action,
+            CloseAction::HideToTray,
+            "整节恢复必须把「关闭窗口时」打回默认「隐藏到托盘」"
+        );
         assert_eq!(
             c.storage.data_dir, "",
             "v1.21.0（G6）：数据目录属于「通用」页，恢复默认要一起回默认根"
@@ -1076,6 +1093,36 @@ mod tests {
             !apply_set(&mut c, "general.widget_hidden", &json!(true)),
             "已删除的设置不得再被写入"
         );
+    }
+
+    /// 本轮（G3）：`general.close_action` 只接受 `hide` / `quit`，
+    /// 脏值与错类型一律拒绝且不改配置（同 `double_click` 的纵深防御口径）。
+    #[test]
+    fn apply_set_close_action() {
+        let mut c = Config::default();
+        assert_eq!(
+            c.general.close_action,
+            CloseAction::HideToTray,
+            "默认隐藏到托盘"
+        );
+
+        assert!(apply_set(&mut c, "general.close_action", &json!("quit")));
+        assert_eq!(c.general.close_action, CloseAction::Quit, "改档必须真的写进配置");
+
+        assert!(apply_set(&mut c, "general.close_action", &json!("hide")));
+        assert_eq!(c.general.close_action, CloseAction::HideToTray);
+
+        for bad in [json!("quit_app"), json!(0), json!(1), json!(true), json!(null)] {
+            assert!(
+                !apply_set(&mut c, "general.close_action", &bad),
+                "非合法档位必须被拒绝：{bad}"
+            );
+            assert_eq!(
+                c.general.close_action,
+                CloseAction::HideToTray,
+                "被拒绝的写入不得改动配置（{bad}）"
+            );
+        }
     }
 
     #[test]

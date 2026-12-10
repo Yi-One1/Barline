@@ -335,8 +335,8 @@ pub mod vk {
 }
 
 use super::{
-    AppearanceConfig, Config, GeneralConfig, HotkeyBinding, HotkeyConfig, LangSerde, LyricsConfig,
-    MediaConfig, UiConfig, VolumeConfig, VolumeScope,
+    AppearanceConfig, CloseAction, Config, GeneralConfig, HotkeyBinding, HotkeyConfig, LangSerde,
+    LyricsConfig, MediaConfig, UiConfig, VolumeConfig, VolumeScope,
 };
 use crate::render::theme::BackgroundMode;
 
@@ -535,6 +535,8 @@ impl Default for GeneralConfig {
             autostart: true,
             // v1.19.0 / G4 需求 12：默认开（自启时不弹任何窗口）。
             start_minimized: true,
+            // 本轮（G3）：默认「隐藏到托盘」——关窗只收设置窗，进程留在托盘。
+            close_action: CloseAction::HideToTray,
             language: LangSerde::System,
             // v1.19.0 / G4 需求 14：默认「打开主界面」。
             double_click: crate::config::DoubleClickAction::OpenMain,

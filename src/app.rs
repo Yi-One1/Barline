@@ -35,7 +35,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::Win32::Foundation::POINT;
 
-use crate::config::Config;
+use crate::config::{CloseAction, Config};
 use crate::event::{
     AppEvent, Effect, LyricRequest, MediaCommand, SettingsEntry, TrayCommand, UpdateEvent,
     WidgetInput,
@@ -2818,9 +2818,24 @@ impl App {
         self.settings.resize(hwnd);
     }
 
-    /// 设置窗口收到 WM_CLOSE：销毁窗口（释放 WebView2），进程继续跑。
+    /// 设置窗口收到 WM_CLOSE / 页面发来 `windowClose` / 按 Esc：按「关闭窗口时」分流。
+    ///
+    /// - `HideToTray`（默认）：只销毁设置窗口、释放 WebView2，进程继续跑小组件；
+    /// - `Quit`：关窗后退出整个程序（托盘与小组件一起退出）。
+    ///
+    /// 三种入口（点 × / Esc / Alt+F4）都走到这里，行为必须一致。
     pub fn on_settings_close_request(&mut self) {
-        self.settings.close();
+        match self.config.general.close_action {
+            CloseAction::HideToTray => {
+                crate::log_info!("关闭设置窗口：隐藏到托盘（进程继续运行）");
+                self.settings.close();
+            }
+            CloseAction::Quit => {
+                crate::log_info!("关闭设置窗口：按「关闭窗口时=退出程序」结束进程");
+                self.settings.close();
+                self.apply(vec![Effect::Quit]);
+            }
+        }
     }
 
     /// 设置窗口 WM_DESTROY：兜底释放。
@@ -6612,5 +6627,33 @@ mod qa_g35_regression {
         assert!(!st.z_demoted, "置 frozen 不得暗改 z_demoted");
         st.z_demoted = true;
         assert!(st.frozen, "置 z_demoted 不得暗改 frozen");
+    }
+
+    /// G3 接线锁：关闭设置窗口必须按「关闭窗口时」分流，退出走 `Effect::Quit`。
+    ///
+    /// 三个入口（点 × / Esc / Alt+F4）都落到 `WM_CLOSE` → 这里；漏掉任一分支
+    /// 就会出现「设置里选了退出程序，点 × 却只在托盘里躲起来」。
+    #[test]
+    fn close_request_respects_close_action() {
+        let src = include_str!("app.rs");
+        let start = src
+            .find("pub fn on_settings_close_request")
+            .expect("找不到 on_settings_close_request");
+        let rest = &src[start..];
+        let end = rest
+            .find("/// 设置窗口 WM_DESTROY")
+            .expect("找不到 on_settings_close_request 的结尾");
+        let body = &rest[..end];
+        assert!(body.contains("CloseAction::HideToTray"), "缺「隐藏到托盘」分支");
+        assert!(body.contains("CloseAction::Quit"), "缺「退出程序」分支");
+        assert_eq!(
+            body.matches("self.settings.close();").count(),
+            2,
+            "两个分支都要先销毁设置窗口（释放 WebView2）"
+        );
+        assert!(
+            body.contains("self.apply(vec![Effect::Quit])"),
+            "「退出程序」必须走 Effect::Quit，不能只关设置窗"
+        );
     }
 }
