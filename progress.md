@@ -35,7 +35,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | G4 | 小组件右键卡鼠标约 0.5s：`WH_MOUSE_LL` 从 UI 线程搬到专用钩子线程，带自己的消息循环；卸载用 `WM_QUIT` + `join`，先建队列再登记线程 id；菜单期间仍摘钩子、`menu_open` 时禁止重挂（1 条线程归属契约测试 + 原菜单测试补断言） | `15494f4` |
 
 - **版本判定**：G3 新增「关闭窗口时」开关与配置字段，属于向下兼容的新能力 → **MINOR → v1.23.0**；G4 的 bug 修复随同一版本发布，不再单独切 PATCH。
-- **收尾**：811 条测试全绿、`clippy` 0 警告、release 构建成功；`v1.23.0` 安装包 / 便携版已生成并放入 `dist\`，Release 流程见 §2.4 / §4.3。
+- **收尾**：811 条测试全绿、`clippy` 0 警告、release 构建成功；`v1.23.0` 安装包 / 便携版已生成并放入 `dist\`，GitHub Release 已发布（§4.3）。
 - **验收记录**：G1–G3 均经用户「没问题」确认；G4 的验收步骤覆盖「菜单滑入中移动鼠标、连续右键、托盘对照、滚轮重挂、Esc / ↑↓ / Enter」，用户确认通过。
 
 ### 1.2 历史版本（精简）
@@ -209,6 +209,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 4.3 发布包现状
 
+- **GitHub Release**：`https://github.com/Yi-One1/Barline/releases/tag/v1.23.0`（tag `v1.23.0` → `f98bf43`；资产 `Barline_v1.23.0_setup.exe` 602,943 B / `Barline_v1.23.0_portable.exe` 1,351,168 B，已上传成功）。
 - **`dist\`（唯一发布目录）**：当前 `v1.23.0` 为 `曲栏Barline_v1.23.0_setup.exe`（安装版 + 自动更新资产）与 `曲栏Barline_v1.23.0_portable.exe`（便携版），以及 v1.1.10 起的历史包与 `RELEASE-NOTES-*.md`。发布校验统一用 GitHub Release 资产自带 digest，**不再生成/上传 `.sha256`**；无后缀 `曲栏Barline_v<版本>.exe` 自 v1.21.0 起不再产出。
 - `v1.14.0`–`v1.14.2` 是图标功能的中间构建物，**不是有效发布包**。
 - ⚠️ `v1.0.0`、`v1.1.0`–`v1.1.9` 已不在磁盘（早前清理误删，目录在 `.gitignore` 内无法恢复）。
