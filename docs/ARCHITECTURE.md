@@ -1204,6 +1204,7 @@ pub struct HotkeyConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GeneralConfig {
+    /// 本轮（G2）：默认 `true`；只影响全新配置，老配置落盘值原样保留。
     pub autostart: bool,
     /// v1.19.0（G4 需求 12）：只对开机自启生效——开 = 自启拉起不弹任何窗口。
     pub start_minimized: bool,
@@ -2921,6 +2922,14 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **共享拉取**：`checkForUpdates` 里的 `fetch` + 版本择优抽成 `fetchLatestRelease()`（只读 Releases API、`AbortSignal.timeout(10s)`、无定时器）；手动与后台共用，成功解析后统一 `markUpdateChecked()`。
 - **节流**：`UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000`，时间戳写 `localStorage["barline.update.last_check_at"]`（WebView2 数据目录持久化，关窗重开仍有效）。只有**成功检查**（HTTP OK 且解析完成）才写；失败不写，但 `UPDATE_CHECK_RETRY_MS = 60 * 1000` 的 `updateAutoCheckAttemptAt` 闸门挡住「每次 state 推送都重打 API」。
 - **触发**：首次 / 每次 `state` 消息（窗口打开必推一次）、`window` `focus`、`visibilitychange` 恢复可见。`autoCheckForUpdates()` 内部：未拿到 `state.version`、忙（checking/downloading/verifying/installing）、已有 `available`、距上次成功检查 <10 分钟、60 秒重试闸门、in-flight 六道守卫；失败静默（不改 `updateCheckState`，关于页状态不被后台覆盖）。
+
+### 13.13 本轮（G2）：自启默认开启与启动期对齐
+
+- **默认值**：`GeneralConfig::default()` 的 `autostart` 改为 `true`。只影响全新配置；老配置里的布尔值早已显式落盘，保持原值。**不加迁移标记**——布尔默认值无法区分「没动过」与「主动关掉」，强行迁移会把主动关闭者的开机自启重新打开。
+- **启动期对齐**：`App::bootstrap()` 在 `Config::load()` 之后执行：`wants = config.general.autostart`；仅当 `wants` 为真才调用 `is_enabled()`（配置为关时完全不触碰注册表），判据 `autostart::needs_startup_write(wants, registry_enabled, preview)` → `set_enabled(true)`。失败只记 `WARN`，不翻转配置。
+- **预览豁免**：`BARLINE_PREVIEW=1`（`1. 一键启动预览.bat`）时跳过对齐——预览跑的是 `target\release\barline.exe`，写进 Run 会让下次开机启动构建产物。
+- **为什么必须补这一步**：改默认常量只影响 `config.json` 的内容，不会自动写 `Run` 键；不补写会出现「设置页开关显示开、开机却不自启」的假象。顺带自愈 exe 被移动后 `Run` 指向旧路径的情况。
+- **测试**：`startup_write_needs_config_on_and_registry_off`（四组合 + 预览豁免；只有「配置开 + 注册表关 + 非预览」才写）。
 
 ---
 

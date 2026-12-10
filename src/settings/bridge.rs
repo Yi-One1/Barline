@@ -791,7 +791,7 @@ mod tests {
         c.media.whitelist = vec!["b.exe".into()];
         c.media.app_names.insert("x".into(), "x.exe".into());
         c.hotkeys.enabled = true;
-        c.general.autostart = true;
+        c.general.autostart = false;
         c.general.start_minimized = false;
         c.storage.data_dir = "D:\\data".into();
 
@@ -814,7 +814,7 @@ mod tests {
 
         // 通用：整页恢复（含数据目录回默认根）；实测缓存不参与
         assert!(reset_section(&mut c, "group-general"));
-        assert!(!c.general.autostart);
+        assert!(c.general.autostart, "本轮（G2）：整节恢复要把自启打回默认「开」");
         assert!(c.general.start_minimized, "整节恢复必须把「启动时最小化」打回默认开");
         assert_eq!(
             c.storage.data_dir, "",

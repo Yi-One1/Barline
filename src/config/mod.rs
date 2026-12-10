@@ -777,8 +777,27 @@ mod tests {
         let only_version: Config =
             serde_json::from_slice(br#"{"version":1}"#).expect("只有 version 的旧配置必须仍能加载");
         assert_eq!(only_version.general.double_click, DoubleClickAction::OpenMain);
-        assert!(!only_version.general.autostart);
+        assert!(only_version.general.autostart, "本轮（G2）：缺省 autostart 取新默认「开」");
         assert!(only_version.general.start_minimized, "「启动时最小化」默认开");
+    }
+
+    /// 本轮（G2）：默认值只补「字段缺失」，老配置里显式落盘的 `false` 必须原样保留。
+    ///
+    /// 这是「只对新配置生效」的契约：任何一次启动都不许把用户主动关掉的自启重新打开。
+    #[test]
+    fn explicit_autostart_in_legacy_config_is_kept() {
+        let off: Config =
+            serde_json::from_slice(br#"{"version":1,"general":{"autostart":false}}"#)
+                .expect("带显式 autostart 的旧配置必须能加载");
+        assert!(
+            !off.general.autostart,
+            "老配置显式关掉的自启不许被默认值覆盖"
+        );
+
+        let on: Config =
+            serde_json::from_slice(br#"{"version":1,"general":{"autostart":true}}"#)
+                .expect("带显式 autostart 的旧配置必须能加载");
+        assert!(on.general.autostart, "显式开启的必须保持开启");
     }
 
     /// **v1.2.2 旧配置兼容（删除 `ui_scale` 后最重要的回归保障）**：

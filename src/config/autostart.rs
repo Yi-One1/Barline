@@ -143,6 +143,22 @@ pub fn set_enabled(enabled: bool) -> bool {
     enable()
 }
 
+/// 启动期对齐判据：配置要求开启、且 Run 项当前不可用（缺失 / 指向别处 / 缺 `--autostart`）。
+///
+/// 配置为关时恒为 `false`——此时**绝不主动删除 Run 值**：Windows 任务管理器
+/// 可以把自启项禁用而保留值，删除会覆盖用户在系统层的选择。
+///
+/// `preview_build` 为真（`1. 一键启动预览.bat` 设置的 `BARLINE_PREVIEW=1`）时
+/// 同样不写：预览跑的是 `target\release\barline.exe`，写进去会让用户的 Run 项
+/// 指向构建产物，下次开机启动的是旧 exe。
+pub fn needs_startup_write(
+    config_enabled: bool,
+    registry_enabled: bool,
+    preview_build: bool,
+) -> bool {
+    config_enabled && !registry_enabled && !preview_build
+}
+
 fn enable() -> bool {
     let value = run_command();
     if value.is_empty() {
@@ -245,5 +261,28 @@ mod tests {
     fn read_only_query_does_not_panic() {
         // 只读查询；若本机自启项是老格式，`is_enabled` 会就地补参数（幂等写注册表）。
         let _ = is_enabled();
+    }
+
+    /// 本轮（G2）：启动期只在「配置要开、注册表不可用」时补写；
+    /// 配置为关时绝不触碰注册表；预览构建一律跳过。
+    #[test]
+    fn startup_write_needs_config_on_and_registry_off() {
+        assert!(
+            needs_startup_write(true, false, false),
+            "新配置首次启动必须补写"
+        );
+        assert!(
+            !needs_startup_write(true, true, false),
+            "已经启用时不要每次启动都重写"
+        );
+        assert!(
+            !needs_startup_write(false, true, false),
+            "配置为关时绝不能删除用户/系统保留的 Run 值"
+        );
+        assert!(!needs_startup_write(false, false, false));
+        assert!(
+            !needs_startup_write(true, false, true),
+            "预览构建不得把 Run 项改指向 target\\release"
+        );
     }
 }

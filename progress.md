@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-10 · 当前 **v1.22.0**（已发布；工作区含未发布改动，见 §1.7）· 测试 **804 个（803 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-10 · 当前 **v1.22.0**（已发布；工作区含未发布改动，见 §1.7）· 测试 **806 个（805 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | 栈 | Rust stable (MSVC，当前 1.100.1) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/Barline.git` · 分支 **main** |
 | 当前版本 | **v1.22.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（4 处）+ `installer/barline.nsi`，必须同步） |
-| 质量 | 测试 **804 个**（803 passed + 1 ignored 联网用例；v1.22.0 发布时 803，本轮新增 1 条）· `clippy -D warnings` 0 警告 · release exe ≈ 1.26 MB |
+| 质量 | 测试 **806 个**（805 passed + 1 ignored 联网用例；v1.22.0 发布时 803，本轮新增 3 条）· `clippy -D warnings` 0 警告 · release exe ≈ 1.26 MB |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → 仅 `target\nsis\曲栏Barline_v<版本>_setup.exe`（**不再生成 `.sha256`**）；发布包放 `dist\` |
@@ -116,7 +116,8 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 
 | 组 | 内容 | 提交 |
 | --- | --- | --- |
-| G1 | 文档同步：§0 测试数 800→804（修正旧值并新增 1 条文案契约测试）、技术栈改记 Rust stable（当前 1.100.1）、README 打包注释去掉已废弃的 SHA-256；设置页两处旧文案（恢复默认确认不再提 v1.19.0 删掉的「小组件显示」；检测行按钮悬停提示不再教用户「手动输入进程名」，该入口 v1.22.0 已删） | 本轮 |
+| G1 | 文档同步：§0 测试数 800→804（修正旧值并新增 1 条文案契约测试）、技术栈改记 Rust stable（当前 1.100.1）、README 打包注释去掉已废弃的 SHA-256；设置页两处旧文案（恢复默认确认不再提 v1.19.0 删掉的「小组件显示」；检测行按钮悬停提示不再教用户「手动输入进程名」，该入口 v1.22.0 已删） | `f1faf3e` |
+| G2 | 开机自启动默认改为开启（只对新配置生效，老配置原值保留）；启动期把 Run 项与配置对齐（缺失 / 指向旧路径时补写，配置为关绝不删除），预览构建跳过对齐，防止「开关显示开、实际不自启」与污染用户的 Run 项（2 条自启契约测试：判据四组合 + 预览豁免、老配置显式值保留） | 本轮 |
 
 ---
 
@@ -152,6 +153,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 16. **设置窗口**：40px 自绘标题栏 + 两页；`ui.theme` / `ui.accent` 只影响设置窗口，不影响小组件。
 17. **自动更新安全**：只接受本仓库 Release 资产、文件名精确匹配、版本必须更高；校验优先 digest，缺失才回退 `.sha256`；校验失败删半成品并拒绝执行。
 18. **前台进程名缓存**：`ProcessNameCache` 同 PID 60s 复用，PID 变化立刻重查，`pid == 0` 不查。
+19. **自启对齐**：`general.autostart=true` 且 Run 项不可用（缺失 / 指向别处 / 缺 `--autostart`）时，启动期补写一次；`false` 时绝不主动删除（任务管理器可能只禁用、不删值）；`BARLINE_PREVIEW=1` 预览构建一律跳过（不得把 Run 指向 `target\release`）。
 
 ### 2.3 已废弃 / 明确禁止（别重犯）
 
@@ -277,7 +279,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **804 个测试**（803 passed + 1 ignored；v1.22.0 发布时 803，本轮 G1 新增 1 条文案契约测试）。
+- 当前 **806 个测试**（805 passed + 1 ignored；v1.22.0 发布时 803，本轮新增 3 条：1 条文案契约、2 条自启契约）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ### 4.5 v1.21.0 自动更新在仓库改名后失效（已诊断，不补兼容代码）

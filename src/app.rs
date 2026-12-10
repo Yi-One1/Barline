@@ -483,6 +483,29 @@ impl App {
     /// 而 `Box` 一旦移动地址就变。生命周期由 `main` 通过 [`App::shutdown`] 收尾。
     pub fn bootstrap() -> windows::core::Result<*mut App> {
         let mut config = Config::load();
+        // 本轮（G2）：自启默认改为开启。只改默认常量不会真的写注册表——
+        // 全新配置首次启动必须补写 Run 项，否则「开关显示开、开机不自启」；
+        // 同时自愈 exe 移动后 Run 指向旧路径的情况（`is_enabled()` 会比对当前 exe）。
+        // 配置为关时不查注册表、更不删除（任务管理器可能只禁用而保留 Run 值）。
+        // 预览构建跳过：`1. 一键启动预览.bat` 跑的是 target\release，写进去会污染自启项。
+        let preview_build = std::env::var_os("BARLINE_PREVIEW").is_some();
+        let wants_autostart = config.general.autostart;
+        // 预览模式连注册表都不读：`is_enabled()` 对「缺 --autostart 的老值」会就地重写。
+        let registry_enabled =
+            wants_autostart && !preview_build && crate::config::autostart::is_enabled();
+        if crate::config::autostart::needs_startup_write(
+            wants_autostart,
+            registry_enabled,
+            preview_build,
+        ) {
+            if crate::config::autostart::set_enabled(true) {
+                crate::log_info!("启动期对齐开机自启：Run 项已补写");
+            } else {
+                crate::log_warn!("启动期对齐开机自启失败（注册表写入被拒绝），开关仍显示为开");
+            }
+        } else if preview_build && wants_autostart {
+            crate::log_info!("预览模式：跳过开机自启的 Run 项对齐");
+        }
         // ---- 数据目录（v1.1.5 问题 3）：必须在任何缓存 / 歌词模块使用之前。
         // 从上次生效目录向新目录净搬旧缓存 / 歌词目录（含日志搬迁）。
         crate::storage::init_from_config(&mut config);

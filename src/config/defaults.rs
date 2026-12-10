@@ -530,7 +530,9 @@ impl Default for HotkeyConfig {
 impl Default for GeneralConfig {
     fn default() -> Self {
         Self {
-            autostart: false,
+            // 本轮（G2）：默认开启。只影响全新配置——老配置里的 `autostart`
+            // 早已显式落盘，原值原样保留，不做迁移。
+            autostart: true,
             // v1.19.0 / G4 需求 12：默认开（自启时不弹任何窗口）。
             start_minimized: true,
             language: LangSerde::System,
@@ -594,7 +596,7 @@ mod tests {
             "双击小组件默认必须打开主界面"
         );
         // 同容器既有默认值一并钉住（手写 Default 容易顺手改坏邻居）
-        assert!(!g.autostart);
+        assert!(g.autostart, "本轮（G2）：「开机自启动」默认改为开");
     }
 
     // ------------------------------------------------ v1.2.3（G4）快捷键体系
