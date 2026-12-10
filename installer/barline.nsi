@@ -1,7 +1,7 @@
-﻿; 曲栏 Barline 安装脚本（v1.22.0 / 收尾 卸载询问保留 data）
+﻿; 曲栏 Barline 安装脚本（v1.23.0 / 收尾 卸载询问保留 data）
 ;
 ; 由 scripts/build.ps1 -Task package 调用：
-;   makensis /DVERSION=1.22.0 barline.nsi
+;   makensis /DVERSION=1.23.0 barline.nsi
 ;
 ; 设计约束：
 ;   * per-user 安装到 %LOCALAPPDATA%\Programs\Barline，不需要管理员权限。
@@ -20,7 +20,7 @@ SetCompressor /SOLID lzma
 !include "LogicLib.nsh"
 
 !ifndef VERSION
-    !define VERSION "1.22.0"
+    !define VERSION "1.23.0"
 !endif
 
 !define PRODUCT "曲栏 Barline"

@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档 | `docs/ARCHITECTURE.md` |
-| 版本 | 文档基线 v1.0；2026-12-09 同步至产品 **v1.22.0**（本轮只改媒体筛选页交互与置灰，架构无新增模块，详见 `progress.md` §1.6） |
+| 版本 | 文档基线 v1.0；2026-12-10 同步至产品 **v1.23.0**（G2 自启默认、G3 关闭窗口设置、G4 滚轮钩子线程；详见 `progress.md` §1.1 与 §13.13–§13.15） |
 | 作者 | 高见远（架构师） |
 | 上游输入 | `docs/PRD.md`（543 行 / 30 条需求 / P0 16 条） |
 | 下游产出 | `docs/TASKS.md`（20 个任务 / 5 个里程碑） |
@@ -73,7 +73,7 @@
 | --- | --- |
 | Rust | 1.99.1，`stable-x86_64-pc-windows-msvc` |
 | Cargo registry | `rsproxy-sparse` 镜像（`D:\APP\Rust\cargo`） |
-| MSVC | `14.52.37025`（VS2026，`D:\10_Apps\Installed\VS2026\VC\Tools\MSVC\14.52.37025`）；`build.ps1` 按目录探测最新版本，不依赖 `vswhere` |
+| MSVC | `14.52.37025`（VS2026，`<VS2026 安装路径>\VC\Tools\MSVC\14.52.37025`）；`build.ps1` 按目录探测最新版本，不依赖 `vswhere` |
 | Windows SDK | `10.0.26100.0` |
 | WebView2 Runtime | `156.0.4314.58`（`GetAvailableCoreWebView2BrowserVersionString` 实测返回） |
 | 主屏 | 2560×1440 |
@@ -2941,7 +2941,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **节流**：`UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000`，时间戳写 `localStorage["barline.update.last_check_at"]`（WebView2 数据目录持久化，关窗重开仍有效）。只有**成功检查**（HTTP OK 且解析完成）才写；失败不写，但 `UPDATE_CHECK_RETRY_MS = 60 * 1000` 的 `updateAutoCheckAttemptAt` 闸门挡住「每次 state 推送都重打 API」。
 - **触发**：首次 / 每次 `state` 消息（窗口打开必推一次）、`window` `focus`、`visibilitychange` 恢复可见。`autoCheckForUpdates()` 内部：未拿到 `state.version`、忙（checking/downloading/verifying/installing）、已有 `available`、距上次成功检查 <10 分钟、60 秒重试闸门、in-flight 六道守卫；失败静默（不改 `updateCheckState`，关于页状态不被后台覆盖）。
 
-### 13.13 本轮（G2）：自启默认开启与启动期对齐
+### 13.13 v1.23.0（G2）：自启默认开启与启动期对齐
 
 - **默认值**：`GeneralConfig::default()` 的 `autostart` 改为 `true`。只影响全新配置；老配置里的布尔值早已显式落盘，保持原值。**不加迁移标记**——布尔默认值无法区分「没动过」与「主动关掉」，强行迁移会把主动关闭者的开机自启重新打开。
 - **启动期对齐**：`App::bootstrap()` 在 `Config::load()` 之后执行：`wants = config.general.autostart`；仅当 `wants` 为真才调用 `is_enabled()`（配置为关时完全不触碰注册表），判据 `autostart::needs_startup_write(wants, registry_enabled, preview)` → `set_enabled(true)`。失败只记 `WARN`，不翻转配置。
@@ -2949,7 +2949,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **为什么必须补这一步**：改默认常量只影响 `config.json` 的内容，不会自动写 `Run` 键；不补写会出现「设置页开关显示开、开机却不自启」的假象。顺带自愈 exe 被移动后 `Run` 指向旧路径的情况。
 - **测试**：`startup_write_needs_config_on_and_registry_off`（四组合 + 预览豁免；只有「配置开 + 注册表关 + 非预览」才写）。
 
-### 13.14 本轮（G3）：关闭窗口时与 Esc
+### 13.14 v1.23.0（G3）：关闭窗口时与 Esc
 
 - **配置**：`GeneralConfig.close_action: CloseAction{HideToTray, Quit}`，serde 稳定短字符串 `"hide"` / `"quit"`，默认 `HideToTray`；老配置缺字段取默认，脏值由 `CloseAction::parse` 拒绝（`general.close_action` 走 `apply_set` 白名单分支）。
 - **唯一分流点**：`App::on_settings_close_request`（`WM_CLOSE` ← 点 × / Esc 的 `windowClose` / Alt+F4）。`HideToTray` → `settings.close()`（销毁窗口、释放 WebView2，进程留托盘）；`Quit` → `settings.close()` + `Effect::Quit`。
@@ -2958,7 +2958,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **恢复默认**：`reset_section("group-general")` 整段替换 `cfg.general`，`close_action` 自动回 `HideToTray`。
 - **测试**：`close_action_defaults_to_hide_and_uses_stable_keys`、`apply_set_close_action`、`close_action_segmented_control_and_esc_are_wired`、`close_request_respects_close_action`；`reset_section_only_touches_its_own_section` 增加回默认断言。
 
-### 13.15 本轮（G4）：右键菜单卡鼠标 0.5s
+### 13.15 v1.23.0（G4）：右键菜单卡鼠标 0.5s
 
 - **现象与定位**：预览版小组件右键、菜单滑入过程中，鼠标每次被卡约 0.5s；托盘右键正常。托盘没有滚轮钩子，小组件悬停时有——差异锁定在 `WH_MOUSE_LL`。旧实现把钩子装在 UI 线程，而菜单入场 / 收起是 UI 线程上的同步 `sleep`（180 / 110ms）+ `DwmFlush`；排队中的低级钩子回调无法返回，系统按 `LowLevelHooksTimeout` 等待，整机鼠标输入被一起拖住。菜单前调用 `uninstall_wheel_hook()` 仍可能赶不上已排队的回调，所以只摘钩子不够。
 - **修复**：`widget_wnd::install_wheel_hook(hwnd)` 改为起专用线程 `barline-wheel-hook`，线程内 `SetWindowsHookExW` + 自己的 `GetMessageW` 循环；`uninstall_wheel_hook()` 用 `PostThreadMessageW(WM_QUIT)` + `join()`，线程退出前 `UnhookWindowsHookEx`。`App::ensure_wheel_hook` 只转调安装函数，且在 `self.menu_open` 时直接返回；`show_menu_at` / `on_menu_done` 的「菜单期间摘钩子、结束后按指针位置重挂」保持不变。

@@ -2,10 +2,10 @@
 
 **Windows 10/11 任务栏媒体播控小组件**：一条贴着托盘区左侧的内嵌任务栏条带，逐像素透明，用 Rust + Direct2D 直接绘制——不注入 Explorer、不弹独立悬浮窗。
 
-**最新版本 [v1.22.0](https://github.com/Yi-One1/Barline/releases/latest)** — 从 [Releases](https://github.com/Yi-One1/Barline/releases) 下载：
+**最新版本 [v1.23.0](https://github.com/Yi-One1/Barline/releases/latest)** — 从 [Releases](https://github.com/Yi-One1/Barline/releases) 下载：
 
-- **安装版（推荐）** `Barline_v1.22.0_setup.exe`（本地打包名 `曲栏Barline_v1.22.0_setup.exe`，GitHub 发布时会过滤中文前缀）：per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，带开始菜单快捷方式、卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，名字为 `曲栏Barline`），支持在「设置 → 关于」里**检查更新并一键升级**。
-- **便携版** `Barline_v1.22.0_portable.exe`（本地名 `曲栏Barline_v1.22.0_portable.exe`；约 1.27 MB，零运行时依赖）：双击即用，不写注册表；发现新版本时只打开发布页，不自动替换。
+- **安装版（推荐）** `Barline_v1.23.0_setup.exe`（本地打包名 `曲栏Barline_v1.23.0_setup.exe`，GitHub 发布时会过滤中文前缀）：per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，带开始菜单快捷方式、卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，名字为 `曲栏Barline`），支持在「设置 → 关于」里**检查更新并一键升级**。
+- **便携版** `Barline_v1.23.0_portable.exe`（本地名 `曲栏Barline_v1.23.0_portable.exe`；约 1.29 MB，零运行时依赖）：双击即用，不写注册表；发现新版本时只打开发布页，不自动替换。
 
 > 自动更新只对安装版生效：安装版会把安装目录写到 `HKCU\Software\Barline\InstallDir`，程序据此判断是否需要下载安装包。校验使用 GitHub Release 资产自带的 **SHA-256 digest**；发布时不再附带 `.sha256` 文件（代码仍保留回退分支，供历史版本使用）。
 
@@ -36,7 +36,7 @@
   - **开着菜单再右键**（小组件 / 托盘图标）会立刻关掉旧的并在新位置重开，不用先把鼠标移开；「主界面 / 设置」与托盘同链路，窗口已开也强制切到目标分区。
 - **全局快捷键**：5 组，录制改绑，冲突检测（首启气泡提示一次）；顶部独立「总开关」组里的「全局快捷键」关闭时 5 行绑定整体禁用、正在录制立即结束（v1.19.0 / v1.21.0）
 - **开机自启动（默认开）**：全新配置首次启动即写入 `HKCU\…\Run`（值 `"<exe>" --autostart`），之后每次启动核对 Run 项——缺失或指向旧路径时补写；老配置里的开关值原样保留，不做迁移。**启动时最小化**（默认开）只对自启生效——勾选时自启拉起只留托盘与小组件、不弹任何窗口，取消勾选则自启拉起直接摊开主界面；手动启动不受影响（v1.19.0）
-- **关闭窗口时（G3）**：设置「通用 → 关闭窗口时」二选一——**隐藏到托盘**（默认：只收起设置窗口、释放 WebView2，托盘与小组件继续跑）/ **退出程序**（关闭即整个程序退出，托盘图标一起消失）。从「隐藏到托盘」切到「退出程序」会先弹一次应用内二次确认（取消则设置不变）；确认后点右上角 ×、按 **Esc**、或 Alt+F4 都直接退出，不再逐次确认。Esc 永远先关掉当前确认框（恢复默认 / 退出确认），正在录制快捷键时只退出录制、不关窗口。
+- **关闭窗口时**：设置「通用 → 关闭窗口时」二选一——**隐藏到托盘**（默认：只收起设置窗口、释放 WebView2，托盘与小组件继续跑）/ **退出程序**（关闭即整个程序退出，托盘图标一起消失）。从「隐藏到托盘」切到「退出程序」会先弹一次应用内二次确认（取消则设置不变）；确认后点右上角 ×、按 **Esc**、或 Alt+F4 都直接退出，不再逐次确认。Esc 永远先关掉当前确认框（恢复默认 / 退出确认），正在录制快捷键时只退出录制、不关窗口。
 - **WebView2 设置页**：40px 自绘标题栏（图标 + 曲栏 Barline + 版本 / 最小化·最大化·关闭）+ 186px 左栏，**功能页（歌词 / 音量 / 媒体筛选）与设置页（通用 / 外观 / 快捷键 / 关于）两页切换**；窗口可缩放，默认 880×620、最小 720×520；卡片式分组版式，Mica 圆角，中英双语，配置写入即时生效；关窗再开回到上次停留的分区，进程重启后双击小组件从**主界面**开始、托盘与小组件菜单的「主界面 / 设置」强制切到对应页（v1.12.0 / v1.19.0 / v1.20.0）；未装 WebView2 运行时时小组件本身不受影响
 - **窗口主题与搜索（v1.16.0）**：设置窗口可选**跟随系统 / 浅色 / 深色 / 自定义**四档，自定义档再选 5 种主题色；设置页支持 **Ctrl+F 搜索**分区；通用 / 外观 / 快捷键 / 歌词 / 音量 / 媒体筛选六节右上角均有**常显**的「恢复默认设置」小按钮（本页全部等于默认值时置灰，任何一项偏离即可点；判据只看本页内容，与页内按钮无关，v1.21.0）
 - **关于页与检查更新（v1.16.0）**：版本、仓库、问题反馈、歌词来源分组展示；点「检查更新」才联网查询 GitHub Releases，发现新版本可按安装版 / 便携版给出不同入口
@@ -61,7 +61,7 @@ pwsh -NoProfile -File scripts\build.ps1 -Task package    # release 构建 + NSIS
 
 **必须经 `scripts/build.ps1`，不要裸跑 `cargo build`**：该脚本会把 MSVC 的 `link.exe` 与 Windows SDK 的 `LIB` / `INCLUDE` 注入环境。在 Git Bash / MSYS2 环境下裸跑时，PATH 里的 GNU coreutils `usr/bin/link.exe` 会抢占 MSVC 链接器，报 `link: extra operand` 之类的诡异错误。
 
-依赖：Rust 1.82+（MSVC 工具链）+ Visual Studio BuildTools（「使用 C++ 的桌面开发」工作负载）+ Windows SDK。产出单文件 `target\release\barline.exe`（约 1.27 MB，零运行时依赖，绿色便携）；`-Task package` 另需 NSIS 3（`makensis`）。
+依赖：Rust 1.82+（MSVC 工具链）+ Visual Studio BuildTools（「使用 C++ 的桌面开发」工作负载）+ Windows SDK。产出单文件 `target\release\barline.exe`（约 1.29 MB，零运行时依赖，绿色便携）；`-Task package` 另需 NSIS 3（`makensis`）。
 
 **产物目录约定**：编译产物在 `target\release\`；`-Task package` 的安装包在 `target\nsis\`（不生成校验文件）。
 **验收用根目录 `1. 一键启动预览.bat`**（关旧进程 → `-Task build` → 以 debug 日志启动并跟日志）；验收阶段不必 `-Task package`，打包只在版本收尾时做一次。
