@@ -1210,11 +1210,11 @@ pub struct HotkeyConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GeneralConfig {
-    /// 本轮（G2）：默认 `true`；只影响全新配置，老配置落盘值原样保留。
+    /// v1.23.0（G2）：默认 `true`；只影响全新配置，老配置落盘值原样保留。
     pub autostart: bool,
     /// v1.19.0（G4 需求 12）：只对开机自启生效——开 = 自启拉起不弹任何窗口。
     pub start_minimized: bool,
-    /// 本轮（G3）：关闭设置窗口时隐藏到托盘 / 退出程序；serde 短字符串 `hide` / `quit`。
+    /// v1.23.0（G3）：关闭设置窗口时隐藏到托盘 / 退出程序；serde 短字符串 `hide` / `quit`。
     pub close_action: CloseAction,
     pub language: LangSerde,
     /// v1.19.0（G4 需求 14）：双击空白的三档。
