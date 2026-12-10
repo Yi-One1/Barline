@@ -3639,12 +3639,16 @@ impl App {
     }
 
     /// 悬停期间挂 `WH_MOUSE_LL` 钩子（`WS_EX_NOACTIVATE` 窗口收不到滚轮）。
+    ///
+    /// 钩子跑在专用线程上（见 `widget_wnd::install_wheel_hook`），所以菜单动画
+    /// 同步等待时也不会堵住整机鼠标；但菜单期间仍然不挂——菜单里不需要滚轮，
+    /// 少一段全局钩子总归更干净。
     fn ensure_wheel_hook(&mut self) {
-        if self.interact.wheel_hooked || !self.config.volume.wheel_enabled {
+        if self.menu_open || self.interact.wheel_hooked || !self.config.volume.wheel_enabled {
             return;
         }
         if let Some(h) = self.widget.as_ref() {
-            widget_wnd::install_wheel_hook(h.hwnd(), self as *mut App);
+            widget_wnd::install_wheel_hook(h.hwnd());
             self.interact.wheel_hooked = true;
         }
     }
@@ -3771,9 +3775,13 @@ impl App {
         // 关闭时在 `on_menu_done` 复位。
         //
         // v1.21.0（G4 回修 1）：菜单入场 / 收起动画都在 UI 线程上同步 sleep
-        // （约 180ms / 110ms）。这段时间若还挂着 WH_MOUSE_LL，系统要等我们这个线程
+        // （约 180ms / 110ms），这段时间若还挂着 WH_MOUSE_LL，系统要等我们这个线程
         // 回调钩子，鼠标就「卡住一段时间」——菜单里也不需要滚轮调音量，
         // 所以整段菜单期间摘钩子，收起后由 `on_menu_done` 按指针位置决定重挂。
+        //
+        // 2026-12 回修 2：钩子已经搬到自己那条专用线程（见 `install_wheel_hook`），
+        // 动画再同步等待也不会堵住低级钩子回调；但菜单里用不到滚轮，仍保持整段菜单
+        // 不挂全局钩子——少挂一秒是一秒。
         if self.interact.wheel_hooked {
             widget_wnd::uninstall_wheel_hook();
             self.interact.wheel_hooked = false;
@@ -5389,11 +5397,14 @@ mod tests {
 
     /// **v1.21.0（G4 回修 1）鼠标卡顿回归**：菜单动画期间必须摘掉 `WH_MOUSE_LL`。
     ///
-    /// 入场 / 收起动画都在 UI 线程上同步 `sleep`（约 180ms / 110ms），而低级鼠标钩子
-    /// 的回调要靠同一个线程取消息——钩子还挂着，鼠标输入就得排队等动画跑完，
-    /// 表现就是「右键后鼠标卡住一段时间」。菜单里不需要滚轮调音量，所以：
+    /// 入场 / 收起动画都在 UI 线程上同步 `sleep`（约 180ms / 110ms）。低级鼠标钩子
+    /// 的回调必须由**安装它的线程**取消息执行——所以钩子本体必须待在专用线程
+    /// （`widget_wnd` 的回归锁负责），否则动画一跑，整机鼠标输入就得排队。
+    ///
+    /// 这条测试锁的是菜单侧的第二道保险：
     /// ① `show_menu_at` 必须在 `menu::open` 之前摘钩子；
-    /// ② `on_menu_done` 要在指针仍停在小组件上时立刻挂回去。
+    /// ② 菜单开着时 `ensure_wheel_hook` 不能把钩子又挂回去；
+    /// ③ `on_menu_done` 要在指针仍停在小组件上时立刻挂回去。
     #[test]
     fn context_menu_pauses_wheel_hook_while_animating() {
         let src = include_str!("app.rs");
@@ -5407,6 +5418,16 @@ mod tests {
             .expect("show_menu_at 必须在弹菜单前摘掉滚轮钩子");
         let open = show_body.find("menu::open(").expect("show_menu_at 缺 menu::open");
         assert!(off < open, "摘钩子必须在 menu::open 之前（动画才能不堵鼠标）");
+
+        let ensure = src.find("fn ensure_wheel_hook").expect("缺 ensure_wheel_hook");
+        let ensure_rest = &src[ensure..];
+        let ensure_end = ensure_rest
+            .find("\n    }\n")
+            .expect("ensure_wheel_hook 没有闭合");
+        assert!(
+            ensure_rest[..ensure_end].contains("self.menu_open"),
+            "菜单开着时 ensure_wheel_hook 不得把钩子重新挂回 UI 可达路径"
+        );
 
         let done_rest = &show_rest[show_end..];
         let done_end = done_rest

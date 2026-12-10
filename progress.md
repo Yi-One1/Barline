@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-10 · 当前 **v1.22.0**（已发布；工作区含未发布改动，见 §1.7）· 测试 **810 个（809 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-10 · 当前 **v1.22.0**（已发布；工作区含未发布改动，见 §1.7）· 测试 **811 个（810 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | 栈 | Rust stable (MSVC，当前 1.100.1) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/Barline.git` · 分支 **main** |
 | 当前版本 | **v1.22.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（4 处）+ `installer/barline.nsi`，必须同步） |
-| 质量 | 测试 **810 个**（809 passed + 1 ignored 联网用例；v1.22.0 发布时 803，本轮新增 7 条）· `clippy -D warnings` 0 警告 · release exe ≈ 1.26 MB |
+| 质量 | 测试 **811 个**（810 passed + 1 ignored 联网用例；v1.22.0 发布时 803，本轮新增 8 条）· `clippy -D warnings` 0 警告 · release exe ≈ 1.26 MB |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → 仅 `target\nsis\曲栏Barline_v<版本>_setup.exe`（**不再生成 `.sha256`**）；发布包放 `dist\` |
@@ -118,7 +118,8 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | --- | --- | --- |
 | G1 | 文档同步：§0 测试数 800→804（修正旧值并新增 1 条文案契约测试）、技术栈改记 Rust stable（当前 1.100.1）、README 打包注释去掉已废弃的 SHA-256；设置页两处旧文案（恢复默认确认不再提 v1.19.0 删掉的「小组件显示」；检测行按钮悬停提示不再教用户「手动输入进程名」，该入口 v1.22.0 已删） | `f1faf3e` |
 | G2 | 开机自启动默认改为开启（只对新配置生效，老配置原值保留）；启动期把 Run 项与配置对齐（缺失 / 指向旧路径时补写，配置为关绝不删除），预览构建跳过对齐，防止「开关显示开、实际不自启」与污染用户的 Run 项（2 条自启契约测试：判据四组合 + 预览豁免、老配置显式值保留） | `af8927f` |
-| G3 | 设置-通用新增「关闭窗口时」两档（隐藏到托盘 / 退出程序，默认隐藏）；从隐藏切到退出先弹应用内二次确认，取消不改设置；点 × / Esc / Alt+F4 统一走该设置，退出用 `Effect::Quit`；Esc 先关确认框、录制快捷键时只退录制；恢复默认回「隐藏到托盘」（4 条契约测试：默认与序列化、白名单写入、设置页接线、关闭分流） | 本轮 |
+| G3 | 设置-通用新增「关闭窗口时」两档（隐藏到托盘 / 退出程序，默认隐藏）；从隐藏切到退出先弹应用内二次确认，取消不改设置；点 × / Esc / Alt+F4 统一走该设置，退出用 `Effect::Quit`；Esc 先关确认框、录制快捷键时只退录制；恢复默认回「隐藏到托盘」（4 条契约测试：默认与序列化、白名单写入、设置页接线、关闭分流） | `e40447b` |
+| G4 | 小组件右键卡鼠标约 0.5s：`WH_MOUSE_LL` 从 UI 线程搬到专用钩子线程（自带消息循环；卸载用 `PostThreadMessageW(WM_QUIT)` + `join`，并有「先建队列再登记线程 id」的防死锁顺序）；UI 线程的菜单同步动画不再能堵住低级钩子回调；菜单期间仍摘钩子、`ensure_wheel_hook` 在 `menu_open` 时禁止重挂（1 条线程归属契约测试 + 原菜单接线测试补断言） | 本轮 |
 
 ---
 
@@ -156,6 +157,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 18. **前台进程名缓存**：`ProcessNameCache` 同 PID 60s 复用，PID 变化立刻重查，`pid == 0` 不查。
 19. **自启对齐**：`general.autostart=true` 且 Run 项不可用（缺失 / 指向别处 / 缺 `--autostart`）时，启动期补写一次；`false` 时绝不主动删除（任务管理器可能只禁用、不删值）；`BARLINE_PREVIEW=1` 预览构建一律跳过（不得把 Run 指向 `target\release`）。
 20. **关闭窗口**：唯一分流点 `App::on_settings_close_request`（点 × / Esc / Alt+F4 全走 `WM_CLOSE`）。`general.close_action=hide` → 只销毁设置窗、释放 WebView2，进程留托盘；`quit` → 关窗后 `Effect::Quit` 退出整个程序。改成 `quit` 的二次确认只在前端切换设置时弹一次，之后关窗不再逐次确认。
+21. **低级钩子的宿主线程**：`WH_MOUSE_LL` 的回调由安装它的线程取消息执行，所以钩子必须有自己的消息循环，不能寄生在 UI 线程；卸载用 `PostThreadMessageW(WM_QUIT)` + `join`，且**先 `PeekMessageW` 建队列、再登记线程 id**，否则 `WM_QUIT` 会丢、`join` 会卡死。`LowLevelHooksTimeout` 是系统级惩罚，一旦回调不返回，整机鼠标都会被拖住。
 
 ### 2.3 已废弃 / 明确禁止（别重犯）
 
@@ -169,7 +171,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 8. 大段批量改测试后必须跑一次 `--list` 核对总数（曾有大段替换吞掉 `#[test]`）。
 9. 菜单不许用系统原生 `TrackPopupMenuEx`（外观不符），也不许自建 `PeekMessage` 模态循环（与 Explorer 互锁）——理由见 §2.6。
 10. 页内开关不许接管「恢复默认设置」：每页按钮只看 `state.atDefaults`（整页是否等于默认），总开关只是页内一项（v1.21.0 / G4–G6 实证，曾被强制禁用又回退）。
-11. 菜单入场 / 收起动画是 UI 线程上的同步 `sleep`（180 / 110ms），这期间**必须摘掉 `WH_MOUSE_LL`**，否则低级鼠标钩子回调要等这条线程，表现为「右键后鼠标卡住」。
+11. 菜单入场 / 收起动画是 UI 线程上的同步 `sleep`（180 / 110ms）。低级鼠标钩子 `WH_MOUSE_LL` 的钩子本体**必须**跑在专用线程（`widget_wnd::run_hook_thread`，自带消息循环），绝不能装回 UI 线程；菜单期间仍按 §2.6 摘钩子。两条同时成立才算合格：只搬线程不摘钩子会多挂全局钩子；只摘钩子不搬线程仍可能被排队回调拖住（2026-12 G4 实证）。
 12. **打包永远不再生成 `.sha256`**：校验统一用 GitHub Release 资产自带 digest（`sha256:<hex>`），本地不产生任何校验副本；历史上的 `.sha256` 只作存量，不再新增。**发布资产只出 `_setup.exe` 与 `_portable.exe` 两份**——无后缀的 `曲栏Barline_v<版本>.exe` 与 `_setup` 是同一份文件，永远不再产出、不再上传。
 
 ### 2.4 发 Release 的正确顺序
@@ -264,6 +266,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 | `热键已注册/失败/触发` | 热键链路（1409=被占用） |
 | `widget rect 变化 / 位置漂移 / 几何变化` | 窗口位移归因 |
 | `菜单弹出 / 菜单首帧已呈现 / 菜单入场动画结束：N 帧 / Xms / 菜单收起动画结束` | 菜单动画链路（帧数应 ≈22 / 13，耗时 ≈180 / 110ms） |
+| `WH_MOUSE_LL 钩子已安装（专用线程）/ 已卸载（专用线程退出）` | 悬停滚轮钩子生命周期；若菜单动画期间仍出现「已安装」，说明专用线程归属被改回去了 |
 | `托盘回调：右键抬起` / `菜单未取得前台` | 托盘菜单入口与前台抢占失败（后者会让 Esc 失效） |
 | `文字色翻转` / `截图态` | 黑白切换路径 / 截图遮罩冻结生效范围 |
 | `panic:` | `main.rs` panic hook 落盘，用于定位无声退出 |
@@ -281,7 +284,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **810 个测试**（809 passed + 1 ignored；v1.22.0 发布时 803，本轮新增 7 条：1 条文案契约、2 条自启契约、4 条关闭窗口与 Esc 契约）。
+- 当前 **811 个测试**（810 passed + 1 ignored；v1.22.0 发布时 803，本轮新增 8 条：1 条文案契约、2 条自启契约、4 条关闭窗口与 Esc 契约、1 条滚轮钩子线程归属契约）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ### 4.5 v1.21.0 自动更新在仓库改名后失效（已诊断，不补兼容代码）

@@ -1,8 +1,12 @@
 //! 窗口类注册 + 两个窗口过程（小组件窗口、消息窗）。
 //!
-//! 只有 UI 线程（T0）会执行这里的代码。两个 WndProc 都从 `GWLP_USERDATA`
-//! 取回 `App*`，再把语义化消息转交给 `App` 的方法——WndProc 本身**不做业务逻辑**，
-//! 保证「消息 → 事件 → reduce → Effect」这条单向数据流不被打破（§3.3）。
+//! **UI 线程（T0）**负责两个 WndProc：都从 `GWLP_USERDATA` 取回 `App*`，再把语义化
+//! 消息转交给 `App` 的方法——WndProc 本身**不做业务逻辑**，保证「消息 → 事件 →
+//! reduce → Effect」这条单向数据流不被打破（§3.3）。
+//!
+//! **唯一的例外**是滚轮钩子线程（见 [`install_wheel_hook`]）：`WH_MOUSE_LL` 的
+//! 回调只能在安装它的那条线程上执行，所以它必须有自己的消息循环，不能挂在 UI 线程
+//! 上——否则菜单入场动画那 180ms 的同步等待会把整机鼠标输入一起堵住。
 //!
 //! ## 定时器分工（T19 的分级策略在这里先铺好）
 //!
@@ -14,7 +18,9 @@
 //!
 //! 「空闲 CPU ≈ 0」靠的就是后两个按需启停：静止态只剩 1 秒一次的几何探测。
 
-use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::Mutex;
+use std::thread::JoinHandle;
 
 use windows::core::{w, Result, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
@@ -72,14 +78,22 @@ pub const TIMER_LYRIC: usize = 5;
 /// 而 60fps 会让「播放中空闲 CPU」逼近 PRD P0-14 的 0.5% 红线。
 pub const TIMER_LYRIC_MS: u32 = 40;
 
-/// 全局的「小组件窗口句柄」与「App 指针」——`WH_MOUSE_LL` 钩子回调需要它们。
+/// 全局的「小组件窗口句柄」与「App 指针」——窗口创建后回填。
 ///
 /// 用原子量而不是静态 `Mutex`：钩子回调是热路径（每次鼠标移动都会进），
 /// 取一个 `isize` 不值得加锁。
 static WIDGET_HWND: AtomicIsize = AtomicIsize::new(0);
 static WIDGET_APP: AtomicIsize = AtomicIsize::new(0);
-/// `HHOOK` 句柄（0 = 未安装）。
-static MOUSE_HOOK: AtomicIsize = AtomicIsize::new(0);
+
+/// 滚轮钩子的**专用线程**（安装 `WH_MOUSE_LL` 并跑自己的消息循环）。
+///
+/// 不能挂在 UI 线程上：低级鼠标钩子的回调必须由安装线程取消息执行，而菜单入场
+/// 动画是 UI 线程上的同步等待——钩子留在 UI 线程就会把整机鼠标输入一起卡住。
+static HOOK_THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+/// 钩子线程 id（0 = 线程不在）；卸载时用 `PostThreadMessageW(WM_QUIT)` 叫醒它。
+static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
+/// 卸载与线程启动的竞态握手：线程装完钩子后若已要求退出，就立刻收尾。
+static HOOK_QUIT: AtomicBool = AtomicBool::new(false);
 
 /// 注册两个窗口类。重复注册（atom 已存在）视为成功。
 pub fn register_classes(hinstance: HINSTANCE) -> Result<()> {
@@ -181,45 +195,110 @@ fn app_ptr(hwnd: HWND) -> *mut App {
 /// 滚轮按焦点路由，不激活的窗口没有焦点（难点 H4）。
 /// `WH_MOUSE_LL` 是用户态钩子，不需要管理员权限；离开时必须卸载，
 /// 否则常驻的全局钩子会被安全软件盯上。
-pub fn install_wheel_hook(widget: HWND, app: *mut App) {
-    if MOUSE_HOOK.load(Ordering::Relaxed) != 0 {
+///
+/// **必须跑在专用线程上**：低级钩子的回调由安装线程取消息执行；如果装在 UI 线程，
+/// 菜单那 180ms 的同步动画就会让整机鼠标输入排队，体感是「右键后鼠标卡住」。
+pub fn install_wheel_hook(widget: HWND) {
+    WIDGET_HWND.store(widget.0 as isize, Ordering::Relaxed);
+    let mut slot = HOOK_THREAD.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.as_ref().is_some_and(|h| !h.is_finished()) {
         return;
     }
-    WIDGET_HWND.store(widget.0 as isize, Ordering::Relaxed);
-    WIDGET_APP.store(app as isize, Ordering::Relaxed);
-
-    // SAFETY: 钩子过程是 'static 函数；hMod 传 None + dwThreadId 传 0 表示全局钩子；
-    // 失败返回 Err，我们只记日志（滚轮不可用，其它功能不受影响）。
-    let r = unsafe {
-        windows::Win32::UI::WindowsAndMessaging::SetWindowsHookExW(
-            windows::Win32::UI::WindowsAndMessaging::WH_MOUSE_LL,
-            Some(mouse_ll_proc),
-            None,
-            0,
-        )
-    };
-    match r {
-        Ok(h) => {
-            MOUSE_HOOK.store(h.0 as isize, Ordering::Relaxed);
-            crate::log_debug!("WH_MOUSE_LL 钩子已安装");
-        }
-        Err(e) => crate::log_warn!("WH_MOUSE_LL 安装失败：{e}（滚轮调音量不可用）"),
+    // 上一任线程已经结束：收掉句柄，免得每次悬停都攒一个僵尸 JoinHandle。
+    if let Some(h) = slot.take() {
+        let _ = h.join();
+    }
+    HOOK_QUIT.store(false, Ordering::Relaxed);
+    match std::thread::Builder::new()
+        .name("barline-wheel-hook".into())
+        .spawn(run_hook_thread)
+    {
+        Ok(h) => *slot = Some(h),
+        Err(e) => crate::log_warn!("WH_MOUSE_LL 钩子线程创建失败：{e}（滚轮调音量不可用）"),
     }
 }
 
 /// 卸载滚轮钩子。必须与 [`install_wheel_hook`] 配对。
+///
+/// 先让专用线程退出（`WM_QUIT` + `join`），再清空窗口句柄。钩子会随安装线程
+/// 结束自动摘除；即使 `UnhookWindowsHookEx` 失败，也不会有悬挂回调留在系统里。
 pub fn uninstall_wheel_hook() {
-    let raw = MOUSE_HOOK.swap(0, Ordering::Relaxed);
-    if raw == 0 {
-        return;
+    let handle = {
+        let mut slot = HOOK_THREAD.lock().unwrap_or_else(|e| e.into_inner());
+        slot.take()
+    };
+    if let Some(h) = handle {
+        HOOK_QUIT.store(true, Ordering::Relaxed);
+        let tid = HOOK_THREAD_ID.load(Ordering::Relaxed);
+        if tid != 0 {
+            // SAFETY: tid 是钩子线程自己登记的线程 id；PostThreadMessage 只投消息。
+            unsafe {
+                let _ = windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW(
+                    tid,
+                    windows::Win32::UI::WindowsAndMessaging::WM_QUIT,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+        }
+        let _ = h.join();
     }
-    // SAFETY: raw 是 install_wheel_hook 存下的有效 HHOOK；swap 保证只卸载一次。
-    unsafe {
-        let _ = windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(
-            windows::Win32::UI::WindowsAndMessaging::HHOOK(raw as *mut core::ffi::c_void),
-        );
-    }
+    WIDGET_HWND.store(0, Ordering::Relaxed);
     crate::log_debug!("WH_MOUSE_LL 钩子已卸载");
+}
+
+/// 滚轮钩子线程：装钩子 → 跑消息循环 → 收到 `WM_QUIT` 后摘钩子退出。
+///
+/// 这个循环是**故意存在**的：低级钩子的回调只能由安装线程取消息执行；它不碰任何
+/// `App` 状态，只把「光标在小组件内 + 滚轮」转成 `WM_BARLINE_WHEEL` 投给小组件。
+fn run_hook_thread() {
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, GetMessageW, PeekMessageW, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, MSG, PM_NOREMOVE, WH_MOUSE_LL,
+    };
+
+    // SAFETY: 钩子过程是 'static 函数；hMod 传 None + dwThreadId 传 0 表示全局钩子。
+    // `WH_MOUSE_LL` 的回调会在**本线程**执行，所以本线程必须一直取消息。
+    let hook = match unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_ll_proc), None, 0) } {
+        Ok(h) => h,
+        Err(e) => {
+            crate::log_warn!("WH_MOUSE_LL 安装失败：{e}（滚轮调音量不可用）");
+            return;
+        }
+    };
+    // 先把消息队列建出来，再登记线程 id：PostThreadMessageW 要求目标线程已有队列，
+    // 否则卸载时那发 WM_QUIT 会丢，UI 线程就会卡在 join 上。
+    let mut msg = MSG::default();
+    // SAFETY: msg 是本地栈结构体；PM_NOREMOVE 只创建队列，不取走消息。
+    unsafe {
+        let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+    }
+    HOOK_THREAD_ID.store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed);
+    crate::log_debug!("WH_MOUSE_LL 钩子已安装（专用线程）");
+
+    // 线程还没进循环就被要求卸载：直接走收尾，别停在 GetMessage 里。
+    if !HOOK_QUIT.load(Ordering::Relaxed) {
+        loop {
+            // SAFETY: msg 是本地栈结构体；GetMessageW 返回 0 = WM_QUIT，-1 = 错误。
+            let r = unsafe { GetMessageW(&mut msg, None, 0, 0) };
+            if r.0 == 0 || r.0 == -1 {
+                break;
+            }
+            // SAFETY: msg 由 GetMessageW 填充；没有窗口时这两个调用是安全的空转。
+            unsafe {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+
+    // SAFETY: hook 是本线程安装的 HHOOK，只摘一次。
+    unsafe {
+        let _ = UnhookWindowsHookEx(hook);
+    }
+    HOOK_THREAD_ID.store(0, Ordering::Relaxed);
+    crate::log_debug!("WH_MOUSE_LL 钩子已卸载（专用线程退出）");
 }
 
 /// 低级鼠标钩子过程。只处理「光标在小组件内 + WM_MOUSEWHEEL」这一种情况。
@@ -267,7 +346,7 @@ fn point_in_window(hwnd: HWND, pt: windows::Win32::Foundation::POINT) -> bool {
 
 /// 光标**此刻**是否落在指定窗口内（屏幕坐标）。
 ///
-/// 菜单弹出期间要摘掉 `WH_MOUSE_LL`（见 `App::show_menu_at` 的注释），菜单收起后
+/// 菜单弹出期间仍会摘掉 `WH_MOUSE_LL`（见 `App::show_menu_at` 的注释），菜单收起后
 /// 靠它判断「指针还停在小组件上」，是的话立刻把钩子挂回去——否则用户得先移出去
 /// 再移进来，滚轮调音量才恢复。
 pub fn cursor_over(hwnd: HWND) -> bool {
@@ -465,5 +544,89 @@ pub fn bind_app(hwnd: HWND, app: *mut App) {
     unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, app as isize) };
     if WIDGET_APP.load(Ordering::Relaxed) == 0 && app as isize != 0 {
         WIDGET_APP.store(app as isize, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// **G4 回归锁**：`WH_MOUSE_LL` 必须装在自己的线程上，不能装回 UI 线程。
+    ///
+    /// 低级鼠标钩子的回调由安装线程取消息执行。如果装在 UI 线程，菜单入场 / 收起
+    /// 动画那 180ms / 110ms 的同步 `sleep` 会让回调无法返回，系统便会把整机鼠标
+    /// 输入排住——体感就是「小组件右键后鼠标卡住约 0.5s」。托盘右键没有滚轮钩子，
+    /// 所以不卡；这条差异正是本 bug 的定位依据。
+    #[test]
+    fn wheel_hook_runs_on_its_own_thread() {
+        let src = include_str!("widget_wnd.rs");
+        let install = src
+            .find("pub fn install_wheel_hook")
+            .expect("缺 install_wheel_hook");
+        let uninstall = src
+            .find("pub fn uninstall_wheel_hook")
+            .expect("缺 uninstall_wheel_hook");
+        let thread = src.find("fn run_hook_thread").expect("缺 run_hook_thread");
+        assert!(
+            install < uninstall && uninstall < thread,
+            "三个函数的顺序变了，测试切片会失效"
+        );
+
+        let install_body = &src[install..uninstall];
+        assert!(
+            install_body.contains("std::thread::Builder::new()"),
+            "安装钩子必须新起线程"
+        );
+        assert!(
+            install_body.contains(".spawn(run_hook_thread)"),
+            "新线程的入口必须是 run_hook_thread"
+        );
+
+        let uninstall_body = &src[uninstall..thread];
+        assert!(
+            uninstall_body.contains("PostThreadMessageW"),
+            "卸载必须用 WM_QUIT 叫醒钩子线程"
+        );
+        assert!(
+            uninstall_body.contains(".join()"),
+            "卸载必须等钩子线程真正退出，不能留下悬挂回调"
+        );
+
+        let tests = src.find("#[cfg(test)]").expect("缺测试模块");
+        let thread_body = &src[thread..tests];
+        assert!(
+            thread_body.contains("SetWindowsHookExW"),
+            "钩子必须在专用线程里安装"
+        );
+        assert!(
+            thread_body.contains("GetMessageW"),
+            "专用线程必须有自己的消息循环，否则低级钩子回调不会执行"
+        );
+        assert!(
+            thread_body.contains("UnhookWindowsHookEx"),
+            "线程退出前必须摘钩子"
+        );
+        let peek = thread_body
+            .find("PeekMessageW")
+            .expect("缺 PeekMessageW：必须先建消息队列");
+        let tid = thread_body
+            .find("HOOK_THREAD_ID.store")
+            .expect("缺线程 id 登记");
+        assert!(
+            peek < tid,
+            "必须先 PeekMessage 建出队列，再登记线程 id——否则卸载的 WM_QUIT 可能丢，join 会卡死"
+        );
+
+        // UI 线程侧只能转调专用线程，不能自己再装一次。
+        let app_src = include_str!("../app.rs");
+        let ensure = app_src
+            .find("fn ensure_wheel_hook")
+            .expect("缺 ensure_wheel_hook");
+        let ensure_rest = &app_src[ensure..];
+        let ensure_end = ensure_rest
+            .find("\n    }\n")
+            .expect("ensure_wheel_hook 没有闭合");
+        assert!(
+            !ensure_rest[..ensure_end].contains("SetWindowsHookExW"),
+            "UI 线程上不得直接安装 WH_MOUSE_LL"
+        );
     }
 }

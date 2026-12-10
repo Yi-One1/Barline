@@ -175,7 +175,7 @@
 - 唯一跨模块耦合点是 `AppEvent`（§8）与 `AppState`（§7）。
 
 **为什么不用 MVVM**：没有 XAML、没有数据绑定引擎，引入 ViewModel 层只是多一层转发。
-**为什么不用 actor 模型**：线程只有 4 条，`mpsc` + 单一消息枚举足够，额外抽象只增加体积与心智负担。
+**为什么不用 actor 模型**：线程只有 5 条（4 条常驻 + 1 条按需的滚轮钩子线程），`mpsc` + 单一消息枚举足够，额外抽象只增加体积与心智负担。
 
 ---
 
@@ -364,7 +364,7 @@ debug     = 1            # 行号级调试信息，不进 release
 | `image` / `imageproc` / `png` / `jpeg-decoder` | +1.5 MB；WIC 已覆盖全部格式 |
 | `wry` / `tao` / `egui` / `slint` / `iced` / `druid` / `fltk` | 体积杀手（wry ≈ +3 MB，egui ≈ +2 MB），且与本项目的分层窗口自绘模型冲突 |
 | `windows-sys` | 与 `windows` 重复绑定，二者不可混用（符号冲突 + 双份体积） |
-| `rayon` / `crossbeam` | 4 条线程用 `std::sync::mpsc` 足够 |
+| `rayon` / `crossbeam` | 5 条线程（含 1 条按需钩子线程）用 `std::sync::mpsc` 足够 |
 | `rodio` / `cpal` | 不需要播放音频 |
 | `dirs` / `directories` | 路径拼接用 `SHGetKnownFolderPath`（已在 `Win32_UI_Shell` 内） |
 | `regex` | 歌词解析用手写状态机（§12.1），比 regex 快且省 ~300 KB |
@@ -535,7 +535,7 @@ debug     = 1            # 行号级调试信息，不进 release
 
 ## 6. 线程模型与 COM 初始化
 
-### 6.1 线程清单（共 4 条）
+### 6.1 线程清单（共 5 条，T4 按需启停）
 
 | # | 名称 | 套间 | 职责 | 生命周期 |
 | --- | --- | --- | --- | --- |
@@ -543,6 +543,7 @@ debug     = 1            # 行号级调试信息，不进 release
 | T1 | `media` | **MTA**（`COINIT_MULTITHREADED`） | SMTC manager 持有、事件订阅回调、500ms 轮询、播控命令执行、WASAPI 会话枚举与音量 | 进程全程，`stack_size(512 KB)` |
 | T2 | `lyric` | **MTA** | 本地 .lrc 扫描、WinHTTP 请求、解析、缓存读写 | 进程全程，`stack_size(256 KB)` |
 | T3 | `bg-sample` | **MTA** | 抓屏 + 亮度 + 模糊背景生产（仅在"需要背景"时活跃） | 进程全程，`stack_size(256 KB)`，空闲时 `recv()` 阻塞（0 CPU） |
+| T4 | `barline-wheel-hook` | —（不初始化 COM） | 悬停期间安装 `WH_MOUSE_LL` 低级鼠标钩子、跑自己的消息循环、把滚轮转成 `WM_BARLINE_WHEEL` | **按需**：指针进入小组件时创建，离开 / 菜单弹出前 `WM_QUIT` + `join` 退出 |
 
 **为什么 T0 必须是 STA**：WebView2 的 `ICoreWebView2Controller` 要求宿主线程是 STA，
 且必须与承载窗口在同一线程（`SetParentWindow` 与消息泵耦合）。SMTC 若也在 STA 上
@@ -551,6 +552,11 @@ debug     = 1            # 行号级调试信息，不进 release
 **为什么 T3 单独存在**：`BitBlt` 全屏区域 + box blur 单次约 0.3–0.8 ms，但会**阻塞 UI 线程**。
 放在独立线程后，UI 线程只做 `UpdateLayeredWindow`，帧时间稳定。T3 通过 `EventSink` 回送
 `AppEvent::BackdropReady`。
+
+**为什么 T4 单独存在**：`WH_MOUSE_LL` 的回调由**安装它的线程**取消息执行。挂在 T0 上时，
+菜单入场 / 收起那 180 / 110ms 的同步 `sleep` 会让钩子回调无法返回，系统按
+`LowLevelHooksTimeout` 等待，整机鼠标输入一起被拖住（2026-12 G4 修复，详见 §10.7 / §13.15）。
+T4 只碰 `WIDGET_HWND` 原子量与 `PostMessageW`，不读 `App` 状态，也不初始化 COM。
 
 ### 6.2 线程间通信
 
@@ -2197,26 +2203,36 @@ alpha == 0 的像素让鼠标消息穿透到下层窗口。这正好实现"透�
 `WM_LBUTTONUP` → `ReleaseCapture()` + 提交。
 
 **滚轮（难点 H4）**：`WS_EX_NOACTIVATE` 窗口拿不到 `WM_MOUSEWHEEL`。
-方案：**仅在指针位于小组件内时，安装 `WH_MOUSE_LL` 低级鼠标钩子**。
+方案：**仅在指针位于小组件内时，安装 `WH_MOUSE_LL` 低级鼠标钩子**，而且钩子本体跑在**自己的专用线程**上。
 
 ```text
 WM_MOUSEMOVE 首次进入（TrackMouseEvent 已注册 TME_LEAVE）
-  → SetWindowsHookExW(WH_MOUSE_LL, proc, None, 0)
+  → App::ensure_wheel_hook()
+      → widget_wnd::install_wheel_hook(hwnd)
+          → 起 "barline-wheel-hook" 线程（Mutex<Option<JoinHandle>> 持有）
+              → SetWindowsHookExW(WH_MOUSE_LL, proc, None, 0)
+              → PeekMessageW(PM_NOREMOVE) 建队列
+              → 自己的 GetMessageW 循环
   → 钩子里判 wParam == WM_MOUSEWHEEL && 光标在我们窗口矩形内
-      → evt.send(WidgetInput::Wheel { delta })
+      → PostMessageW(widget, WM_BARLINE_WHEEL, delta)
       → return LRESULT(1)   // 吞掉，不传给任务栏（PRD P1-01）
   → 其他消息 return CallNextHookEx
 WM_MOUSELEAVE
-  → UnhookWindowsHookEx（必须卸载，否则全局钩子常驻会被安全软件盯上）
+  → widget_wnd::uninstall_wheel_hook()
+      → PostThreadMessageW(tid, WM_QUIT) + join()
+      → 线程退出前 UnhookWindowsHookEx（必须卸载，否则全局钩子常驻会被安全软件盯上）
 ```
 
 低级钩子只在悬停期间存在，开销可忽略，且不需要管理员权限（`WH_MOUSE_LL` 是用户态钩子）。
 
-**菜单期间例外（v1.21.0）**：右键菜单的入场 / 收起动画在 UI 线程上同步 `sleep`（180 / 110ms），
-而低级钩子的回调要靠同一线程取消息——钩子还挂着，鼠标输入就得排队等动画跑完（表现为
-「右键后鼠标卡住」）。所以 `App::show_menu_at` 在 `menu::open` 之前 `uninstall_wheel_hook()`，
-`on_menu_done` 用 `widget_wnd::cursor_over()` 判断指针是否还在小组件上，是则立刻重挂；
-菜单没弹起来的分支同样补挂。
+**为什么必须专用线程（2026-12 / G4 修复）**：低级钩子的回调由**安装它的那条线程**取消息执行。
+v1.21.0 曾只在菜单动画前 `uninstall_wheel_hook()`，但预览版仍能复现「小组件右键后鼠标卡住约 0.5s」——
+只要钩子曾经挂在 UI 线程，排队中的回调就可能赶在 `menu::open` 的同步动画（180ms `sleep` + `DwmFlush`）里执行，
+系统按 `LowLevelHooksTimeout` 等它返回，整机鼠标一起被拖住。搬到专用线程后，UI 线程再怎么同步等待，
+钩子线程都能照常取消息并立刻返回；托盘右键本来就没有这个钩子，所以从来不卡——这正是定位依据。
+**菜单期间仍然摘钩子**：菜单里用不到滚轮，少挂一段全局钩子更干净；`App::show_menu_at` 在 `menu::open`
+之前卸载，`on_menu_done` 用 `widget_wnd::cursor_over()` 判断指针是否还在小组件上，是则立刻重挂；
+`ensure_wheel_hook` 在 `menu_open` 时直接返回，防止菜单开着又被 `WM_MOUSEMOVE` 挂回去。
 
 ### 10.8 双击防抖（PRD §4.3）
 
@@ -2942,6 +2958,13 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **恢复默认**：`reset_section("group-general")` 整段替换 `cfg.general`，`close_action` 自动回 `HideToTray`。
 - **测试**：`close_action_defaults_to_hide_and_uses_stable_keys`、`apply_set_close_action`、`close_action_segmented_control_and_esc_are_wired`、`close_request_respects_close_action`；`reset_section_only_touches_its_own_section` 增加回默认断言。
 
+### 13.15 本轮（G4）：右键菜单卡鼠标 0.5s
+
+- **现象与定位**：预览版小组件右键、菜单滑入过程中，鼠标每次被卡约 0.5s；托盘右键正常。托盘没有滚轮钩子，小组件悬停时有——差异锁定在 `WH_MOUSE_LL`。旧实现把钩子装在 UI 线程，而菜单入场 / 收起是 UI 线程上的同步 `sleep`（180 / 110ms）+ `DwmFlush`；排队中的低级钩子回调无法返回，系统按 `LowLevelHooksTimeout` 等待，整机鼠标输入被一起拖住。菜单前调用 `uninstall_wheel_hook()` 仍可能赶不上已排队的回调，所以只摘钩子不够。
+- **修复**：`widget_wnd::install_wheel_hook(hwnd)` 改为起专用线程 `barline-wheel-hook`，线程内 `SetWindowsHookExW` + 自己的 `GetMessageW` 循环；`uninstall_wheel_hook()` 用 `PostThreadMessageW(WM_QUIT)` + `join()`，线程退出前 `UnhookWindowsHookEx`。`App::ensure_wheel_hook` 只转调安装函数，且在 `self.menu_open` 时直接返回；`show_menu_at` / `on_menu_done` 的「菜单期间摘钩子、结束后按指针位置重挂」保持不变。
+- **防死锁细节**：线程必须先 `PeekMessageW(PM_NOREMOVE)` 建消息队列、再登记 `HOOK_THREAD_ID`；否则卸载时 `PostThreadMessageW` 可能因目标线程没有队列而丢失，UI 线程会卡在 `join()`。`HOOK_QUIT` 原子量覆盖「线程还没进循环就被要求退出」的竞态。
+- **测试**：`wheel_hook_runs_on_its_own_thread`（安装走 `thread::Builder`、卸载 `PostThreadMessageW` + `join`、线程内有 `SetWindowsHookExW` / `GetMessageW` / `UnhookWindowsHookEx`、`PeekMessageW` 早于线程 id 登记、UI 线程不直接安装）；`context_menu_pauses_wheel_hook_while_animating` 增加「`ensure_wheel_hook` 在 `menu_open` 时不得重挂」断言。
+
 ---
 
 ## 14. 横切关注点
@@ -3150,7 +3173,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build.ps1 -Task check
 | **R4** | 亮度自适应算错，文字看不清 | 掩码剔除失效（有效块 < 30%）、壁纸为纯中灰 | 对比度 < 4.5:1，PRD P0-07 失败 | 三重兜底：① 有效块不足退回全平均 ② 对比度校验 + 极端化 ③ 仍不达标加 1px 反色描边；M2 用纯白/纯黑/纯灰三张壁纸做回归 |
 | **R5** | 抓屏采到自己的内容（H3） | 直接对窗口区域 `BitBlt` 求平均 | 文字颜色趋同于背景，形成"自我强化"错误 | alpha 掩码剔除（§11.2）；这是本设计的核心技巧，必须有单测（构造已知 alpha 图 + 已知屏幕图，验证只统计非覆盖区） |
 | **R6** | `join()` 死锁或长时间阻塞 | 在 STA 上调用；或 SMTC 服务无响应 | UI 卡死（表现为小组件不动、设置页无响应） | ① 硬性规定 `join()` 只在 MTA 调用（§6.3）② 计时日志 > 2s WARN / > 5s ERROR ③ M4 加"SMTC 服务被杀后重启"的恢复测试 |
-| **R7** | 滚轮事件收不到或被任务栏吞掉 | `WS_EX_NOACTIVATE` 窗口无焦点（H4） | PRD P1-01 滚轮调音量完全不可用 | 悬停期间安装 `WH_MOUSE_LL` 低级钩子并在钩子里 `return 1` 吞掉（§10.7）；离开立即卸载，避免常驻被安全软件告警 |
+| **R7** | 滚轮事件收不到或被任务栏吞掉 | `WS_EX_NOACTIVATE` 窗口无焦点（H4） | PRD P1-01 滚轮调音量完全不可用 | 悬停期间在**专用钩子线程**安装 `WH_MOUSE_LL` 低级钩子并在钩子里 `return 1` 吞掉（§10.7）；离开立即卸载，避免常驻被安全软件告警 |
 | **R8** | Explorer 重启后小组件消失或错位 | 用户重启 Explorer、系统更新、安装软件触发 | 小组件永久消失，用户以为崩溃 | 监听 `RegisterWindowMessageW("TaskbarCreated")` 广播 + 重新置顶 + 重新挂载钩子 + `NIM_ADD` 重建托盘图标（§10.5、§14.3） |
 | **R9** | SMTC 元数据质量差导致进度/歌词错位 | 部分播放器只上报标题、不上报时长或位置 | 进度条乱跳、歌词不同步（PRD 风险提示 3） | ① `duration_ms == 0` 时隐藏进度条而非画 0% ② `position_at` 外推仅在 `Playing` 且 `duration > 0` 时启用 ③ 歌词侧：`duration == 0` 时用行级时间戳自身推进（不依赖总时长）④ 在"关于"页标注各播放器支持等级 |
 | **R10** | 体积超 8 MB | 意外引入大依赖、内联资源过大 | 交付指标失败（硬上限 10 MB） | 实测基线 140 KB（§2.2 第 5 条）；`build.ps1` 每次 release 打印体积并红/绿提示；CI 加 `size` gate；降级手段：`opt-level="z"`、移除 HTML 中未用的图标字体 |
