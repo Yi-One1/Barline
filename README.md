@@ -54,7 +54,7 @@
 pwsh -NoProfile -File scripts\build.ps1                  # release 构建
 pwsh -NoProfile -File scripts\build.ps1 -Task test       # 测试
 pwsh -NoProfile -File scripts\build.ps1 -Task clippy     # lint
-pwsh -NoProfile -File scripts\build.ps1 -Task package    # release 构建 + NSIS 安装包 + SHA-256
+pwsh -NoProfile -File scripts\build.ps1 -Task package    # release 构建 + NSIS 安装包
 ```
 
 **必须经 `scripts/build.ps1`，不要裸跑 `cargo build`**：该脚本会把 MSVC 的 `link.exe` 与 Windows SDK 的 `LIB` / `INCLUDE` 注入环境。在 Git Bash / MSYS2 环境下裸跑时，PATH 里的 GNU coreutils `usr/bin/link.exe` 会抢占 MSVC 链接器，报 `link: extra operand` 之类的诡异错误。

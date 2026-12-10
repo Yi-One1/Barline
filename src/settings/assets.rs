@@ -2275,4 +2275,44 @@ mod tests {
             );
         }
     }
+
+    /// 取 i18n 字典里某个键的全部取值（中、英各一条）。
+    fn i18n_values(key: &str) -> Vec<&'static str> {
+        let needle = format!("\"{key}\": \"");
+        let mut out = Vec::new();
+        let mut from = 0;
+        while let Some(at) = INDEX_HTML[from..].find(needle.as_str()) {
+            let start = from + at + needle.len();
+            let rest = &INDEX_HTML[start..];
+            let end = rest.find('"').expect("i18n 值必须闭合");
+            out.push(&rest[..end]);
+            from = start + end + 1;
+        }
+        out
+    }
+
+    /// G1：两处旧文案必须随功能删除一起清掉。
+    ///
+    /// - 「显示小组件」v1.19.0 已整体删除，恢复默认确认不得再提；
+    /// - 手动输入进程名 v1.22.0 已删除，检测行按钮的悬停提示不得再教用户去输入。
+    #[test]
+    fn removed_features_do_not_leak_into_settings_copy() {
+        let general = i18n_values("reset.msg.general");
+        assert_eq!(general.len(), 2, "中英字典各一条");
+        for v in general {
+            assert!(
+                !v.contains("小组件显示") && !v.contains("widget visibility"),
+                "恢复默认确认还在提已删除的「显示小组件」：{v}"
+            );
+        }
+
+        let unparsed = i18n_values("blacklist.detected.unparsed.title");
+        assert_eq!(unparsed.len(), 2, "中英字典各一条");
+        for v in unparsed {
+            assert!(
+                !v.contains("手动输入") && !v.contains("Type the process name"),
+                "检测行按钮提示还在教用户手动输入（该入口已删除）：{v}"
+            );
+        }
+    }
 }

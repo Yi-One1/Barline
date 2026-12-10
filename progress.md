@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / QA 报告）。
-> **最后更新**：2026-12-09 · 当前 **v1.22.0**（已发布）· 测试 **803 个（802 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-10 · 当前 **v1.22.0**（已发布；工作区含未发布改动，见 §1.7）· 测试 **804 个（803 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -11,10 +11,10 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 
 | 项 | 值 |
 |---|---|
-| 栈 | Rust 1.99.1 (MSVC) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
+| 栈 | Rust stable (MSVC，当前 1.100.1) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | `<仓库根>` · 远端 `git@github.com:Yi-One1/Barline.git` · 分支 **main** |
 | 当前版本 | **v1.22.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（4 处）+ `installer/barline.nsi`，必须同步） |
-| 质量 | 测试 **800 个**（799 passed + 1 ignored 联网用例；v1.21.0 进行中的计数）· `clippy -D warnings` 0 警告 · release exe ≈ 1.26 MB |
+| 质量 | 测试 **804 个**（803 passed + 1 ignored 联网用例；v1.22.0 发布时 803，本轮新增 1 条）· `clippy -D warnings` 0 警告 · release exe ≈ 1.26 MB |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → 仅 `target\nsis\曲栏Barline_v<版本>_setup.exe`（**不再生成 `.sha256`**）；发布包放 `dist\` |
@@ -111,6 +111,12 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | G3 | 删除手动输入进程名（输入框 / 添加按钮 / datalist / 相关词条与测试）；加名单只走「检测到的应用」，清空按钮移到段标题右侧 | `39b119c` |
 | G4 | 只记录仓库改名导致 v1.21.0 自动更新失效的根因（见 §4.5），不加兼容代码 | `531f15b` |
 | G5 | 检测行「已在名单内」改为应用名右侧强调色胶囊；媒体筛选总开关关闭时三张 `.sec` 整段压暗（修「只有按钮变灰」） | `afd85a7` |
+
+### 1.7 本轮未发布改动（2026-12-10 起，收尾时统一升版本）
+
+| 组 | 内容 | 提交 |
+| --- | --- | --- |
+| G1 | 文档同步：§0 测试数 800→804（修正旧值并新增 1 条文案契约测试）、技术栈改记 Rust stable（当前 1.100.1）、README 打包注释去掉已废弃的 SHA-256；设置页两处旧文案（恢复默认确认不再提 v1.19.0 删掉的「小组件显示」；检测行按钮悬停提示不再教用户「手动输入进程名」，该入口 v1.22.0 已删） | 本轮 |
 
 ---
 
@@ -271,7 +277,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **803 个测试**（802 passed + 1 ignored；v1.22.0 发布时核对）。
+- 当前 **804 个测试**（803 passed + 1 ignored；v1.22.0 发布时 803，本轮 G1 新增 1 条文案契约测试）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ### 4.5 v1.21.0 自动更新在仓库改名后失效（已诊断，不补兼容代码）
