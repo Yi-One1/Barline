@@ -5,7 +5,7 @@
 **最新版本 [v2.1.0](https://github.com/Yi-One1/Barline/releases/latest)** — 从 [Releases](https://github.com/Yi-One1/Barline/releases) 下载：
 
 - **安装版（推荐）** `Barline-v2.1.0-setup.exe`（本地打包名 `曲栏Barline-v2.1.0-setup.exe`，GitHub 发布时会过滤中文前缀）：per-user 安装到 `%LOCALAPPDATA%\Programs\Barline`，带开始菜单快捷方式、卸载项，安装最后一步可选「创建桌面快捷方式」（默认勾选，名字为 `曲栏Barline`），支持在「设置 → 关于」里**检查更新并一键升级**。
-- **便携版** `Barline-v2.1.0-portable.exe`（本地名 `曲栏Barline-v2.1.0-portable.exe`；约 1.32 MB，零运行时依赖）：双击即用，不写注册表；发现新版本时只打开发布页，不自动替换。
+- **便携版** `Barline-v2.1.0-portable.exe`（本地名 `曲栏Barline-v2.1.0-portable.exe`；约 1.39 MB，零运行时依赖）：双击即用，不写注册表；发现新版本时只打开发布页，不自动替换。
 - **旧版兼容** Release 另附 `Barline_v2.1.0_setup.exe`，仅供 v2.0.0 及更早安装版自动更新使用；新版本代码只认连字符主资产。
 
 > **v2.1.0 是 MINOR 版本**：新增「歌词读取顺序」两档设置、歌词目录索引缓存与负缓存说明，并统一歌词页文案；配置格式不变，可直接覆盖升级。

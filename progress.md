@@ -1,6 +1,6 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
-> 最后更新：2026-12-11 ｜ 当前分支：`main` ｜ 当前版本：**v2.1.0（收尾中）**
+> 最后更新：2026-12-11 ｜ 当前分支：`main` ｜ 当前版本：**v2.1.0**
 > 新对话先读本文件，再执行 `git status` / `git log --oneline -8` 核对现场；文档内容与源码冲突时，以源码、测试和 `git` 记录为准。
 
 ## 0. 项目速览
@@ -47,6 +47,18 @@
 ### 1.3 历史版本（只记结论）
 
 v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1.14.0–v1.14.2 是图标功能中间构建物，不是有效发布包；v1.0.0、v1.1.0–v1.1.9 已不在磁盘。
+
+### 1.4 v2.1.0 发布资产
+
+| 资产 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `Barline-v2.1.0-setup.exe`（主安装包） | 617,770 | `14E59803D4149C7714900C399A0C2490DD6AAB0079A99809561F46BA0EB3FA8F` |
+| `Barline-v2.1.0-portable.exe`（便携版） | 1,393,152 | `5E9A83052932CA30B12780C9736FFACF04DCC87EFB7EA12CA4C77A99B6D3EFB5` |
+| `Barline_v2.1.0_setup.exe`（旧版兼容别名，与主安装包同字节） | 617,770 | 同上 |
+
+- 本地 `dist\` 对应中文名：`曲栏Barline-v2.1.0-setup.exe` / `曲栏Barline-v2.1.0-portable.exe`；兼容别名是 ASCII 名。
+- 新客户端只认连字符主资产；v2.0.0 及更早安装版靠下划线别名自动更新。
+- 发布 URL：`https://github.com/Yi-One1/Barline/releases/tag/v2.1.0`（以实际 Release 为准）。
 
 ## 2. 关键决策
 
@@ -113,10 +125,10 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 
 ### 3.1 本次收尾
 
-- [ ] 全量 `-Task test` + `-Task clippy` 最终复跑（以最后一次结果为准）。
-- [ ] 文档精简、隐私脱敏、历史文档归档策略确认。
-- [ ] 仓库体检后推送 `main`。
-- [ ] v2.1.0 版本号写入全部位置、打包到 `dist\`、建 tag、发 GitHub Release。
+- [x] 全量 `-Task test` + `-Task clippy` 最终复跑：**850 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- [x] 文档精简、隐私脱敏、历史文档归档策略确认。
+- [ ] 仓库体检后推送 `main`（文档提交 + v2.1.0 提交）。
+- [ ] v2.1.0 建 tag、发 GitHub Release；发布后核对资产名与 digest。
 - [ ] 清理清单经用户授权后执行：`target\`、`dist\` 旧包、C 盘临时/备份文件等。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
