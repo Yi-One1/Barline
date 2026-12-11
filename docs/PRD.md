@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 产品名称 | 曲栏 / Barline |
-| 版本号 | 现行 `v2.0.0`（本文件是需求基线；实际版本与完成状态以 `progress.md` 为准） |
+| 版本号 | 现行 `v2.1.0`（本文件是需求基线；实际版本与完成状态以 `progress.md` 为准） |
 | 文档类型 | 简单版 PRD（需求确认阶段，可直接作为架构设计输入） |
 | 交付形态 | 安装版（NSIS per-user）+ 便携版单 exe（Windows 11 桌面端） |
 | 技术栈前提 | Rust + windows-rs；小组件 Direct2D 逐像素透明自绘；设置页 WebView2 + HTML/CSS |
@@ -518,7 +518,7 @@ stateDiagram-v2
 #### P1-10 版本号规范
 
 **验收标准**
-- 发布包文件名与"关于"页版本号一致：安装版（也是自动更新资产）`曲栏Barline_v<版本>_setup.exe`，便携版 `曲栏Barline_v<版本>_portable.exe`；不再单独产出无后缀的 `曲栏Barline_v<版本>.exe`（与 setup 重复），校验使用 Release 资产 digest，不附带 `.sha256`。
+- 发布包文件名与"关于"页版本号一致：安装版（也是自动更新资产）`曲栏Barline-v<版本>-setup.exe`，便携版 `曲栏Barline-v<版本>-portable.exe`；不再单独产出无后缀的 `曲栏Barline-v<版本>.exe`（与 setup 重复），校验使用 Release 资产 digest，不附带 `.sha256`。Release 另附 `Barline_v<版本>_setup.exe` 兼容 v2.0.0 及更早安装版的自动更新。
 - 版本严格遵循 SemVer 2.0.0；核心功能全部完成后为 1.0.0。
 
 ### 8.3 P2 — 可选增强（3 条未实现 + 1 条已完成）
