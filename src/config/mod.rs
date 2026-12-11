@@ -1,7 +1,9 @@
 //! 配置持久化（`ARCHITECTURE.md` §7.5 / §14.1）。
 //!
-//! - 路径：`%LOCALAPPDATA%\Barline\config.json`（`SHGetKnownFolderPath`，不用环境变量；
-//!   **v1.1.5 起无论数据目录迁移到哪里，config.json 都固定在这里**）
+//! - 路径：`<exe 同级>\config.json`（v2.0.0 起；exe 目录不可写时回退
+//!   `%LOCALAPPDATA%\Barline\config.json`）。**无论数据目录迁到哪里，config.json
+//!   都不跟着走**——它必须能在「读到配置之前」被找到（自举），且改错数据目录
+//!   不能把设置一起弄丢。
 //! - 格式：单行压缩 JSON（约 2 KB）
 //! - 读：不存在 → 默认值并写盘；解析失败 → 备份为 `config.bad.<ts>.json`，用默认值并写盘
 //! - 写：先写 `config.json.tmp`，再 `rename` 覆盖（Windows 上 Rust 的 `fs::rename`
@@ -446,7 +448,7 @@ pub struct Config {
 
 /// `%LOCALAPPDATA%\Barline\config.json`
 pub fn config_path() -> PathBuf {
-    crate::platform::barline_dir().join("config.json")
+    crate::platform::config_root().join("config.json")
 }
 
 impl Config {
@@ -594,6 +596,24 @@ fn backup_bad_config(path: &PathBuf) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// v2.0.0（G2）：配置路径必须走 `platform::config_root()`，不许再硬编码
+    /// `barline_dir()`——否则配置根搬到 exe 同级后，读的仍是 C 盘那份。
+    #[test]
+    fn config_path_follows_config_root() {
+        let p = config_path();
+        assert_eq!(
+            p.file_name().and_then(|n| n.to_str()),
+            Some("config.json"),
+            "配置文件名固定"
+        );
+        assert_eq!(
+            p.parent(),
+            Some(crate::platform::config_root().as_path()),
+            "配置路径必须挂在配置根下：{}",
+            p.display()
+        );
+    }
 
     #[test]
     fn serde_roundtrip_preserves_all_fields() {

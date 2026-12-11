@@ -12,9 +12,10 @@
 //!   由 [`migrate_lyrics_dir`] 单独搬过去。
 //!
 //! 边界（用户约定）：
-//! - `config.json`（及其 `.bad` 备份）**永远留在 `%LOCALAPPDATA%\Barline`**，
-//!   因此这个文件夹本身不会被删（腾空后它只剩 config.json）；自定义旧目录 A
-//!   腾空后连文件夹一起删除；
+//! - `config.json`（及其 `.bad` 备份）**不随数据目录迁移**：v2.0.0 起配置根是
+//!   `<exe 同级>`（见 `platform::config_root`），v1.x 是 `%LOCALAPPDATA%\Barline`。
+//!   删净旧目录时仍豁免 `config.json` / `config.json.tmp`——降级回 v1.x 时那份
+//!   配置还认得；
 //! - 日志文件由 [`crate::log::relocate`] 在关闭写句柄后自行搬迁
 //!   （打开中的文件 Windows 不允许改名，必须先关再搬）。
 
@@ -38,7 +39,9 @@ pub const MIGRATE_DIRS: &[&str] = &["lyrics-cache", "WebView2"];
 /// 初始化之前调用（`App::bootstrap` 满足该顺序）。会把本次实际生效目录
 /// 写回 `config.storage.active_data_dir` 并落盘（下次启动从那里迁出）。
 pub fn init_from_config(config: &mut crate::config::Config) {
-    // 配置根（config.json 所在）：迁移源的老默认位置仍是这里（v1.18.0 及更早）。
+    // 老默认位置（v1.18.0 及更早的默认数据目录，也是 v1.x 的配置根）：
+    // v2.0.0 配置根搬到 exe 同级后，**这里仍然是「历史数据目录」的唯一候选**，
+    // 不能换成 `config_root()`——否则老用户升级后的静默迁移会找不到源。
     let default_root = crate::platform::barline_dir();
     // 新默认数据目录：v1.19.0 起是 `<exe 同级>\data`（不可写时回退配置根）。
     let default_data = crate::platform::default_data_dir();

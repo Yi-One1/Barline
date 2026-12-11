@@ -47,8 +47,10 @@ pub fn local_app_data_dir() -> PathBuf {
     std::env::temp_dir()
 }
 
-/// `%LOCALAPPDATA%\Barline`。**配置根目录**：`config.json` 永远在这里
-/// （用户约定：配置文件不随数据目录迁移），迁移源也以它为准。
+/// `%LOCALAPPDATA%\Barline`。**旧配置根 / 回退位置**（v2.0.0 起配置默认在 exe 同级）。
+///
+/// 仍然承担三个职责：① exe 目录不可写时的配置回退位置；② v1.x 老配置的迁移源；
+/// ③ v1.18 及更早版本的「默认数据目录」（`storage::init_from_config` 的迁移源）。
 pub fn barline_dir() -> PathBuf {
     local_app_data_dir().join("Barline")
 }
@@ -134,6 +136,126 @@ pub fn lyrics_dir() -> PathBuf {
             data_dir().join("lyrics")
         })
         .clone()
+}
+
+static CONFIG_ROOT: OnceLock<PathBuf> = OnceLock::new();
+
+/// 配置根：`<exe 同级>`（v2.0.0 起）。exe 目录不可写时回退 [`barline_dir`]。
+///
+/// 未初始化（测试 / 极早调用）时返回 [`barline_dir`]，与 v1.x 行为一致。
+pub fn config_root() -> PathBuf {
+    CONFIG_ROOT.get().cloned().unwrap_or_else(barline_dir)
+}
+
+/// 决定配置根，必要时把老位置的 `config.json` 搬过来。**启动早期调用一次**
+/// （`log::init` 之后、`Config::load` 之前）。
+///
+/// 为什么放 exe 同级：用户要求「尽量绿色，不往 C 盘写数据」。当初固定在
+/// `%LOCALAPPDATA%` 的理由是「配置不能跟着数据目录走」——放 exe 同级同样不跟着走，
+/// 且能自举（读到配置之前就能找到配置）。
+///
+/// 三条分支：① exe 目录不可写 → 留在 `%LOCALAPPDATA%\Barline`（回退，不改行为）；
+/// ② exe 下已有 `config.json` → 直接用；③ 只有老位置有 → **复制成功后**把老文件
+/// 改名成 `config.json.migrated-<时间戳>.bak`（不删，可回溯，也避免两份并存误导）。
+/// 复制失败一律退回老位置——宁可写 C 盘，也不能让用户丢掉设置。
+pub fn init_config_root() -> PathBuf {
+    let legacy = barline_dir();
+    let (root, action) = pick_config_root(exe_dir().as_deref(), &legacy);
+    let _ = CONFIG_ROOT.set(root.clone());
+    match action {
+        ConfigRootAction::Fallback => crate::log_warn!(
+            "exe 目录不可写，配置根留在 {}（绿色模式未生效）",
+            root.display()
+        ),
+        ConfigRootAction::Migrated => crate::log_info!(
+            "配置已迁移到 {}（旧文件改名 config.json.migrated-*.bak）",
+            root.display()
+        ),
+        ConfigRootAction::UseNew => crate::log_debug!("配置根：{}", root.display()),
+        ConfigRootAction::Fresh => crate::log_info!("配置根：{}（首次使用）", root.display()),
+    }
+    root
+}
+
+/// [`init_config_root`] 的决策结果（便于日志与测试断言）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConfigRootAction {
+    /// exe 目录不可写，用旧位置
+    Fallback,
+    /// 从旧位置搬过来了
+    Migrated,
+    /// exe 下已有配置，直接用
+    UseNew,
+    /// 全新用户，exe 下还没有配置
+    Fresh,
+}
+
+/// 纯决策 + 真实迁移（测试直接喂临时目录，不依赖全局状态）。
+fn pick_config_root(exe: Option<&Path>, legacy: &Path) -> (PathBuf, ConfigRootAction) {
+    let Some(exe) = exe else {
+        return (legacy.to_path_buf(), ConfigRootAction::Fallback);
+    };
+    if !dir_writable_in(exe) {
+        return (legacy.to_path_buf(), ConfigRootAction::Fallback);
+    }
+    let new_cfg = exe.join("config.json");
+    if new_cfg.exists() {
+        return (exe.to_path_buf(), ConfigRootAction::UseNew);
+    }
+    let old_cfg = legacy.join("config.json");
+    if old_cfg.exists() {
+        return match migrate_config_file(&old_cfg, &new_cfg) {
+            Ok(()) => (exe.to_path_buf(), ConfigRootAction::Migrated),
+            Err(_) => (legacy.to_path_buf(), ConfigRootAction::Fallback),
+        };
+    }
+    (exe.to_path_buf(), ConfigRootAction::Fresh)
+}
+
+/// 复制老配置到新位置（tmp + 原子 rename），成功后把老文件改名留档。
+///
+/// **先复制、再改名**：任何一步失败都不会让「唯一一份配置」消失。
+fn migrate_config_file(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let bytes = fs::read(src)?;
+    let tmp = dst.with_extension("json.tmp");
+    if let Err(e) = fs::write(&tmp, &bytes) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = fs::rename(&tmp, dst) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    let bak = src.with_file_name(format!(
+        "config.json.migrated-{}.bak",
+        crate::log::timestamp_compact()
+    ));
+    // 改名失败不算迁移失败：新位置已经拿到配置，旧文件留着只是多一份副本
+    let _ = fs::rename(src, bak);
+    Ok(())
+}
+
+/// 目录**本身**可写：在该目录里写探针文件后立刻删掉。
+///
+/// 与 [`dir_is_writable`] 的区别：那个探的是父目录（用于判断「能不能建出子目录」），
+/// 这个探的是目录自身（用于判断「能不能把 config.json 直接写在这里」）。
+fn dir_writable_in(dir: &Path) -> bool {
+    if !dir.is_dir() {
+        return false;
+    }
+    let probe = dir.join(".barline-probe");
+    match fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&probe)
+    {
+        Ok(_) => {
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 static DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
@@ -371,5 +493,123 @@ mod tests {
                 lyrics.display()
             );
         }
+    }
+
+    // ---------------------------------------------- v2.0.0 G2：配置根搬到 exe 同级
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("barline_cfgroot_{tag}"));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// 取不到 exe 目录 → 回退旧位置，绝不 panic。
+    #[test]
+    fn config_root_falls_back_without_exe() {
+        let legacy = tmp("no_exe_legacy");
+        let (root, action) = pick_config_root(None, &legacy);
+        assert_eq!(root, legacy);
+        assert_eq!(action, ConfigRootAction::Fallback);
+        let _ = fs::remove_dir_all(&legacy);
+    }
+
+    /// exe 目录不存在（不是目录）→ 视为不可写，回退旧位置。
+    #[test]
+    fn config_root_falls_back_when_exe_missing() {
+        let legacy = tmp("miss_exe_legacy");
+        let ghost = legacy.join("not_a_dir");
+        let (root, action) = pick_config_root(Some(&ghost), &legacy);
+        assert_eq!(root, legacy, "不可写的 exe 目录必须回退");
+        assert_eq!(action, ConfigRootAction::Fallback);
+        let _ = fs::remove_dir_all(&legacy);
+    }
+
+    /// 全新用户：exe 下没有配置、旧位置也没有 → 直接用 exe 同级。
+    #[test]
+    fn config_root_fresh_user_uses_exe_dir() {
+        let exe = tmp("fresh_exe");
+        let legacy = tmp("fresh_legacy");
+        let (root, action) = pick_config_root(Some(&exe), &legacy);
+        assert_eq!(root, exe);
+        assert_eq!(action, ConfigRootAction::Fresh);
+        let _ = fs::remove_dir_all(&exe);
+        let _ = fs::remove_dir_all(&legacy);
+    }
+
+    /// exe 下已有配置（正常升级 / 便携版换机）→ 直接用，不动旧位置。
+    #[test]
+    fn config_root_prefers_existing_new_config() {
+        let exe = tmp("has_new_exe");
+        let legacy = tmp("has_new_legacy");
+        fs::write(exe.join("config.json"), r#"{"version":1}"#).unwrap();
+        fs::write(legacy.join("config.json"), r#"{"version":99}"#).unwrap();
+
+        let (root, action) = pick_config_root(Some(&exe), &legacy);
+        assert_eq!(root, exe);
+        assert_eq!(action, ConfigRootAction::UseNew);
+        assert_eq!(
+            fs::read_to_string(legacy.join("config.json")).unwrap(),
+            r#"{"version":99}"#,
+            "已有新配置时不许碰旧文件"
+        );
+        let _ = fs::remove_dir_all(&exe);
+        let _ = fs::remove_dir_all(&legacy);
+    }
+
+    /// 老用户升级：把配置复制到 exe 同级，**内容一字不差**，旧文件改名留档。
+    ///
+    /// 这是 G2 的核心契约：不许丢名单 / 热键 / 歌词目录。
+    #[test]
+    fn config_root_migrates_legacy_config_and_keeps_backup() {
+        let exe = tmp("mig_exe");
+        let legacy = tmp("mig_legacy");
+        let body = r#"{"version":1,"media":{"whitelist":["cloudmusic.exe"]}}"#;
+        fs::write(legacy.join("config.json"), body).unwrap();
+
+        let (root, action) = pick_config_root(Some(&exe), &legacy);
+        assert_eq!(root, exe);
+        assert_eq!(action, ConfigRootAction::Migrated);
+        assert_eq!(
+            fs::read_to_string(exe.join("config.json")).unwrap(),
+            body,
+            "迁移后内容必须一字不差"
+        );
+        assert!(
+            !legacy.join("config.json").exists(),
+            "旧文件必须改名，避免两份配置并存误导"
+        );
+        let baks: Vec<String> = fs::read_dir(&legacy)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with("config.json.migrated-") && n.ends_with(".bak"))
+            .collect();
+        assert_eq!(baks.len(), 1, "旧配置必须留一份 .bak 可回溯：{baks:?}");
+        assert_eq!(
+            fs::read_to_string(legacy.join(&baks[0])).unwrap(),
+            body,
+            "备份内容必须原样"
+        );
+        // 迁移过程不留 .tmp
+        assert!(!exe.join("config.json.tmp").exists(), "迁移后不该残留 tmp");
+        let _ = fs::remove_dir_all(&exe);
+        let _ = fs::remove_dir_all(&legacy);
+    }
+
+    /// 迁移是幂等的：第二次启动 exe 下已有配置 → UseNew，不再动旧文件。
+    #[test]
+    fn config_root_migration_is_idempotent() {
+        let exe = tmp("idem_exe");
+        let legacy = tmp("idem_legacy");
+        fs::write(legacy.join("config.json"), "{}").unwrap();
+
+        let first = pick_config_root(Some(&exe), &legacy);
+        assert_eq!(first.1, ConfigRootAction::Migrated);
+        let second = pick_config_root(Some(&exe), &legacy);
+        assert_eq!(second.0, exe);
+        assert_eq!(second.1, ConfigRootAction::UseNew, "第二次启动不该再迁");
+        let _ = fs::remove_dir_all(&exe);
+        let _ = fs::remove_dir_all(&legacy);
     }
 }

@@ -2973,6 +2973,16 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **测试**：`initial_log_path_lives_in_data_dir`（锁「日志根 == 数据根」）、`move_logs_appends_when_target_exists`（锁合并与顺序）、`move_logs_moves_when_target_absent`、`move_logs_drops_empty_source`、`move_logs_same_dir_is_noop`（`relocate` 每次启动都调，必须幂等）、`move_logs_skips_missing_source`。
 - **代价**：配置根仍会有 `config.json`（v2.0.0 G2 处理）；exe 目录不可写时数据目录回退 `%LOCALAPPDATA%\Barline`，日志跟着回退——这是既定的兜底语义，不为此加分支。
 
+### 13.17 v2.0.0（G2）：配置根搬到 exe 同级（绿色化）
+
+- **动机**：用户要求「尽量别往 C 盘写数据」。v1.x 把 `config.json` 固定在 `%LOCALAPPDATA%\Barline`；放 exe 同级同样满足「不跟着数据目录走」，还能自举（读到配置之前就能找到配置）。
+- **`platform::config_root()`**：`<exe 同级>`（`OnceLock` 缓存）。`init_config_root()` 在 `main` 里紧随 `log::init()` 调用，**必须早于任何 `Config::load`**。exe 目录可写性用新增的 `dir_writable_in()` 探测（在**目录自身**写探针后删除；与 `dir_is_writable()` 探父目录的语义不同，两者不能混用）。
+- **四条分支**（`pick_config_root`，纯函数可测）：① 取不到 exe / exe 不可写 → 回退 `%LOCALAPPDATA%\Barline`（绿色模式未生效，记 WARN）；② exe 下已有 `config.json` → 直接用；③ 只有老位置有 → 复制成功后把老文件改名 `.migrated-<ts>.bak`；④ 两处都没有 → 全新用户，直接用 exe。
+- **不丢配置的三道保险**：先 `fs::read` 再写 tmp、tmp `rename` 到位、最后才改名老文件；任一步失败都退回旧位置（宁可写 C 盘，也不能让设置消失）。
+- **`storage::init_from_config` 的 `default_root` 保持 `barline_dir()`**：它是「v1.18 及更早的默认数据目录」这一历史事实，不能换成 `config_root()`，否则老用户升级后的静默迁移找不到源。
+- **卸载**：`installer/barline.nsi` 的询问从「保留 data？」改成「保留配置与数据？」，探测 `$INSTDIR\config.json` 存在即两样一起问；选「否」删 `data\`、`config.json`、`.tmp`、`config.bad.*.json`、`.migrated-*.bak`；两条分支汇到同一个 `keep_all` 出口。
+- **测试**：`config_root_falls_back_without_exe` / `_when_exe_missing` / `config_root_fresh_user_uses_exe_dir` / `config_root_prefers_existing_new_config` / `config_root_migrates_legacy_config_and_keeps_backup`（内容一字不差 + 留 `.bak` + 无 `.tmp` 残留）/ `config_root_migration_is_idempotent` / `config_path_follows_config_root`；`installer_script_contract` 增加 4 条卸载断言（含 BOM）。
+
 ---
 
 ## 14. 横切关注点
@@ -2981,7 +2991,8 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 
 | 项 | 方案 |
 | --- | --- |
-| 路径 | `%LOCALAPPDATA%\Barline\config.json`（用 `SHGetKnownFolderPath(FOLDERID_LocalAppData)`，不用 `%LOCALAPPDATA%` 环境变量，避免被篡改） |
+| 路径 | **v2.0.0 起 `<exe 同级>\config.json`**（`platform::config_root()`）；exe 目录不可写时回退 `%LOCALAPPDATA%\Barline\config.json`（用 `SHGetKnownFolderPath(FOLDERID_LocalAppData)`，不用环境变量，避免被篡改）。**不随数据目录迁移**——改错数据目录不能把设置一起弄丢 |
+| 迁移 | v1.x 的 `%LOCALAPPDATA%\Barline\config.json` 在启动早期（`platform::init_config_root`，早于 `Config::load`）复制到 exe 同级，成功后把旧文件改名 `config.json.migrated-<ts>.bak`；复制失败一律退回旧位置 |
 | 格式 | 单行压缩 JSON（`serde_json::to_vec`），约 2 KB |
 | 读 | 不存在 → 默认值并写盘；解析失败 → 备份为 `config.bad.<ts>.json`，用默认值并写盘，记 `ERROR` |
 | 写 | 写 `config.json.tmp` → `MoveFileExW(tmp, dst, MOVEFILE_REPLACE_EXISTING)`（原子，断电不损坏） |

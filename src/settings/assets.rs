@@ -298,6 +298,21 @@ mod tests {
         assert!(nsi.contains("CreateShortcut \"$DESKTOP\\${DESKTOP_LNK}\""));
         assert!(nsi.contains("Delete \"$DESKTOP\\${DESKTOP_LNK}\""));
         assert!(nsi.contains("SetShellVarContext current"));
+        // v2.0.0（G2）：config.json 搬到 $INSTDIR，卸载时与 data 一起问一次是否保留。
+        assert!(
+            nsi.contains(r#"IfFileExists "$INSTDIR\config.json" 0 check_data_only"#),
+            "卸载必须先探测 $INSTDIR\\config.json"
+        );
+        assert!(nsi.contains("是否保留配置与数据"), "卸载询问文案要涵盖配置");
+        assert!(nsi.contains("keep_all"), "两条询问分支必须汇到同一出口");
+        assert!(
+            nsi.contains(r#"Delete "$INSTDIR\config.json""#),
+            "选「否」时必须删 config.json"
+        );
+        assert!(
+            nsi.contains(r#"Delete "$INSTDIR\config.bad.*.json""#),
+            "损坏备份也要清掉"
+        );
         // NSIS 3 需要 UTF-8 BOM 才能正确读中文。
         let raw = include_bytes!("../../installer/barline.nsi");
         assert!(raw.starts_with(&[0xEF, 0xBB, 0xBF]), "barline.nsi 缺少 UTF-8 BOM");

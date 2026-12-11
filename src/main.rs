@@ -3,10 +3,12 @@
 //! 启动顺序**不能变**（`ARCHITECTURE.md` T01 第 5 条）：
 //! ```text
 //! log::init()                                   // 最先，后续任何失败都能记日志
+//! install_panic_log()
+//! platform::init_config_root()                  // 定配置根（exe 同级），搬老配置
 //! SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2)
 //! single_instance::acquire()                    // 已有实例 → 唤起并 ExitProcess(0)
 //! ComApartment::sta()                           // RAII，Drop 时 CoUninitialize
-//! App::bootstrap()                              // 建窗口 / 渲染器 / 媒体线程
+//! App::bootstrap()                              // 建窗口 / 渲染器 / 媒体线程（内含 Config::load）
 //! message_loop()
 //! ```
 
@@ -85,6 +87,9 @@ fn main() {
     // v1.20.0 / G5 就是靠「日志里没有『菜单弹出』」才定位到 `SetCapture` 那行的
     // use-after-free——有了这条，下次再有崩溃能直接拿到位置。
     install_panic_log();
+    // 配置根（v2.0.0）：`<exe 同级>`，老配置在这里静默迁移。
+    // **必须在任何 Config::load 之前**，否则会读到错误的位置。
+    platform::init_config_root();
     log_info!(
         "================ 曲栏 Barline v{} 启动 ================",
         env!("CARGO_PKG_VERSION")
@@ -93,7 +98,7 @@ fn main() {
         "构建：profile={} rustc={} 配置根={} 日志={}",
         if cfg!(debug_assertions) { "debug" } else { "release" },
         rustc_version_hint(),
-        platform::barline_dir().display(),
+        platform::config_root().display(),
         log::current_path()
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| String::from("(未打开)"))

@@ -23,7 +23,7 @@
 
 | 根 | 默认位置 | 能不能改 | 放什么 |
 | --- | --- | --- | --- |
-| **配置根** | `%LOCALAPPDATA%\Barline` | **不能改，永远在这** | `config.json`、损坏备份、启动日志残片 |
+| **配置根** | `<exe 同级>`（v2.0.0 起） | **不能改**；exe 目录不可写时回退 `%LOCALAPPDATA%\Barline` | `config.json`、损坏备份、迁移留档 `.bak` |
 | **数据目录** | `<exe 同级>\data` | 能改（设置 → 通用 → 数据目录） | `barline.log`、`lyrics-cache\`、`WebView2\` |
 | **歌词目录** | `<exe 同级>\lyrics` | 不跟数据目录走，固定贴 exe | 用户自己的 `.lrc` |
 
@@ -35,8 +35,16 @@
 
 **为什么要分成三个根**（不是设计洁癖）：
 
-- `config.json` 一旦跟着数据目录搬走，用户改错目录就再也找不回自己的设置 → 所以它**永远**留在配置根，也正因如此配置根永远删不掉。
+- `config.json` 一旦跟着数据目录搬走，用户改错目录就再也找不回自己的设置 → 所以它**永远不跟数据目录走**（v2.0.0 起放 exe 同级，v1.x 放 C 盘）。它必须能在「读到配置之前」被找到（自举），exe 同级同样满足。
 - 歌词目录是用户放文件的地方，贴着自己的 exe 才符合直觉（便携版拷走 exe，歌词跟着走）。
+
+### 1.1 配置根为什么要搬家（v2.0.0）
+
+老位置 `%LOCALAPPDATA%\Barline` 在 C 盘。用户要求「尽量别往 C 盘写数据」，于是配置根改为 `<exe 同级>`：
+
+- exe 目录**可写** → 用 exe 同级；老配置复制过来，旧文件改名 `config.json.migrated-<时间戳>.bak` 留档。
+- exe 目录**不可写**（装到 `Program Files`、只读 U 盘）→ 回退 `%LOCALAPPDATA%\Barline`，行为与 v1.x 一致。
+- 复制失败一律退回旧位置——宁可写 C 盘，也不能让设置消失。
 
 ---
 
@@ -46,9 +54,10 @@
 
 | # | 数据 | 位置 | 格式 | 上限 / 清理 | 删了会怎样 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 全部设置 | `%LOCALAPPDATA%\Barline\config.json` | 单行压缩 JSON（本机 1,118 B） | 无上限，实际约 1–3 KB | 回到出厂默认，**名单 / 热键 / 歌词目录全丢** |
+| 1 | 全部设置 | `<exe 同级>\config.json`（不可写回退 `%LOCALAPPDATA%\Barline\config.json`） | 单行压缩 JSON（本机 1,118 B） | 无上限，实际约 1–3 KB | 回到出厂默认，**名单 / 热键 / 歌词目录全丢** |
 | 2 | 写盘中间文件 | 同目录 `config.json.tmp` | JSON | 每次保存覆盖，成功后改名消失 | 无影响（残留说明上次写盘被打断） |
 | 3 | 配置损坏备份 | 同目录 `config.bad.<YYYYMMDD-HHMMSS>.json` | 原始坏字节 | 不自动清，一次损坏一份 | 无影响，纯留档 |
+| 3b | 迁移留档 | 旧配置根 `config.json.migrated-<YYYYMMDD-HHMMSS>.bak` | v1.x 的配置原文 | 一次性，不自动清 | 无影响，可删（新位置已有配置） |
 | 4 | 运行日志 | `<数据目录>\barline.log` | 文本，逐行 flush | 单文件 10 MB，轮转 `barline.1~3.log`，最多 4 个文件 | 无影响，丢排查线索 |
 | 5 | 歌词**正**缓存 | `<数据目录>\lyrics-cache\<16 位十六进制>.json` | JSON（歌词全文 + 来源 + 保存时间） | TTL **30 天**；整目录合计 **5 MB**，超了按最旧删 | 下次播放重新查（可能联网） |
 | 6 | 歌词**负**缓存 | `<数据目录>\lyrics-cache\miss-<16 位十六进制>.json` | JSON（时间 + 失败原因） | TTL **24 小时** | 查不到的歌会被重复请求 |
@@ -124,7 +133,7 @@
 | --- | --- |
 | `lyrics-cache\`、`WebView2\` | 净搬（rename 优先，跨卷退化为复制后删源） |
 | `barline.log` + 3 个轮转历史 | 单独搬，且**必须先关写句柄**——Windows 不允许改名打开中的文件；**目标已存在则追加合并后删源**（v2.0.0，v1.x 是跳过） |
-| `config.json` | **永远不搬**，留在配置根 |
+| `config.json` | **永远不跟着数据目录搬**（它有自己的迁移：C 盘 → exe 同级，一次性） |
 | 目标已存在 | 按「两份都保留」跳过，**不覆盖** |
 
 老用户从 v1.18 及更早升上来时，默认目录从 `%LOCALAPPDATA%\Barline` 变成 `<exe>\data`，此时会**静默搬迁、只搬不删**（旧文件夹原样留着）。
@@ -145,7 +154,7 @@
 
 ### 4.5 卸载
 
-`installer/barline.nsi`：先 `taskkill barline.exe` → 如果 `$INSTDIR\data` 非空，**弹窗问是否保留**（选「否」才 `RMDir /r data`）→ 删 exe、卸载器、快捷方式、注册表两项。
+`installer/barline.nsi`：先 `taskkill barline.exe` → 若 `$INSTDIR\config.json` 存在，**弹窗问是否保留「配置与数据」**（v2.0.0 起两样一起问）；没有配置文件时才单独问 `data\`。选「否」删 `data\`、`config.json`、`.tmp`、`config.bad.*.json`、`.migrated-*.bak`，然后删 exe、卸载器、快捷方式、注册表两项。
 `lyrics\` 不会被主动删（`RMDir $INSTDIR` 在非空时会失败，正好保留）。
 
 ---
@@ -159,7 +168,7 @@
 | `…\data\lyrics-cache\` | 歌词缓存 | **35 个文件 / 300 KB**（正缓存最大一条 15.9 KB） |
 | `…\data\WebView2\EBWebView\` | 设置页浏览器数据 | **283 个文件 / 32.0 MB** ← 最大头 |
 | `…\lyrics\` | 用户歌词 | **空**（当前 `local_dirs` 指向 `E:\30_Media\Music\LX Music`） |
-| `%LOCALAPPDATA%\Barline\` | 配置根 | `config.json` 1,118 B + `barline.log` **10.4 KB（见问题 1）** |
+| `%LOCALAPPDATA%\Barline\` | 旧配置根 | `config.json` 1,118 B + `barline.log` **10.4 KB（见问题 1）**；v2.0.0 G2 起配置已迁到 `<exe 同级>`，此处只剩 `.migrated-*.bak` 与旧日志残片 |
 | `%TEMP%\barline*` | 更新包 + 单测残留 | 约 **6.0 MB**（39 个 `barline-update-*`，其中 9 个是真实更新包） |
 | 注册表 | Run / InstallDir / Uninstall | 三项齐全，自启已开 |
 | 快捷方式 | 开始菜单 | 存在；桌面快捷方式**没有** |
@@ -207,7 +216,7 @@
 ## 7. 一页速查（贴墙上那种）
 
 ```text
-配置（唯一不能丢）  %LOCALAPPDATA%\Barline\config.json
+配置（唯一不能丢）  <exe 同级>\config.json                 不可写回退 %LOCALAPPDATA%\Barline
 运行日志            <数据目录>\barline.log (+ .1 .2 .3)
 歌词缓存            <数据目录>\lyrics-cache\*.json       可删，会自动重查
 设置页浏览器数据    <数据目录>\WebView2\EBWebView\       可删，32MB 大头
