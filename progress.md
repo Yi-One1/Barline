@@ -58,7 +58,7 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 
 - 本地 `dist\` 对应中文名：`曲栏Barline-v2.1.0-setup.exe` / `曲栏Barline-v2.1.0-portable.exe`；兼容别名是 ASCII 名。
 - 新客户端只认连字符主资产；v2.0.0 及更早安装版靠下划线别名自动更新。
-- 发布 URL：`https://github.com/Yi-One1/Barline/releases/tag/v2.1.0`（以实际 Release 为准）。
+- 发布 URL：`https://github.com/Yi-One1/Barline/releases/tag/v2.1.0`；tag `v2.1.0` 指向发布提交 `49da654`，资产名与 digest 已核对（GitHub 将中文前缀过滤为上述英文名）。
 
 ## 2. 关键决策
 
@@ -127,8 +127,8 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 
 - [x] 全量 `-Task test` + `-Task clippy` 最终复跑：**850 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - [x] 文档精简、隐私脱敏、历史文档归档策略确认。
-- [ ] 仓库体检后推送 `main`（文档提交 + v2.1.0 提交）。
-- [ ] v2.1.0 建 tag、发 GitHub Release；发布后核对资产名与 digest。
+- [x] 仓库体检后推送 `main`（文档提交 + v2.1.0 提交）。
+- [x] v2.1.0 建 tag、发 GitHub Release；已核对资产名与 digest。
 - [ ] 清理清单经用户授权后执行：`target\`、`dist\` 旧包、C 盘临时/备份文件等。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
