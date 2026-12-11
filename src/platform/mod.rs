@@ -160,7 +160,11 @@ pub fn config_root() -> PathBuf {
 /// 复制失败一律退回老位置——宁可写 C 盘，也不能让用户丢掉设置。
 pub fn init_config_root() -> PathBuf {
     let legacy = barline_dir();
-    let (root, action) = pick_config_root(exe_dir().as_deref(), &legacy);
+    // 预览构建（`1. 一键启动预览.bat` 设置 BARLINE_PREVIEW=1）跑的是 `target\release`，
+    // 若也做迁移，会把用户**正式版**的配置搬进构建产物目录、旧文件改名 .bak，
+    // 结果正式版下次启动读不到配置、设置全丢。预览只用 exe 同级的新配置（默认值）。
+    let allow_migrate = !preview_build();
+    let (root, action) = pick_config_root(exe_dir().as_deref(), &legacy, allow_migrate);
     let _ = CONFIG_ROOT.set(root.clone());
     match action {
         ConfigRootAction::Fallback => crate::log_warn!(
@@ -173,8 +177,18 @@ pub fn init_config_root() -> PathBuf {
         ),
         ConfigRootAction::UseNew => crate::log_debug!("配置根：{}", root.display()),
         ConfigRootAction::Fresh => crate::log_info!("配置根：{}（首次使用）", root.display()),
+        ConfigRootAction::PreviewSkip => crate::log_info!(
+            "预览构建：配置根 {}，跳过从 {} 迁移（不动正式配置）",
+            root.display(),
+            legacy.display()
+        ),
     }
     root
+}
+
+/// 预览构建（`BARLINE_PREVIEW=1`）。与 `autostart::needs_startup_write` 用的是同一个判据。
+fn preview_build() -> bool {
+    std::env::var_os("BARLINE_PREVIEW").is_some()
 }
 
 /// [`init_config_root`] 的决策结果（便于日志与测试断言）。
@@ -188,10 +202,16 @@ pub enum ConfigRootAction {
     UseNew,
     /// 全新用户，exe 下还没有配置
     Fresh,
+    /// 预览构建：用 exe 同级但**不迁移**，避免动到正式配置
+    PreviewSkip,
 }
 
 /// 纯决策 + 真实迁移（测试直接喂临时目录，不依赖全局状态）。
-fn pick_config_root(exe: Option<&Path>, legacy: &Path) -> (PathBuf, ConfigRootAction) {
+fn pick_config_root(
+    exe: Option<&Path>,
+    legacy: &Path,
+    allow_migrate: bool,
+) -> (PathBuf, ConfigRootAction) {
     let Some(exe) = exe else {
         return (legacy.to_path_buf(), ConfigRootAction::Fallback);
     };
@@ -204,6 +224,9 @@ fn pick_config_root(exe: Option<&Path>, legacy: &Path) -> (PathBuf, ConfigRootAc
     }
     let old_cfg = legacy.join("config.json");
     if old_cfg.exists() {
+        if !allow_migrate {
+            return (exe.to_path_buf(), ConfigRootAction::PreviewSkip);
+        }
         return match migrate_config_file(&old_cfg, &new_cfg) {
             Ok(()) => (exe.to_path_buf(), ConfigRootAction::Migrated),
             Err(_) => (legacy.to_path_buf(), ConfigRootAction::Fallback),
@@ -508,7 +531,7 @@ mod tests {
     #[test]
     fn config_root_falls_back_without_exe() {
         let legacy = tmp("no_exe_legacy");
-        let (root, action) = pick_config_root(None, &legacy);
+        let (root, action) = pick_config_root(None, &legacy, true);
         assert_eq!(root, legacy);
         assert_eq!(action, ConfigRootAction::Fallback);
         let _ = fs::remove_dir_all(&legacy);
@@ -519,7 +542,7 @@ mod tests {
     fn config_root_falls_back_when_exe_missing() {
         let legacy = tmp("miss_exe_legacy");
         let ghost = legacy.join("not_a_dir");
-        let (root, action) = pick_config_root(Some(&ghost), &legacy);
+        let (root, action) = pick_config_root(Some(&ghost), &legacy, true);
         assert_eq!(root, legacy, "不可写的 exe 目录必须回退");
         assert_eq!(action, ConfigRootAction::Fallback);
         let _ = fs::remove_dir_all(&legacy);
@@ -530,7 +553,7 @@ mod tests {
     fn config_root_fresh_user_uses_exe_dir() {
         let exe = tmp("fresh_exe");
         let legacy = tmp("fresh_legacy");
-        let (root, action) = pick_config_root(Some(&exe), &legacy);
+        let (root, action) = pick_config_root(Some(&exe), &legacy, true);
         assert_eq!(root, exe);
         assert_eq!(action, ConfigRootAction::Fresh);
         let _ = fs::remove_dir_all(&exe);
@@ -545,7 +568,7 @@ mod tests {
         fs::write(exe.join("config.json"), r#"{"version":1}"#).unwrap();
         fs::write(legacy.join("config.json"), r#"{"version":99}"#).unwrap();
 
-        let (root, action) = pick_config_root(Some(&exe), &legacy);
+        let (root, action) = pick_config_root(Some(&exe), &legacy, true);
         assert_eq!(root, exe);
         assert_eq!(action, ConfigRootAction::UseNew);
         assert_eq!(
@@ -567,7 +590,7 @@ mod tests {
         let body = r#"{"version":1,"media":{"whitelist":["cloudmusic.exe"]}}"#;
         fs::write(legacy.join("config.json"), body).unwrap();
 
-        let (root, action) = pick_config_root(Some(&exe), &legacy);
+        let (root, action) = pick_config_root(Some(&exe), &legacy, true);
         assert_eq!(root, exe);
         assert_eq!(action, ConfigRootAction::Migrated);
         assert_eq!(
@@ -604,11 +627,33 @@ mod tests {
         let legacy = tmp("idem_legacy");
         fs::write(legacy.join("config.json"), "{}").unwrap();
 
-        let first = pick_config_root(Some(&exe), &legacy);
+        let first = pick_config_root(Some(&exe), &legacy, true);
         assert_eq!(first.1, ConfigRootAction::Migrated);
-        let second = pick_config_root(Some(&exe), &legacy);
+        let second = pick_config_root(Some(&exe), &legacy, true);
         assert_eq!(second.0, exe);
         assert_eq!(second.1, ConfigRootAction::UseNew, "第二次启动不该再迁");
+        let _ = fs::remove_dir_all(&exe);
+        let _ = fs::remove_dir_all(&legacy);
+    }
+
+    /// 预览构建（`allow_migrate = false`）：用 exe 同级，但**一个字节都不许动**旧配置。
+    ///
+    /// 现场风险：预览版跑的是 `target\release`，若也迁移，会把**正式版**配置搬进
+    /// 构建产物、旧文件改名 `.bak`，正式版下次启动读不到配置、设置全丢。
+    #[test]
+    fn config_root_preview_skips_migration() {
+        let exe = tmp("prev_exe");
+        let legacy = tmp("prev_legacy");
+        fs::write(legacy.join("config.json"), r#"{"version":1}"#).unwrap();
+
+        let (root, action) = pick_config_root(Some(&exe), &legacy, false);
+        assert_eq!(root, exe, "预览版配置根仍在 exe 同级");
+        assert_eq!(action, ConfigRootAction::PreviewSkip);
+        assert!(!exe.join("config.json").exists(), "预览不许复制配置");
+        assert!(
+            legacy.join("config.json").exists(),
+            "预览不许动正式配置（否则正式版会丢设置）"
+        );
         let _ = fs::remove_dir_all(&exe);
         let _ = fs::remove_dir_all(&legacy);
     }

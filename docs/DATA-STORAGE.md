@@ -45,6 +45,7 @@
 - exe 目录**可写** → 用 exe 同级；老配置复制过来，旧文件改名 `config.json.migrated-<时间戳>.bak` 留档。
 - exe 目录**不可写**（装到 `Program Files`、只读 U 盘）→ 回退 `%LOCALAPPDATA%\Barline`，行为与 v1.x 一致。
 - 复制失败一律退回旧位置——宁可写 C 盘，也不能让设置消失。
+- **预览构建（`BARLINE_PREVIEW=1`）不迁移**：预览跑的是 `target\release`，迁移会把正式版配置搬进构建产物、旧文件改名 `.bak`，正式版下次启动就丢设置。
 
 ---
 

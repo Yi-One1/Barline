@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / 历史报告）。
-> **最后更新**：2026-12-11 · 当前 **v1.23.0**（v2.0.0 进行中：G1–G2 已完成）· 测试 **824 个（823 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-11 · 当前 **v1.23.0**（v2.0.0 进行中：G1–G2 已完成）· 测试 **825 个（824 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | 栈 | Rust stable (MSVC，当前 1.100.1) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | 远端 `git@github.com:Yi-One1/Barline.git` · 分支 **main** |
 | 当前版本 | **v1.23.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（6 处版本字段）+ `installer/barline.nsi`（3 处），必须同步） |
-| 质量 | 测试 **824 个**（823 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 · release exe ≈ 1.29 MB |
+| 质量 | 测试 **825 个**（824 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 · release exe ≈ 1.29 MB |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → 仅 `target\nsis\曲栏Barline_v<版本>_setup.exe`（**不再生成 `.sha256`**）；便携版由 `target\release\barline.exe` 改名复制；发布包放 `dist\` |
@@ -234,7 +234,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **824 个测试**（823 passed + 1 ignored；v1.22.0 发布时 803，v1.23.0 新增 8 条，v2.0.0 G1 新增 6 条、G2 新增 7 条：配置根回退/新建/复用/迁移/幂等 6 条 + 配置路径契约 1 条）。
+- 当前 **825 个测试**（824 passed + 1 ignored；v1.22.0 发布时 803，v1.23.0 新增 8 条，v2.0.0 G1 新增 6 条、G2 新增 8 条：配置根回退/缺 exe/新建/复用/迁移/幂等/预览跳过 7 条 + 配置路径契约 1 条）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ### 4.5 v1.21.0 自动更新在仓库改名后失效（已诊断，不补兼容代码）

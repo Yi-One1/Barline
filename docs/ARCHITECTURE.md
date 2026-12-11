@@ -2978,10 +2978,11 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **动机**：用户要求「尽量别往 C 盘写数据」。v1.x 把 `config.json` 固定在 `%LOCALAPPDATA%\Barline`；放 exe 同级同样满足「不跟着数据目录走」，还能自举（读到配置之前就能找到配置）。
 - **`platform::config_root()`**：`<exe 同级>`（`OnceLock` 缓存）。`init_config_root()` 在 `main` 里紧随 `log::init()` 调用，**必须早于任何 `Config::load`**。exe 目录可写性用新增的 `dir_writable_in()` 探测（在**目录自身**写探针后删除；与 `dir_is_writable()` 探父目录的语义不同，两者不能混用）。
 - **四条分支**（`pick_config_root`，纯函数可测）：① 取不到 exe / exe 不可写 → 回退 `%LOCALAPPDATA%\Barline`（绿色模式未生效，记 WARN）；② exe 下已有 `config.json` → 直接用；③ 只有老位置有 → 复制成功后把老文件改名 `.migrated-<ts>.bak`；④ 两处都没有 → 全新用户，直接用 exe。
+- **预览构建不迁移**（`BARLINE_PREVIEW=1` → `PreviewSkip`）：预览跑的是 `target\release`，若也迁移会把**正式版**配置搬进构建产物、旧文件改名 `.bak`，正式版下次启动就读不到配置、设置全丢。预览版用 exe 同级的新配置（默认值），一个字节都不碰正式配置。
 - **不丢配置的三道保险**：先 `fs::read` 再写 tmp、tmp `rename` 到位、最后才改名老文件；任一步失败都退回旧位置（宁可写 C 盘，也不能让设置消失）。
 - **`storage::init_from_config` 的 `default_root` 保持 `barline_dir()`**：它是「v1.18 及更早的默认数据目录」这一历史事实，不能换成 `config_root()`，否则老用户升级后的静默迁移找不到源。
 - **卸载**：`installer/barline.nsi` 的询问从「保留 data？」改成「保留配置与数据？」，探测 `$INSTDIR\config.json` 存在即两样一起问；选「否」删 `data\`、`config.json`、`.tmp`、`config.bad.*.json`、`.migrated-*.bak`；两条分支汇到同一个 `keep_all` 出口。
-- **测试**：`config_root_falls_back_without_exe` / `_when_exe_missing` / `config_root_fresh_user_uses_exe_dir` / `config_root_prefers_existing_new_config` / `config_root_migrates_legacy_config_and_keeps_backup`（内容一字不差 + 留 `.bak` + 无 `.tmp` 残留）/ `config_root_migration_is_idempotent` / `config_path_follows_config_root`；`installer_script_contract` 增加 4 条卸载断言（含 BOM）。
+- **测试**：`config_root_falls_back_without_exe` / `_when_exe_missing` / `config_root_fresh_user_uses_exe_dir` / `config_root_prefers_existing_new_config` / `config_root_migrates_legacy_config_and_keeps_backup`（内容一字不差 + 留 `.bak` + 无 `.tmp` 残留）/ `config_root_migration_is_idempotent` / `config_root_preview_skips_migration` / `config_path_follows_config_root`；`installer_script_contract` 增加 4 条卸载断言（含 BOM）。
 
 ---
 
