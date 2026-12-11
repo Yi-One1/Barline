@@ -988,8 +988,11 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
         <div class="card">
         <div class="row">
           <div><div class="label" data-i18n="volume.scope">调节范围</div>
-            <div class="desc" data-i18n="volume.scope.desc">「当前播放器」暂不可用，固定为系统主音量。</div></div>
-          <div class="right"><span class="value" id="volume-scope"></span></div>
+            <div class="desc" data-i18n="volume.scope.desc">系统音量会改变整机音量；当前播放器只改正在发声的那个应用。</div></div>
+          <div class="right"><div class="seg" data-seg="volume-scope" role="radiogroup" aria-label="调节范围">
+            <button type="button" role="radio" aria-checked="true" data-value="system" data-i18n="volume.scope.system">系统音量</button>
+            <button type="button" role="radio" aria-checked="false" data-value="current_player" data-i18n="volume.scope.current">当前播放器</button>
+          </div></div>
         </div>
         <div class="row">
           <div><div class="label" data-i18n="volume.step">每次步进</div></div>
@@ -1383,8 +1386,8 @@ const I18N = {
     "volume.sub": "滚轮在小组件上滚动即可调音量。",
     "volume.group": "滚轮与步进",
     "volume.wheel": "音量调节",
-    "volume.scope": "调节范围", "volume.scope.desc": "「当前播放器」暂不可用，固定为系统主音量。",
-    "volume.scope.system": "系统主音量",
+    "volume.scope": "调节范围", "volume.scope.desc": "系统音量会改变整机音量；当前播放器只改正在发声的那个应用。",
+    "volume.scope.system": "系统音量", "volume.scope.current": "当前播放器",
     "volume.step": "每次步进", "volume.hud": "提示停留",
     "hotkeys.sub": "在任意前台应用下生效；点「更改」后按下组合键即可改绑。",
     "hotkeys.enabled": "全局快捷键", "hotkeys.list": "按键绑定",
@@ -1532,8 +1535,8 @@ const I18N = {
     "volume.sub": "Scroll on the widget to change volume.",
     "volume.group": "Wheel & step",
     "volume.wheel": "Volume adjustment",
-    "volume.scope": "Scope", "volume.scope.desc": "Player-only scope is unavailable for now; fixed to system volume.",
-    "volume.scope.system": "System",
+    "volume.scope": "Scope", "volume.scope.desc": "System volume changes everything; Current player only changes the app that is playing.",
+    "volume.scope.system": "System", "volume.scope.current": "Current player",
     "volume.step": "Step", "volume.hud": "HUD duration",
     "hotkeys.sub": "Works in any foreground app. Click Change, then press the combo.",
     "hotkeys.enabled": "Global hotkeys", "hotkeys.list": "Bindings",
@@ -2510,7 +2513,7 @@ function render() {
 
   // 音量
   document.getElementById("wheel-enabled").checked = c.volume.wheel_enabled;
-  document.getElementById("volume-scope").textContent = t("volume.scope.system");
+  setSegValue("volume-scope", c.volume.scope);
   setSegValue("volume-step", String(c.volume.step));
   setSegValue("volume-hud", String(c.volume.hud_ms));
   syncVolumeDeps();   // v1.21.0（G4 回修）：主开关状态回推后重贴置灰态（幂等）
@@ -2767,10 +2770,7 @@ function syncVolumeDeps() {
     el.classList.toggle("dimmed", !on);
   });
 
-  const scope = document.getElementById("volume-scope");
-  if (scope) scope.classList.toggle("dimmed", !on);
-
-  document.querySelectorAll("[data-seg='volume-step'] button, [data-seg='volume-hud'] button").forEach((b) => {
+  document.querySelectorAll("[data-seg='volume-scope'] button, [data-seg='volume-step'] button, [data-seg='volume-hud'] button").forEach((b) => {
     b.disabled = !on;
   });
 }
@@ -3043,6 +3043,7 @@ document.getElementById("lyrics-enabled").addEventListener("change", syncLyricsD
 bind("wheel-enabled", "volume.wheel_enabled", "bool");
 // v1.21.0（G4 回修）：音量总开关一动就刷新下方置灰态，不等 Rust 回推 state
 document.getElementById("wheel-enabled").addEventListener("change", syncVolumeDeps);
+bindSeg("volume-scope", "volume.scope", "str");
 bindSeg("volume-step", "volume.step", "num");
 bindSeg("volume-hud", "volume.hud_ms", "int");
 bind("hotkeys-enabled", "hotkeys.enabled", "bool");

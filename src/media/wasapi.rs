@@ -3,8 +3,9 @@
 //! ## 为什么现在就要
 //!
 //! T08 的验收项写着「滚轮：音量按步进变化，HUD 浮现」。如果只改内存里的数字，
-//! 那是假实现。所以这里先把**系统主音量**的读写落地（约 90 行），
-//! T16 再补「仅当前播放器」的 `ISimpleAudioVolume` 路径与静音图标。
+//! 那是假实现。所以这里先把**系统主音量**的读写落地（约 90 行）。
+//! 「当前播放器」的 `ISimpleAudioVolume` 路径见文件末尾的会话音量段
+//! （v2.2.0 重写：直接对会话控制对象取音量接口，不再绕 GUID）。
 //!
 //! ## 线程
 //!
@@ -16,25 +17,6 @@ use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{eMultimedia, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 use windows::core::Interface;
-
-/// 解析 `"{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}"` 形态的会话 GUID。
-///
-/// windows-core 0.62 没实现 `GUID: FromStr`，按标准十六进制串转 u128 再
-/// `from_u128`（与连字符串的位形一一对应）。
-fn parse_guid(s: &str) -> Option<windows::core::GUID> {
-    let hex: String = s
-        .trim()
-        .trim_start_matches('{')
-        .trim_end_matches('}')
-        .chars()
-        .filter(|c| *c != '-')
-        .collect();
-    if hex.len() != 32 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
-    let raw = u128::from_str_radix(&hex, 16).ok()?;
-    Some(windows::core::GUID::from_u128(raw))
-}
 
 /// 取默认渲染设备的音量接口。失败返回 `None`（调用方退化为只更新 HUD）。
 fn endpoint_volume() -> Option<IAudioEndpointVolume> {
@@ -106,7 +88,11 @@ pub fn toggle_system_mute() -> bool {
 // ------------------------------------------------------------------ 会话音量
 
 /// 「没有匹配会话」的限流日志：最多每 5 秒一条（滚轮会连发，不能刷屏）。
-fn log_no_match_throttled(want_process: &str, want_aumid: &str) {
+///
+/// `seen` 是本次枚举到的候选会话（`进程名(pid)`，最多 8 条）。只在真正要写日志时
+/// 才拼进串里，正常路径零成本；排查「这台机器为什么调不到当前播放器」时，
+/// 这一行能直接看出是压根没有音频会话，还是有会话但没匹配上。
+fn log_no_match_throttled(want_process: &str, want_aumid: &str, seen: &[String]) {
     use std::sync::atomic::{AtomicU64, Ordering};
     static LAST_MS: AtomicU64 = AtomicU64::new(0);
     let now = std::time::SystemTime::now()
@@ -118,37 +104,66 @@ fn log_no_match_throttled(want_process: &str, want_aumid: &str) {
     }
     LAST_MS.store(now, Ordering::Relaxed);
     crate::log_info!(
-        "会话音量：没有匹配的音频会话（process={want_process:?} aumid={want_aumid:?}）——播放器没在出声，或映射表未收录该播放器"
+        "会话音量：没有匹配的音频会话（process={want_process:?} aumid={want_aumid:?}；候选={seen:?}）——播放器没在出声、映射表未收录，或候选里没有它"
     );
 }
 
-/// 找「当前播放器」的会话音量接口（v1.1.16 重写）。
+/// 找「当前播放器」的会话音量接口（v2.2.0 重写）。
 ///
-/// 匹配规则见 [`crate::media::session_matches`]（进程名直查 + player_map
-/// 反查）。三条硬规则（v1.1.15 的三个教训）：
-/// 1. **会话 GUID 必须取自 `GetSessionIdentifier` 尾段**——`GetSimpleAudioVolume`
-///    只认它；`GetSessionInstanceIdentifier` 给的是**实例 GUID**，传进去会
-///    静默创建一个「幽灵会话」（读到 1.0、写了个寂寞）。与 EarTrumpet 同款。
-/// 2. **单个会话失败只跳过该会话**——系统会话不支持 identifier 之类的情况
-///    不能让整个查找提前返回 `None`（v1.1.15 的 `?` 提前返回 bug）。
-/// 3. 同名会话可能多个（浏览器每个标签一个）：**优先 Active 状态**的。
+/// 与旧实现的区别：**直接对会话控制对象 `QueryInterface` 出 `ISimpleAudioVolume`**，
+/// 不再从 `GetSessionIdentifier` 里抠 GUID 再 `GetSimpleAudioVolume`。旧链路要求
+/// 尾段恰好是会话 GUID、且 `GetSimpleAudioVolume` 认得它，任何一环偏了都会静默
+/// 落到一个「幽灵会话」上（读到 1.0、写了没效果）——这正是 v1.1.17 判定
+/// 「会话音量不可用」的根因面。会话控制对象本身就实现了 `ISimpleAudioVolume`，
+/// 一次 `cast` 拿到的就是当前会话的真实音量，少一次枚举、少一段字符串解析。
+///
+/// 匹配规则见 [`crate::media::session_matches`]（进程名直查 + player_map 反查）。
+/// 两条硬规则：
+/// 1. **单个会话失败只跳过该会话**，不能让整个查找提前返回 `None`；
+/// 2. 同名会话可能多个（浏览器每个标签一个）：**优先 Active 状态**的。
 fn session_simple_volume(
     want_process: &str,
     want_aumid: &str,
 ) -> Option<(windows::Win32::Media::Audio::ISimpleAudioVolume, f32)> {
     use windows::Win32::Media::Audio::{IAudioSessionControl2, IAudioSessionManager2};
-    use windows::Win32::System::Com::CoTaskMemFree;
 
-    // SAFETY: 所有 COM 对象在函数作用域内释放；PWSTR 由 CoTaskMemFree 归还。
-    let matched: Vec<_> = unsafe {
+    // 诊断用候选（只在最终没命中时写进限流日志）
+    let mut seen: Vec<String> = Vec::new();
+    let mut fallback: Option<windows::Win32::Media::Audio::ISimpleAudioVolume> = None;
+
+    // SAFETY: 所有 COM 对象在函数作用域内释放；会话对象由 windows crate 管理引用计数。
+    unsafe {
         let enumerator: IMMDeviceEnumerator =
-            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-        let device = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()?;
-        let mgr: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None).ok()?;
-        let sessions = mgr.GetSessionEnumerator().ok()?;
+            match CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) {
+                Ok(e) => e,
+                Err(e) => {
+                    crate::log_debug!("会话音量：设备枚举器创建失败：{e}");
+                    log_no_match_throttled(want_process, want_aumid, &seen);
+                    return None;
+                }
+            };
+        let device = match enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) {
+            Ok(d) => d,
+            Err(e) => {
+                crate::log_debug!("会话音量：没有默认渲染设备：{e}");
+                log_no_match_throttled(want_process, want_aumid, &seen);
+                return None;
+            }
+        };
+        let mgr: IAudioSessionManager2 = match device.Activate(CLSCTX_ALL, None) {
+            Ok(m) => m,
+            Err(e) => {
+                crate::log_debug!("会话音量：IAudioSessionManager2 激活失败：{e}");
+                log_no_match_throttled(want_process, want_aumid, &seen);
+                return None;
+            }
+        };
+        let Ok(sessions) = mgr.GetSessionEnumerator() else {
+            log_no_match_throttled(want_process, want_aumid, &seen);
+            return None;
+        };
         let count = sessions.GetCount().unwrap_or(0);
 
-        let mut matched = Vec::new();
         for i in 0..count {
             let Ok(ctrl) = sessions.GetSession(i) else {
                 continue;
@@ -163,54 +178,46 @@ fn session_simple_volume(
                 continue;
             }
             let name = crate::media::launch::process_image_name(pid);
+            if name.is_empty() {
+                continue;
+            }
+            if seen.len() < 8 {
+                seen.push(format!("{name}({pid})"));
+            }
             if !crate::media::session_matches(&name, want_process, want_aumid) {
                 continue;
             }
-            let active = ctrl.GetState().map(|s| s.0 == 1).unwrap_or(false);
-            // identifier 取「会话 GUID」（尾段）而不是实例 GUID（教训 1）
-            let Ok(pw) = ctl2.GetSessionIdentifier() else {
-                crate::log_debug!("会话 pid={pid} 没有 SessionIdentifier，跳过");
+            let Ok(vol) =
+                ctrl.cast::<windows::Win32::Media::Audio::ISimpleAudioVolume>()
+            else {
+                crate::log_debug!("会话 pid={pid} 不支持 ISimpleAudioVolume，跳过");
                 continue;
             };
-            let s = if pw.0.is_null() {
-                String::new()
-            } else {
-                let len = (0..).take_while(|&i| *pw.0.add(i) != 0).count();
-                String::from_utf16_lossy(std::slice::from_raw_parts(pw.0, len))
-            };
-            if !pw.0.is_null() {
-                CoTaskMemFree(Some(pw.0.cast()));
+            if ctrl.GetState().map(|s| s.0 == 1).unwrap_or(false) {
+                // 活跃会话优先：命中即读，结束查找
+                match vol.GetMasterVolume() {
+                    Ok(v) => return Some((vol, v)),
+                    Err(e) => crate::log_debug!("会话 pid={pid} 读音量失败：{e}"),
+                }
             }
-            let guid_str = s.rsplit('|').next().unwrap_or("").trim();
-            let Some(guid) = parse_guid(guid_str) else {
-                crate::log_debug!("会话 pid={pid} GUID 解析失败：{guid_str}");
-                continue;
-            };
-            matched.push((guid, active));
+            if fallback.is_none() {
+                fallback = Some(vol);
+            }
         }
-        matched
-    };
-
-    if matched.is_empty() {
-        log_no_match_throttled(want_process, want_aumid);
-        return None;
     }
-    // 活跃会话优先（教训 3）
-    let guid = matched
-        .iter()
-        .find(|(_, active)| *active)
-        .or(matched.first())
-        .map(|(g, _)| *g)?;
 
-    // SAFETY: COM 对象在作用域内；GUID 来自上面匹配到的会话。
-    unsafe {
-        let enumerator: IMMDeviceEnumerator =
-            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-        let device = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()?;
-        let mgr: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None).ok()?;
-        let vol = mgr.GetSimpleAudioVolume(Some(&guid), 0).ok()?;
-        let v = vol.GetMasterVolume().ok()?;
-        Some((vol, v))
+    let Some(vol) = fallback else {
+        log_no_match_throttled(want_process, want_aumid, &seen);
+        return None;
+    };
+    // SAFETY: 纯读取标量；vol 是上面枚举到的有效会话对象。
+    match unsafe { vol.GetMasterVolume() } {
+        Ok(v) => Some((vol, v)),
+        Err(e) => {
+            crate::log_debug!("会话音量：读当前值失败：{e}");
+            log_no_match_throttled(want_process, want_aumid, &seen);
+            None
+        }
     }
 }
 

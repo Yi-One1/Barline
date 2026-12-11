@@ -481,9 +481,14 @@ pub fn apply_set(cfg: &mut Config, path: &str, value: &Value) -> bool {
             true
         }
         "volume.scope" => {
-            // v1.1.17（用户裁决）：会话音量暂禁用——「当前播放器」不再可设，
-            // 任何值一律归一化为系统主音量（与 Config::load 同口径）。
-            cfg.volume.scope = VolumeScope::System;
+            // v2.2.0：会话音量恢复可用——两档都接受，其余值一律拒绝。
+            // 口径与 `VolumeScope` 的 serde 表示（snake_case）逐字符一致。
+            let Some(s) = value.as_str() else { return false };
+            cfg.volume.scope = match s {
+                "system" => VolumeScope::System,
+                "current_player" => VolumeScope::CurrentPlayer,
+                _ => return false,
+            };
             true
         }
         "volume.step" => {
@@ -1181,6 +1186,40 @@ mod tests {
         let mut c = Config::default();
         assert!(!apply_set(&mut c, "lyrics.enabled", &json!("yes")));
         assert!(!apply_set(&mut c, "volume.step", &json!("big")));
+    }
+
+    /// **v2.2.0**：「调节范围」两档都可写，非法值一律拒绝且不改配置。
+    ///
+    /// v1.1.17 曾把这里硬编码成「任何值都归一化为 System」，页面即使给了控件
+    /// 也点不动。这条测试锁住恢复后的白名单口径（与 `VolumeScope` 的
+    /// snake_case 表示逐字符一致）。
+    #[test]
+    fn apply_set_volume_scope_accepts_both_modes() {
+        let mut c = Config::default();
+        assert_eq!(c.volume.scope, VolumeScope::System, "默认系统音量");
+
+        assert!(apply_set(&mut c, "volume.scope", &json!("current_player")));
+        assert_eq!(c.volume.scope, VolumeScope::CurrentPlayer);
+
+        assert!(apply_set(&mut c, "volume.scope", &json!("system")));
+        assert_eq!(c.volume.scope, VolumeScope::System);
+
+        for bad in [
+            json!("player"),
+            json!("CurrentPlayer"),
+            json!(1),
+            json!(null),
+        ] {
+            assert!(
+                !apply_set(&mut c, "volume.scope", &bad),
+                "非法档位必须被拒绝：{bad}"
+            );
+            assert_eq!(
+                c.volume.scope,
+                VolumeScope::System,
+                "被拒绝的写入不得改动配置"
+            );
+        }
     }
 
     /// v1.2.3（G4）：逐行「恢复默认」只动**目标那一组**，其它 5 组必须原样保留

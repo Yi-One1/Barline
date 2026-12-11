@@ -1905,6 +1905,11 @@ sequenceDiagram
 > **设计决策**：WASAPI 兜底**不实现 `IAudioSessionNotification`**（需 `#[implement]` 宏 + 手写 vtable，
 > 增加复杂度与风险），改用 **2 秒轮询**（仅在无 SMTC 会话时启用，此时 CPU 成本可忽略）。
 > PRD P1-08 要求"2 秒内出现"，轮询周期正好 2s，满足。
+>
+> **「当前播放器」音量（v2.2.0 恢复）**：匹配到会话后直接 `ctrl.cast::<ISimpleAudioVolume>()`，
+> 不再经 `GetSessionIdentifier` 取 GUID 后 `GetSimpleAudioVolume`。旧链路在部分播放器上会
+> 落到「幽灵会话」（读 1.0、写了没效果）；直接取接口读写的始终是同一个会话对象，
+> 找不到可调会话就如实返回 `None`，由调用方保持「不动系统音量、不弹 HUD」。
 
 ### 9.6 WinHTTP / 注册表 / 热键 / 事件钩子
 

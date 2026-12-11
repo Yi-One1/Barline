@@ -2290,7 +2290,7 @@ mod tests {
         );
 
         // 少选项下拉框统一改为分段控件
-        for seg in ["bg-idle-mode", "bg-mode", "volume-step", "volume-hud", "language"] {
+        for seg in ["bg-idle-mode", "bg-mode", "volume-scope", "volume-step", "volume-hud", "language"] {
             assert!(
                 INDEX_HTML.contains(&format!("data-seg=\"{seg}\"")),
                 "缺少分段控件 {seg}"
@@ -2301,12 +2301,8 @@ mod tests {
             );
         }
         assert!(
-            !INDEX_HTML.contains("<select id=\"volume-scope\""),
-            "单选项下拉框应改为静态值"
-        );
-        assert!(
-            INDEX_HTML.contains("class=\"value\" id=\"volume-scope\""),
-            "音量范围应显示为静态值"
+            !INDEX_HTML.contains("class=\"value\" id=\"volume-scope\""),
+            "音量范围必须可切换，不能再是只读静态值"
         );
 
         // 两行式字段：输入/路径占满左侧，操作按钮靠右
@@ -2321,6 +2317,60 @@ mod tests {
         assert!(
             INDEX_HTML.contains("id=\"filter-mode-seg\""),
             "筛选方式必须是分段控件"
+        );
+    }
+
+    /// **v2.2.0**：音量「调节范围」从只读文字改成两档分段控件（系统音量 / 当前播放器）。
+    ///
+    /// 一次锁死：控件形态、两个 `data-value`、`bindSeg` 的配置路径、回推渲染、
+    /// 中英词条，以及旧的「暂不可用」说明必须彻底消失。路径写错一处就是
+    /// 「点了不生效」或「重开又跳回去」，页面上看不出来。
+    #[test]
+    fn volume_scope_is_two_state_seg() {
+        let start = INDEX_HTML
+            .find("id=\"group-volume\"")
+            .expect("缺音量页");
+        let end = INDEX_HTML[start..].find("</section>").expect("没有闭合");
+        let body = &INDEX_HTML[start..start + end];
+
+        assert!(
+            body.contains("data-seg=\"volume-scope\""),
+            "调节范围必须是分段控件"
+        );
+        assert!(
+            !body.contains("id=\"volume-scope\""),
+            "调节范围不能再是只读静态值"
+        );
+        for value in ["system", "current_player"] {
+            assert!(
+                body.contains(&format!("data-value=\"{value}\"")),
+                "调节范围缺 data-value={value}"
+            );
+        }
+        assert!(
+            INDEX_HTML.contains("bindSeg(\"volume-scope\", \"volume.scope\", \"str\")"),
+            "分段控件必须绑定 volume.scope"
+        );
+        assert!(
+            INDEX_HTML.contains("setSegValue(\"volume-scope\", c.volume.scope)"),
+            "render() 必须按配置回填选中态"
+        );
+        for (key, zh, en) in [
+            ("volume.scope.system", "系统音量", "System"),
+            ("volume.scope.current", "当前播放器", "Current player"),
+        ] {
+            assert!(
+                INDEX_HTML.contains(&format!("\"{key}\": \"{zh}\"")),
+                "缺中文词条 {key}"
+            );
+            assert!(
+                INDEX_HTML.contains(&format!("\"{key}\": \"{en}\"")),
+                "缺英文词条 {key}"
+            );
+        }
+        assert!(
+            !INDEX_HTML.contains("「当前播放器」暂不可用"),
+            "旧的「暂不可用」说明必须删干净"
         );
     }
 
@@ -2482,7 +2532,7 @@ mod tests {
             INDEX_HTML.contains("syncVolumeDeps();"),
             "render() 必须重贴置灰态"
         );
-        for seg in ["volume-step", "volume-hud"] {
+        for seg in ["volume-scope", "volume-step", "volume-hud"] {
             assert!(
                 INDEX_HTML.contains(&format!("[data-seg='{seg}'] button")),
                 "关闭总开关后 {seg} 的按钮要 disabled"
