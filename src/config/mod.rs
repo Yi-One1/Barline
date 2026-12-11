@@ -609,6 +609,12 @@ pub struct MediaConfig {
     /// 上限 `limits::APP_NAME_CACHE_MAX`，满时淘汰字典序最小的键；
     /// `Config::load` 会做双表归一化（手改 json 写坏也不炸）。
     pub app_names: std::collections::BTreeMap<String, String>,
+    /// 名单条目**别名**（v2.2.0）：`进程名（小写、含 .exe） → 用户自定义显示名`。
+    ///
+    /// **只影响显示**，绝不参与筛选判定；空表 = 全部用静态表品牌名 / 进程名。
+    /// 与 `blacklist`/`whitelist` 解耦：同一应用在两份名单里共用同一个别名。
+    /// `Config::load` 会做归一化（非法键/值丢弃、超长截断到上限、满时淘汰字典序最小键）。
+    pub aliases: std::collections::BTreeMap<String, String>,
 }
 
 /// 全量配置。`#[serde(default)]` 保证缺字段 / 新增字段时都能正常反序列化。
@@ -703,23 +709,28 @@ impl Config {
                 let bl = crate::media::blacklist::normalize_list(&cfg.media.blacklist);
                 let wl = crate::media::blacklist::normalize_list(&cfg.media.whitelist);
                 let an = crate::media::blacklist::normalize_app_names(&cfg.media.app_names);
+                let al = crate::media::blacklist::normalize_aliases(&cfg.media.aliases);
                 if bl != cfg.media.blacklist
                     || wl != cfg.media.whitelist
                     || an != cfg.media.app_names
+                    || al != cfg.media.aliases
                     || enabled_backfilled
                 {
                     crate::log_info!(
-                        "media 已归一化：blacklist {} → {} 条，whitelist {} → {} 条，app_names {} → {} 条",
+                        "media 已归一化：blacklist {} → {} 条，whitelist {} → {} 条，app_names {} → {} 条，aliases {} → {} 条",
                         cfg.media.blacklist.len(),
                         bl.len(),
                         cfg.media.whitelist.len(),
                         wl.len(),
                         cfg.media.app_names.len(),
-                        an.len()
+                        an.len(),
+                        cfg.media.aliases.len(),
+                        al.len()
                     );
                     cfg.media.blacklist = bl;
                     cfg.media.whitelist = wl;
                     cfg.media.app_names = an;
+                    cfg.media.aliases = al;
                     // 归一化结果立刻落盘，避免每次启动重复清洗
                     if let Err(e) = cfg.save() {
                         crate::log_warn!("归一化后的 media 配置保存失败：{e}");
@@ -1009,7 +1020,10 @@ mod tests {
 
     #[test]
     fn serde_roundtrip_preserves_all_fields() {
-        let cfg = Config::default();
+        let mut cfg = Config::default();
+        cfg.media
+            .aliases
+            .insert("cloudmusic.exe".into(), "客厅网易云".into());
         let json = serde_json::to_vec(&cfg).expect("序列化不应失败");
         let back: Config = serde_json::from_slice(&json).expect("反序列化不应失败");
 
@@ -1019,6 +1033,7 @@ mod tests {
         assert_eq!(back.appearance.idle_mode, cfg.appearance.idle_mode);
         assert_eq!(back.lyrics.enabled, cfg.lyrics.enabled);
         assert_eq!(back.volume.step, cfg.volume.step);
+        assert_eq!(back.media.aliases, cfg.media.aliases);
         assert_eq!(back.hotkeys.play_pause, cfg.hotkeys.play_pause);
         assert_eq!(back.hotkeys.mute, cfg.hotkeys.mute);
         assert_eq!(back.general.language, cfg.general.language);

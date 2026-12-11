@@ -594,6 +594,28 @@ pub fn apply_set(cfg: &mut Config, path: &str, value: &Value) -> bool {
             crate::log_warn!("媒体筛选总开关必须走 reduce_filter_enabled，拒绝路径：{path}");
             false
         }
+        // v2.2.0：名单条目别名（只影响显示，不参与筛选）。`name` 为空 = 清除别名。
+        "media.alias" => {
+            let Some(obj) = value.as_object() else {
+                return false;
+            };
+            let Some(process) = obj.get("process").and_then(Value::as_str) else {
+                return false;
+            };
+            let Ok(key) = crate::media::blacklist::normalize_entry(process) else {
+                return false;
+            };
+            let name = obj.get("name").and_then(Value::as_str).unwrap_or("");
+            if name.trim().is_empty() {
+                cfg.media.aliases.remove(&key);
+                return true;
+            }
+            let Some(alias) = crate::media::blacklist::normalize_alias(name) else {
+                return false;
+            };
+            cfg.media.aliases.insert(key, alias);
+            true
+        }
         // ---------------- 快捷键 ----------------
         "hotkeys.enabled" => {
             let Some(v) = value.as_bool() else { return false };
@@ -682,7 +704,8 @@ pub fn sections_at_defaults(cfg: &Config) -> Value {
         "group-blacklist": cfg.media.enabled == d.media.enabled
             && cfg.media.mode == d.media.mode
             && cfg.media.blacklist == d.media.blacklist
-            && cfg.media.whitelist == d.media.whitelist,
+            && cfg.media.whitelist == d.media.whitelist
+            && cfg.media.aliases == d.media.aliases,
         "group-hotkeys": hotkeys_at_defaults(&cfg.hotkeys, &d.hotkeys),
         "group-general": cfg.general == d.general
             && cfg.storage.data_dir == d.storage.data_dir,
@@ -719,6 +742,8 @@ pub fn reset_section(cfg: &mut Config, section: &str) -> bool {
             cfg.media.mode = d.media.mode;
             cfg.media.blacklist.clear();
             cfg.media.whitelist.clear();
+            // v2.2.0：自定义别名属于本页，恢复默认一并清空
+            cfg.media.aliases.clear();
         }
         "group-hotkeys" => cfg.hotkeys = d.hotkeys,
         "group-general" => {
@@ -852,6 +877,7 @@ mod tests {
         c.media.blacklist = vec!["a.exe".into()];
         c.media.whitelist = vec!["b.exe".into()];
         c.media.app_names.insert("x".into(), "x.exe".into());
+        c.media.aliases.insert("a.exe".into(), "我给它的名字".into());
         c.hotkeys.enabled = true;
         c.general.autostart = false;
         c.general.start_minimized = false;
@@ -874,6 +900,7 @@ mod tests {
         assert_eq!(c.media.mode, FilterMode::Blacklist);
         assert!(c.media.blacklist.is_empty() && c.media.whitelist.is_empty());
         assert_eq!(c.media.app_names.len(), 1, "app_names 是实测缓存");
+        assert!(c.media.aliases.is_empty(), "v2.2.0：别名属于本页，恢复默认要清空");
 
         // 通用：整页恢复（含数据目录回默认根）；实测缓存不参与
         assert!(reset_section(&mut c, "group-general"));
@@ -931,6 +958,19 @@ mod tests {
             sections_at_defaults(&c)["group-blacklist"],
             json!(true),
             "app_names 是实测缓存"
+        );
+
+        c.media.aliases.insert("x.exe".into(), "别名".into());
+        assert_eq!(
+            sections_at_defaults(&c)["group-blacklist"],
+            json!(false),
+            "v2.2.0：别名是本页用户设置，必须参与「恢复默认」判据"
+        );
+        assert!(reset_section(&mut c, "group-blacklist"));
+        assert_eq!(
+            sections_at_defaults(&c)["group-blacklist"],
+            json!(true),
+            "清空别名后回到默认"
         );
 
         c.hotkeys.conflict_notified = true;
@@ -1215,6 +1255,59 @@ mod tests {
                 "被拒绝的写入不得改动配置"
             );
         }
+    }
+
+    /// **v2.2.0**：名单条目别名（只影响显示）。
+    ///
+    /// - 键走进程名归一化（`CloudMusic` → `cloudmusic.exe`）；
+    /// - 空 `name` = 清除别名；
+    /// - 非法键 / 超长值 / 错误类型一律拒绝，且不留下脏数据；
+    /// - 不触碰名单本身（别名不是筛选规则）。
+    #[test]
+    fn apply_set_media_alias_sets_and_clears() {
+        let mut c = Config::default();
+        c.media.blacklist = vec!["cloudmusic.exe".into()];
+
+        assert!(apply_set(
+            &mut c,
+            "media.alias",
+            &json!({"process": "CloudMusic", "name": "  客厅网易云  "})
+        ));
+        assert_eq!(
+            c.media.aliases.get("cloudmusic.exe").map(String::as_str),
+            Some("客厅网易云"),
+            "键要归一化、值要 trim"
+        );
+        assert_eq!(
+            c.media.blacklist,
+            vec!["cloudmusic.exe".to_string()],
+            "别名不许改名单"
+        );
+
+        // 空名清除
+        assert!(apply_set(
+            &mut c,
+            "media.alias",
+            &json!({"process": "cloudmusic.exe", "name": "   "})
+        ));
+        assert!(c.media.aliases.is_empty());
+
+        // 非法键 / 超长值 / 错误类型
+        assert!(!apply_set(
+            &mut c,
+            "media.alias",
+            &json!({"process": "a*b.exe", "name": "x"})
+        ));
+        assert!(!apply_set(
+            &mut c,
+            "media.alias",
+            &json!({
+                "process": "a.exe",
+                "name": "长".repeat(crate::config::defaults::limits::ALIAS_MAX_LEN + 1)
+            })
+        ));
+        assert!(!apply_set(&mut c, "media.alias", &json!("a.exe")));
+        assert!(c.media.aliases.is_empty(), "被拒绝的写入不得留下脏数据");
     }
 
     /// v1.2.3（G4）：逐行「恢复默认」只动**目标那一组**，其它 5 组必须原样保留

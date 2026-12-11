@@ -117,7 +117,7 @@
 | `hotkeys` | 总开关、版本号、5 组绑定、冲突已提示标记 | 用户设置 |
 | `general` | 自启、自启最小化、关闭窗口行为、语言、双击行为 | 用户设置 |
 | `storage` | `data_dir`（自定义目录）、`active_data_dir`（上次实际生效）、两个一次性迁移标志 | **程序写的状态**，别手改 |
-| `media` | 总开关、模式（黑/白名单）、两份名单、`app_names` 缓存 | 混合：名单是用户资产，`app_names` 是实测缓存 |
+| `media` | 总开关、模式（黑/白名单）、两份名单、`aliases` 别名表、`app_names` 缓存 | 混合：名单与别名是用户资产，`app_names` 是实测缓存 |
 
 **写盘是原子的**：先写 `config.json.tmp`，再 `rename` 覆盖（Windows 上就是 `MoveFileExW(MOVEFILE_REPLACE_EXISTING)`），断电不会写出半个 JSON。
 **读坏了不阻塞启动**：解析失败 → 原文件改名成 `config.bad.<时间戳>.json` → 用默认值重新写一份。

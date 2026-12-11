@@ -181,7 +181,45 @@ pub fn normalize_app_names(raw: &BTreeMap<String, String>) -> BTreeMap<String, S
     out
 }
 
+/// 单个**别名**清洗：trim + 剔除控制字符；空串或超过 `ALIAS_MAX_LEN` 返回 `None`。
+///
+/// 别名是给人看的备注，允许中文、空格和常见标点——只挡控制字符与超长。
+pub fn normalize_alias(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    let cleaned = cleaned.trim();
+    if cleaned.is_empty() || cleaned.chars().count() > limits::ALIAS_MAX_LEN {
+        return None;
+    }
+    Some(cleaned.to_string())
+}
+
+/// 别名表归一化（`Config::load` 必须调，手改 json 兜底）：键走
+/// [`normalize_entry`]、值走 [`normalize_alias`]，任一非法即丢弃该条；
+/// 超过 `limits::ALIAS_MAX_ENTRIES` 时淘汰字典序最小键
+/// （与 `app_names` 同一规则：确定性 + 自愈）。**永不失败、永不 panic**。
+pub fn normalize_aliases(raw: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    for (k, v) in raw {
+        if let (Ok(k), Some(v)) = (normalize_entry(k), normalize_alias(v)) {
+            out.insert(k, v);
+        }
+    }
+    while out.len() > limits::ALIAS_MAX_ENTRIES {
+        let smallest = match out.keys().next().cloned() {
+            Some(k) => k,
+            None => break,
+        };
+        out.remove(&smallest);
+    }
+    out
+}
+
 /// 把枚举学到的 `(aumid, process)` 合并进缓存（**同一个**归一化 + 容量 + 淘汰规则）。
+///
 /// 返回「真的有新增/变化」——调用方据此决定要不要落盘（`SaveConfig`）。
 ///
 /// 写入缓存那一刻若发现静态表与实测不符，打一条 `WARN`
@@ -518,6 +556,44 @@ mod tests {
         assert!(out.contains_key(&format!("z{:02}!app", limits::APP_NAME_CACHE_MAX - 1)));
     }
 
+    // ---------------------------------------------- normalize_aliases
+
+    /// 别名：键走进程名归一化（补 `.exe` / 小写），值只剔控制字符与超长。
+    #[test]
+    fn normalize_aliases_normalizes_keys_and_values() {
+        let mut raw = BTreeMap::new();
+        raw.insert("CloudMusic".to_string(), "  客厅电脑的网易云  ".to_string());
+        raw.insert("a*b.exe".to_string(), "坏键".to_string()); // 非法键
+        raw.insert("ok.exe".to_string(), "   ".to_string()); // 空值
+        raw.insert(
+            "long.exe".to_string(),
+            "长".repeat(limits::ALIAS_MAX_LEN + 1),
+        ); // 超长
+        raw.insert("ctrl.exe".to_string(), "坏\u{0007}值".to_string()); // 控制字符剔除后合法
+        let out = normalize_aliases(&raw);
+        assert_eq!(
+            out.get("cloudmusic.exe").map(String::as_str),
+            Some("客厅电脑的网易云")
+        );
+        assert_eq!(out.get("ctrl.exe").map(String::as_str), Some("坏值"));
+        assert!(!out.contains_key("a*b.exe"));
+        assert!(!out.contains_key("ok.exe"));
+        assert!(!out.contains_key("long.exe"));
+    }
+
+    /// 溢出按字典序淘汰最小键（与 `app_names` 同一规则，确定性 + 自愈）。
+    #[test]
+    fn normalize_aliases_caps_by_evicting_smallest() {
+        let mut raw = BTreeMap::new();
+        for i in 0..limits::ALIAS_MAX_ENTRIES {
+            raw.insert(format!("z{i:03}.exe"), format!("别名{i}"));
+        }
+        raw.insert("a000.exe".to_string(), "溢出".to_string());
+        let out = normalize_aliases(&raw);
+        assert_eq!(out.len(), limits::ALIAS_MAX_ENTRIES);
+        assert!(!out.contains_key("a000.exe"));
+    }
+
     // ---------------------------------------------- 幂等（R12 红线）
 
     /// R12：归一化必须**幂等**——脏到极致的 fixture 跑两遍，结果相同，
@@ -548,6 +624,14 @@ mod tests {
         let once = normalize_app_names(&dirty_map);
         let twice = normalize_app_names(&once);
         assert_eq!(once, twice, "normalize_app_names 第二遍不许有变化");
+
+        let mut dirty_alias = BTreeMap::new();
+        dirty_alias.insert("CloudMusic".to_string(), " 客厅网易云 ".to_string());
+        dirty_alias.insert(String::new(), "x".to_string());
+        dirty_alias.insert("z.exe".to_string(), "  ".to_string());
+        let once = normalize_aliases(&dirty_alias);
+        let twice = normalize_aliases(&once);
+        assert_eq!(once, twice, "normalize_aliases 第二遍不许有变化");
     }
 
     // ---------------------------------------------- identity 四条路径

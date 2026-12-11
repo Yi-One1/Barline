@@ -557,6 +557,9 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 /* 路径文本吃满剩余宽度，操作按钮成组靠右相邻（v1.1.8 修复更改按钮偏左） */
 .list .item > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .list .item .btn { flex: none; margin-left: 6px; }
+/* v2.2.0：名单条目单击改名——名字本身变成输入框，不新增任何按钮。 */
+.list .item .label.alias-editable { cursor: text; }
+.list .item .label .alias-input { width: 100%; height: 24px; padding: 0 6px; }
 /* v1.22.0：检测行「已在名单内」标签——贴在应用名右侧，用品牌强调色小胶囊
    （不抢主标题：只有 10.5px / 600 字重，底色为强调色的低透明混合）。
    G5 返工：胶囊统一「固定 18px 高 + flex 双向居中 + UI 字体 + line-height:1」。
@@ -1363,6 +1366,7 @@ const I18N = {
     "filter.empty.blacklist": "黑名单为空 —— 所有应用都会被接管。",
     "filter.empty.whitelist": "白名单为空 —— 不接管任何应用，小组件显示空态。",
     "filter.clear": "清空",
+    "filter.alias.hint": "单击改名",
     "filter.clear.confirm": "清空当前这份名单？另一份名单不受影响。",
     "filter.detected.toWhitelist": "加入白名单", "filter.detected.toBlacklist": "加入黑名单",
     "filter.detected.inList": "已在名单内",
@@ -1512,6 +1516,7 @@ const I18N = {
     "filter.empty.blacklist": "The blacklist is empty — every app is picked up.",
     "filter.empty.whitelist": "The whitelist is empty — no app is picked up, so the widget shows its empty state.",
     "filter.clear": "Clear",
+    "filter.alias.hint": "Click to rename",
     "filter.clear.confirm": "Clear this list? The other list is not affected.",
     "filter.detected.toWhitelist": "Add to whitelist", "filter.detected.toBlacklist": "Add to blacklist",
     "filter.detected.inList": "Already on the list",
@@ -1742,6 +1747,46 @@ function renderFilterMode() {
   }
 }
 
+/* ---------------- 名单条目别名（v2.2.0） ----------------
+   单击条目名称即可原地改名；别名只影响显示，绝不参与筛选判定。
+   键是归一化进程名（小写、含 .exe），由 Rust 侧再次归一化后落盘。 */
+function aliasOf(process) {
+  const media = (state && state.config && state.config.media) || {};
+  const aliases = media.aliases || {};
+  return aliases[String(process || "").toLowerCase()] || "";
+}
+
+/* 单击名字 → 原地输入框：Enter / 失焦保存，Esc 取消，不新增按钮。
+   maxlength 与 Rust `limits::ALIAS_MAX_LEN` 保持一致（40）。 */
+function beginAliasEdit(label, process) {
+  if (!process || label.querySelector("input")) return;
+  const fallback = label.textContent;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "alias-input";
+  input.value = aliasOf(process);
+  input.placeholder = fallback;
+  input.maxLength = 40;
+  input.setAttribute("aria-label", t("filter.alias.hint"));
+  let done = false;
+  const finish = (commit) => {
+    if (done) return;
+    done = true;
+    const value = input.value.trim();
+    input.replaceWith(document.createTextNode(commit && value ? value : fallback));
+    if (commit) set("media.alias", { process, name: value });
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener("blur", () => finish(true));
+  label.textContent = "";
+  label.appendChild(input);
+  input.focus();
+  input.select();
+}
+
 /* 两份名单共用的列表渲染（v1.13.0）——此前 renderBlacklist 与 renderWhitelist
    是逐字重复的两份，只有 id 与配置路径不同。合并后「行结构变了只改一处」。
    标题计数不挂 data-i18n（会被 render() 的 [data-i18n] 循环打回模板串）。 */
@@ -1781,8 +1826,10 @@ function renderFilterList() {
     row.title = entry;
     const span = document.createElement("span");
     const label = document.createElement("div");
-    label.className = "label";
-    label.textContent = names[entry] || entry;
+    label.className = "label alias-editable";
+    label.textContent = aliasOf(entry) || names[entry] || entry;
+    label.title = t("filter.alias.hint") + " · " + entry;
+    label.addEventListener("click", () => beginAliasEdit(label, entry));
     span.appendChild(label);
     const btn = document.createElement("button");
     btn.className = "btn danger";
@@ -1846,8 +1893,12 @@ function renderDetected() {
     const title = document.createElement("div");
     title.className = "item-title";
     const label = document.createElement("div");
-    label.className = "label";
-    label.textContent = a.displayName || t("blacklist.detected.unknown");
+    label.className = "label" + (a.process ? " alias-editable" : "");
+    label.textContent = aliasOf(a.process) || a.displayName || t("blacklist.detected.unknown");
+    if (a.process) {
+      label.title = t("filter.alias.hint") + " · " + a.process;
+      label.addEventListener("click", () => beginAliasEdit(label, a.process));
+    }
     title.appendChild(label);
     // v1.22.0：已在本份名单里 → 应用名右侧的小胶囊（不再作为第三行小字）
     if (inList) {

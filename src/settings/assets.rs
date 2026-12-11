@@ -1462,6 +1462,44 @@ mod tests {
         );
     }
 
+    /// **v2.2.0**：名单条目单击改名（不新增任何按钮）。
+    ///
+    /// 锁四件事：① 显示名优先取别名；② 单击名字进入原地输入；
+    /// ③ 保存路径是 `media.alias`；④ 中英词条齐。
+    #[test]
+    fn filter_rows_support_inline_alias_editing() {
+        assert!(
+            INDEX_HTML.contains("function aliasOf("),
+            "缺别名读取函数 aliasOf"
+        );
+        assert!(
+            INDEX_HTML.contains("function beginAliasEdit("),
+            "缺单击改名入口 beginAliasEdit"
+        );
+        assert!(
+            INDEX_HTML.contains("set(\"media.alias\", { process, name: value })"),
+            "保存必须走 media.alias 这条路径"
+        );
+        assert!(
+            INDEX_HTML.contains("aliasOf(entry) || names[entry] || entry"),
+            "名单行必须优先显示别名"
+        );
+        assert!(
+            INDEX_HTML.contains("aliasOf(a.process) || a.displayName"),
+            "检测行也必须优先显示别名"
+        );
+        assert!(
+            INDEX_HTML.contains("label.addEventListener(\"click\", () => beginAliasEdit"),
+            "改名入口必须是单击名字（不是新按钮）"
+        );
+        assert!(
+            !INDEX_HTML.contains("alias-rename"),
+            "不许为改名新增按钮"
+        );
+        assert!(INDEX_HTML.contains("\"filter.alias.hint\": \"单击改名\""));
+        assert!(INDEX_HTML.contains("\"filter.alias.hint\": \"Click to rename\""));
+    }
+
     /// **v1.21.0（G2）**：媒体筛选总开关在位；关闭时整页（含检测列表与恢复默认）禁用。
     ///
     /// 只有开关画在页面上是不够的：漏掉 `applyFilterEnabledUI` 的调用、或调用

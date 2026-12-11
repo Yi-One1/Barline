@@ -279,6 +279,10 @@ pub mod limits {
     /// 真实进程名缓存（`config.media.app_names`）上限。满时淘汰字典序最小键。
     /// 64 ≈ 日常机器出现过的播放器 AUMID 数的 10 倍余量；落盘体积 ≤ 4KB。
     pub const APP_NAME_CACHE_MAX: usize = 64;
+    /// 名单条目**别名**（`config.media.aliases`）：单名上限与条目上限。
+    /// 别名只影响显示，不参与筛选；40 字足够放下「客厅电脑的网易云」这类备注。
+    pub const ALIAS_MAX_LEN: usize = 40;
+    pub const ALIAS_MAX_ENTRIES: usize = 200;
     /// 黑名单命中日志的限流窗口（同一进程名一条 INFO，窗口内不重复）。
     pub const HIT_LOG_WINDOW_MS: u64 = 60_000;
     /// 反查阶段预算（毫秒）：`OpenProcess`+`QueryFullProcessImageNameW` 被安全软件
