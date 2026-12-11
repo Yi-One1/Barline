@@ -54,7 +54,7 @@ start "" "%~dp0target\release\barline.exe"
 echo Started. If the widget does not show up, check the tray icon.
 echo.
 echo ---------------- live log (closing this window also closes Barline) ----------------
-rem The log lives in the current data dir (default %LOCALAPPDATA%\Barline; config.json can override it).
+rem The log lives in the current data dir (default ^<exe^>\data; config.json can override it).
 rem Tail it here so this window shows what the app is doing, not just the build output.
 pwsh -NoProfile -ExecutionPolicy Bypass -File scripts\preview-log.ps1
 exit /b 0
