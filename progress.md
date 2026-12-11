@@ -139,7 +139,7 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 - [x] 文档整理：progress / README / PRD / ARCHITECTURE / DATA-STORAGE 同步 v2.2.0。
 - [x] 仓库体检后推送 `main`（文档提交 `03a11b9` + v2.2.0 提交 `ca0a3f8`）。
 - [x] 升版本 v2.2.0、打包、放 `dist\`、建 tag、发 GitHub Release；资产名与 digest 已核对。
-- [ ] 清理清单待用户授权（见 §3.2 的 A1/A2 与 C 盘残留）。
+- [x] 清理（用户授权范围）：已删 `target\release\` 验收残留（config / data / lyrics / test-lyrics / temp）、C 盘 `%APPDATA%\Barline` 旧残留、`%TEMP%` 里 barline 测试残留与空 `.screenshots`；`dist\` 旧版本与 `target\` 构建缓存按用户选择保留未动。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
