@@ -2651,6 +2651,8 @@ GET https://lrclib.net/api/get?track_name=<t>&artist_name=<a>&album_name=<al>&du
 > （exe 不可写时 `<数据目录>\lyrics`）中，按 `<title>.lrc` 与
 > `<artist> - <title>.lrc`（大小写不敏感、全角/半角归一化、去除 `\/:*?"<>|`）
 > 递归查找（深度上限 4 层、总条目上限 5000，避免卡顿）。
+> 本轮起 `locate::IndexCache` 会把每个目录的「文件名 → 路径」快照缓存在内存；
+> 命中不再递归，目录增删改名才重建（§13.21）。
 > v1.19.0（需求 9）起**不再搜索 `%USERPROFILE%\Music`**（用户裁决）。
 > 命中即用，不发网络请求（满足 PRD P0-08 的"抓包验证无请求"）。
 
@@ -3012,6 +3014,19 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **生效时机**：与 `lyrics.local_first` 一致——**切歌生效**，不强制重查当前曲目（避免为一次拖动打断正在唱的歌词）。
 - **胶囊文字居中**：`.badge` / `.dir-tag` / `.update-pill` 统一固定高度 + flex 双向居中 + UI 字体 + `line-height:1`；盒模型居中后仍有字形墨迹重心差（各文案 -0.25～-0.95px），再用亚像素 padding 做光学补偿（`.badge` `0.5px 7px 0`、`.dir-tag` `1px 7.5px 0 6.5px`、`.update-pill` `0 7.5px 0 8.5px`），实测收敛到 ±0.25px（`update-pill` ±0.45px）。
 - **测试**：`reorder_dirs_follows_given_order`、`reorder_dirs_ignores_unknown_and_missing`、`reorder_dirs_keeps_single_download`、`dirs_reorder_is_accepted_and_preserves_order`、`lyrics_dirs_drag_is_wired`。
+
+### 13.21 本轮：歌词目录索引缓存
+
+- **问题**：`local_first = true` 时每次切歌都会对每个歌词目录递归扫描；目录很大时（单个目录上限 5000 项）造成额外延迟。
+- **实现**（`lyric/locate.rs::IndexCache`）：按目录根缓存 `IndexSnapshot{ files: 文件名→路径, dirs: 各层目录 mtime }`。只缓存**路径**，不缓存歌词正文。
+- **命中**：先查缓存索引；每个候选路径都做 `is_file()` 校验，存在即返回，不再递归。
+- **失效**：
+  - 候选键存在但文件被删/变成目录 → 立即重建；
+  - 候选键完全不存在 → 比较建索引时各层目录的 mtime；任何一层变了（新增/删除/改名/新建子目录）才重建，否则直接判 miss；
+  - 只改文件内容不改目录结构 → 索引继续命中，`read_text` 每次读最新内容，手改 `.lrc` 立即生效。
+- **上限**：沿用 `MAX_DEPTH = 4`、`MAX_ENTRIES = 5000`；索引快照只存在进程内存，不落盘、不写配置。
+- **不是歌词缓存的替代**：索引只解决「路径查找」；内存/磁盘缓存仍负责避免重复解析、跨重启/离线兜底。缓存策略见 §12.5。
+- **测试**：`index_cache_reuses_hit_without_rebuild`、`index_cache_keeps_true_miss_without_rebuild`、`index_cache_sees_new_file_after_directory_change`、`index_cache_rebuilds_when_cached_path_disappears`、`index_cache_still_reads_edited_file_content`、`index_cache_sees_new_file_in_nested_directory`。
 
 ---
 

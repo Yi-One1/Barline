@@ -18,6 +18,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
 
 use crate::media::Track;
 
@@ -126,23 +128,125 @@ pub fn find(track: &Track, dirs: &[crate::config::LyricDir]) -> Option<LocalHit>
 
 /// 在单个目录（递归）里查候选名。
 fn find_in(root: &Path, cands: &[String]) -> Option<LocalHit> {
-    let index = index_dir(root);
-    for c in cands {
-        if let Some(path) = index.get(c.as_str()) {
-            return Some(LocalHit {
-                source: format!("local:{}", path.display()),
-                path: path.clone(),
-            });
-        }
-    }
-    None
+    index_cache().find(root, cands)
 }
 
-/// 建「归一化文件名（不含扩展名） → 路径」索引。
+/// 目录索引缓存：只缓存「归一化文件名 → 路径」，**不缓存歌词正文**。
+///
+/// 失效策略刻意做得「保守但便宜」：
+/// - 命中时逐候选 `path.is_file()` 校验；路径消失/变成目录就重建；
+/// - 真 miss 时检查建索引时记录的各层目录 mtime；目录有增删改名就重建；
+/// - 只改文件内容不会动目录 mtime，索引继续命中，`read_text` 每次读新内容。
+///
+/// 这样新增/删除/重命名 `.lrc` 能立即被发现，又不会因为「歌不在这个目录」
+/// 而每切一首歌就重新遍历 5000 个文件。
+#[derive(Default)]
+struct IndexCache {
+    entries: Mutex<HashMap<PathBuf, Arc<IndexSnapshot>>>,
+}
+
+impl IndexCache {
+    fn find(&self, root: &Path, cands: &[String]) -> Option<LocalHit> {
+        let cached = self
+            .entries
+            .lock()
+            .ok()
+            .and_then(|m| m.get(root).cloned());
+        let Some(snapshot) = cached else {
+            return self.rebuild(root, cands);
+        };
+
+        let (hit, had_candidate_path) = snapshot.lookup(cands);
+        if hit.is_some() {
+            return hit;
+        }
+        // 候选键存在但文件已不在：缓存路径失效，必须重建。
+        // 候选键完全不存在时，只有目录 mtime 变了才重建；否则这就是一次真 miss。
+        if had_candidate_path || !snapshot.unchanged() {
+            self.rebuild(root, cands)
+        } else {
+            None
+        }
+    }
+
+    fn rebuild(&self, root: &Path, cands: &[String]) -> Option<LocalHit> {
+        let snapshot = Arc::new(index_dir(root));
+        if let Ok(mut entries) = self.entries.lock() {
+            entries.insert(root.to_path_buf(), Arc::clone(&snapshot));
+        }
+        snapshot.lookup(cands).0
+    }
+
+    #[cfg(test)]
+    fn cached(&self, root: &Path) -> Option<Arc<IndexSnapshot>> {
+        self.entries
+            .lock()
+            .ok()
+            .and_then(|m| m.get(root).cloned())
+    }
+}
+
+/// 一次目录扫描的结果。`dirs` 是各层目录的 mtime 指纹，用于判断是否值得重建。
+struct IndexSnapshot {
+    files: HashMap<String, PathBuf>,
+    dirs: Vec<(PathBuf, Option<SystemTime>)>,
+}
+
+impl IndexSnapshot {
+    /// 返回 `(命中, 是否有候选键对应的路径)`。
+    /// 第二个值用来区分「文件被删了」和「本来就没有这首歌」。
+    fn lookup(&self, cands: &[String]) -> (Option<LocalHit>, bool) {
+        let mut had_candidate_path = false;
+        for c in cands {
+            let Some(path) = self.files.get(c.as_str()) else {
+                continue;
+            };
+            had_candidate_path = true;
+            if path.is_file() {
+                return (
+                    Some(LocalHit {
+                        source: format!("local:{}", path.display()),
+                        path: path.clone(),
+                    }),
+                    true,
+                );
+            }
+        }
+        (None, had_candidate_path)
+    }
+
+    /// 建索引时记录的各层目录，现在是否仍然一致。
+    /// 任意一层 mtime 变了、目录消失或拿不到 mtime，都返回 false（触发重建）。
+    fn unchanged(&self) -> bool {
+        for (dir, expected) in &self.dirs {
+            let Some(expected) = expected else {
+                return false;
+            };
+            let Ok(meta) = std::fs::metadata(dir) else {
+                return false;
+            };
+            let Ok(now) = meta.modified() else {
+                return false;
+            };
+            if now != *expected {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+fn index_cache() -> &'static IndexCache {
+    static CACHE: OnceLock<IndexCache> = OnceLock::new();
+    CACHE.get_or_init(IndexCache::default)
+}
+
+/// 建「归一化文件名（不含扩展名） → 路径」索引，并记录各层目录 mtime。
 ///
 /// 后写入的覆盖先写入的：同名文件时**浅层目录优先**（递归顺序保证父目录先入表）。
-fn index_dir(root: &Path) -> HashMap<String, PathBuf> {
-    let mut map: HashMap<String, PathBuf> = HashMap::new();
+fn index_dir(root: &Path) -> IndexSnapshot {
+    let mut files: HashMap<String, PathBuf> = HashMap::new();
+    let mut dirs: Vec<(PathBuf, Option<SystemTime>)> = Vec::new();
     let mut stack: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), 0)];
     let mut budget = MAX_ENTRIES;
 
@@ -150,12 +254,21 @@ fn index_dir(root: &Path) -> HashMap<String, PathBuf> {
         if depth > MAX_DEPTH {
             continue;
         }
+        let mtime = std::fs::metadata(&dir)
+            .and_then(|m| m.modified())
+            .ok();
+        dirs.push((dir.clone(), mtime));
+
         let Ok(entries) = std::fs::read_dir(&dir) else {
+            // 读不了就把本层标记为「不可信」，下次 miss 强制重建，避免永久缓存空结果。
+            if let Some(last) = dirs.last_mut() {
+                last.1 = None;
+            }
             continue;
         };
         for entry in entries.flatten() {
             if budget == 0 {
-                return map;
+                return IndexSnapshot { files, dirs };
             }
             budget -= 1;
             let path = entry.path();
@@ -178,10 +291,10 @@ fn index_dir(root: &Path) -> HashMap<String, PathBuf> {
                 continue;
             }
             // 深度更浅的优先：只在键不存在时插入
-            map.entry(key).or_insert(path);
+            files.entry(key).or_insert(path);
         }
     }
-    map
+    IndexSnapshot { files, dirs }
 }
 
 /// 读一个歌词文件的文本（自动处理 UTF-8 BOM / UTF-16 BOM / GBK 兜底）。
@@ -363,6 +476,147 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&a);
         let _ = std::fs::remove_dir_all(&b);
+    }
+
+    fn cache_test_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "barline_locate_index_{tag}_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// 命中时复用同一份索引快照，不能每次切歌都重新遍历目录。
+    #[test]
+    fn index_cache_reuses_hit_without_rebuild() {
+        let dir = cache_test_dir("reuse");
+        let file = dir.join("周杰伦 - 晴天.lrc");
+        std::fs::write(&file, "[00:01.00]x").unwrap();
+
+        let cache = IndexCache::default();
+        let cands = candidates(&track("晴天", "周杰伦"));
+        let first = cache.find(&dir, &cands).expect("首次应命中");
+        let first_snapshot = cache.cached(&dir).expect("首次应写缓存");
+        let second = cache.find(&dir, &cands).expect("第二次应命中");
+        let second_snapshot = cache.cached(&dir).expect("第二次应保留缓存");
+
+        assert_eq!(first.path, second.path);
+        assert!(
+            Arc::ptr_eq(&first_snapshot, &second_snapshot),
+            "连续命中不应重建索引"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 真 miss（目录 mtime 没变）不能每次都重建；否则没本地文件的歌照样卡。
+    #[test]
+    fn index_cache_keeps_true_miss_without_rebuild() {
+        let dir = cache_test_dir("miss");
+        let cache = IndexCache::default();
+        let cands = vec![String::from("不存在的歌")];
+
+        assert!(cache.find(&dir, &cands).is_none());
+        let first = cache.cached(&dir).expect("miss 也应缓存空索引");
+        assert!(cache.find(&dir, &cands).is_none());
+        let second = cache.cached(&dir).expect("miss 后仍应有缓存");
+        assert!(
+            Arc::ptr_eq(&first, &second),
+            "未变化的空目录不应被反复扫描"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 新增文件会改变目录 mtime，下一次 miss 必须重建并命中。
+    #[test]
+    fn index_cache_sees_new_file_after_directory_change() {
+        let dir = cache_test_dir("new_file");
+        let cache = IndexCache::default();
+        let cands = vec![String::from("新歌")];
+
+        assert!(cache.find(&dir, &cands).is_none());
+        let before = cache.cached(&dir).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("新歌.lrc"), "[00:01.00]x").unwrap();
+
+        let hit = cache.find(&dir, &cands).expect("新增文件后应命中");
+        let after = cache.cached(&dir).unwrap();
+        assert!(hit.path.ends_with("新歌.lrc"));
+        assert!(
+            !Arc::ptr_eq(&before, &after),
+            "目录变化后必须换一份新索引"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 缓存里的路径被删除后，不能继续返回一个不存在的文件。
+    #[test]
+    fn index_cache_rebuilds_when_cached_path_disappears() {
+        let dir = cache_test_dir("deleted");
+        let file = dir.join("会被删掉.lrc");
+        std::fs::write(&file, "[00:01.00]x").unwrap();
+        let cache = IndexCache::default();
+        let cands = vec![String::from("会被删掉")];
+
+        assert!(cache.find(&dir, &cands).is_some());
+        let before = cache.cached(&dir).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::remove_file(&file).unwrap();
+
+        assert!(cache.find(&dir, &cands).is_none());
+        let after = cache.cached(&dir).unwrap();
+        assert!(
+            !Arc::ptr_eq(&before, &after),
+            "文件消失后必须重建索引"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 只改文件内容不动目录结构：索引继续命中，但读到的必须是新内容。
+    #[test]
+    fn index_cache_still_reads_edited_file_content() {
+        let dir = cache_test_dir("edited");
+        let file = dir.join("手改歌词.lrc");
+        std::fs::write(&file, "[00:01.00]旧").unwrap();
+        let cache = IndexCache::default();
+        let cands = vec![String::from("手改歌词")];
+
+        let first = cache.find(&dir, &cands).expect("首次应命中");
+        let before = cache.cached(&dir).unwrap();
+        std::fs::write(&file, "[00:01.00]新").unwrap();
+        let second = cache.find(&dir, &cands).expect("改内容后仍应命中");
+        let after = cache.cached(&dir).unwrap();
+
+        assert_eq!(first.path, second.path);
+        assert!(Arc::ptr_eq(&before, &after), "只改内容不应重建目录索引");
+        assert_eq!(
+            read_text(&second.path).as_deref(),
+            Some("[00:01.00]新"),
+            "命中索引后必须重新读文件，不能返回旧正文"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 递归子目录里新增文件也要能被 mtime 指纹发现。
+    #[test]
+    fn index_cache_sees_new_file_in_nested_directory() {
+        let dir = cache_test_dir("nested");
+        let sub = dir.join("子目录");
+        std::fs::create_dir_all(&sub).unwrap();
+        let cache = IndexCache::default();
+        let cands = vec![String::from("深处的新歌")];
+
+        assert!(cache.find(&dir, &cands).is_none());
+        let before = cache.cached(&dir).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(sub.join("深处的新歌.lrc"), "[00:01.00]x").unwrap();
+
+        let hit = cache.find(&dir, &cands).expect("子目录新增文件后应命中");
+        let after = cache.cached(&dir).unwrap();
+        assert!(hit.path.ends_with("深处的新歌.lrc"));
+        assert!(!Arc::ptr_eq(&before, &after), "子目录变化也必须刷新索引");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// v2.0.0：默认下载目录（空路径）解析到 `<数据目录>\lyrics`，不写死盘符。
