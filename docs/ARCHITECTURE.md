@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档 | `docs/ARCHITECTURE.md` |
-| 版本 | 文档基线 v1.0；2026-12-10 同步至产品 **v1.23.0**（G2 自启默认、G3 关闭窗口设置、G4 滚轮钩子线程；详见 `progress.md` §1.1 与 §13.13–§13.15） |
+| 版本 | 文档基线 v1.0；2026-12-11 同步至产品 **v2.0.0**（G1 日志根、G2 配置根、G3 更新包、G4 歌词目录双类型、G5 拖拽排序；详见 `progress.md` §1.1 与 §13.16–§13.20） |
 | 作者 | 高见远（架构师） |
 | 上游输入 | `docs/PRD.md`（543 行 / 30 条需求 / P0 16 条） |
 | 下游产出 | `docs/TASKS.md`（20 个任务 / 5 个里程碑） |
@@ -3010,6 +3010,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **落盘键**：`lyrics.dirs_reorder`，value = 按新顺序排列的**解析后绝对路径**数组（前端不拼路径，直接用 `state.lyricsDirs` 给的 `path`）。
 - **重排规则**（`LyricsConfig::reorder_dirs`）：按 order 逐个取走当前存在的目录；未点名的目录保持原相对顺序追加到末尾（不丢目录）；未知路径 / 空串 / 重复项忽略；最后照例 `normalize_dirs()`，下载目录仍唯一、多余下载降级为本地。顺序即 `locate::search_dirs` 的搜索优先级。
 - **生效时机**：与 `lyrics.local_first` 一致——**切歌生效**，不强制重查当前曲目（避免为一次拖动打断正在唱的歌词）。
+- **胶囊文字居中**：`.badge` / `.dir-tag` / `.update-pill` 统一固定高度 + flex 双向居中 + UI 字体 + `line-height:1`；盒模型居中后仍有字形墨迹重心差（各文案 -0.25～-0.95px），再用亚像素 padding 做光学补偿（`.badge` `0.5px 7px 0`、`.dir-tag` `1px 7.5px 0 6.5px`、`.update-pill` `0 7.5px 0 8.5px`），实测收敛到 ±0.25px（`update-pill` ±0.45px）。
 - **测试**：`reorder_dirs_follows_given_order`、`reorder_dirs_ignores_unknown_and_missing`、`reorder_dirs_keeps_single_download`、`dirs_reorder_is_accepted_and_preserves_order`、`lyrics_dirs_drag_is_wired`。
 
 ---

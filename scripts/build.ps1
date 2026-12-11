@@ -17,7 +17,7 @@
 
 .PARAMETER Task
     cargo 子命令，默认 build。可选 build / run / check / clippy / test / clean。
-    package = release 构建 + NSIS 安装包 + .sha256（v1.16.0 / G6）。
+    package = release 构建 + NSIS 安装包（不再生成 .sha256）。
 
 .PARAMETER Profile
     debug 或 release，默认 release。

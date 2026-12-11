@@ -1,8 +1,8 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / DATA-STORAGE / 历史报告）。
-> **最后更新**：2026-12-11 · 已发布 **v1.23.0** · 进行中 **v2.0.0（G1–G4 已验收，G5 已完成待验收）** · 测试 **843 个（842 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
-> **当前卡点**：G4 已于 2026-12-11 验收通过；G5 已提交待**用户验收**。验收通过后进入 v2.0.0 收尾（bump / 出包 / 发 Release / 真机验迁移）。
+> **最后更新**：2026-12-11 · **v2.0.0 已发布**（G1–G5 全部验收）· 测试 **843 个（842 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
+> **当前状态**：工作区干净，无进行中开发任务。下一步是发版后**真机迁移复验**，以及等待用户授权的**过时/垃圾文件清理**（清单见 §3.2）。
 
 ---
 
@@ -14,12 +14,13 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 |---|---|
 | 栈 | Rust stable (MSVC，当前 1.100.1) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | 远端 `git@github.com:Yi-One1/Barline.git` · 分支 **main** |
-| 已发布版本 | **v1.23.0**（`Cargo.toml` 仍是 1.23.0，v2.0.0 **未 bump**） |
-| 版本位置 | bump 时必须同步：`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（6 处）+ `installer/barline.nsi`（3 处） |
-| 质量 | 测试 **843 个**（842 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 · release exe ≈ 1.31 MB |
+| 当前版本 | **v2.0.0**（已发布；`Cargo.toml` / `Cargo.lock` / 资源版本 / NSIS / README 全部已同步） |
+| 版本位置 | `Cargo.toml`（1 处）+ `Cargo.lock`（1 处）+ `assets/barline.rc`（4 处：`FILEVERSION` / `PRODUCTVERSION` + 两个字符串）+ `installer/barline.nsi`（3 处）+ `README.md`（版本与包名） |
+| 质量 | 测试 **843 个**（842 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 |
+| 包体 | 便携版 `barline.exe` ≈ 1.32 MB；安装包 615,089 B；便携版 1,384,448 B |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
-| 打包 | `-Task package` → 仅 `target\nsis\曲栏Barline_v<版本>_setup.exe`（**不再生成 `.sha256`**）；便携版由 `target\release\barline.exe` 改名复制；发布包放 `dist\` |
+| 打包 | `-Task package` → `target\nsis\曲栏Barline_v<版本>_setup.exe`（**不生成 `.sha256`**）；便携版由 `target\release\barline.exe` 复制；发布包放 `dist\` |
 | 版本策略 | **严格 SemVer 2.0.0**：不兼容 → MAJOR；向下兼容的新能力 / 新开关 / 新配置字段 → MINOR；问题修正 → PATCH |
 | 节奏 | 一次一组 → 全绿测试 → 单提交 → **用户真人验收** → 更新文档 → 下一组；收尾统一升版本、出包、发 Release |
 
@@ -27,10 +28,9 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 
 ## 1. 已完成事项
 
-### 1.1 v2.0.0 进行中：绿色化 + 歌词目录重构（本轮核心）
+### 1.1 v2.0.0：绿色化 + 歌词目录重构（已发布）
 
-> 用户 2026-12-11 提出 4 项诉求，拆成 5 组顺序推进。**版本号在全部收尾时统一升 v2.0.0**（配置格式与存储布局都不兼容），中间各组只做单提交、不单独发版。
-> 原诉求：① 日志别写 C 盘 ② 更新包别堆 TEMP ③ 配置根为何不能放 exe 同级 ④ 歌词目录分「本地（只读）/ 下载（唯一）」，且两类能拖动排序。
+> 用户 2026-12-11 提出 4 项诉求，拆成 5 组顺序推进。配置格式与存储布局都不兼容，全部完成后统一升 **v2.0.0**。
 
 | 组 | 内容 | 提交 | 状态 |
 | --- | --- | --- | --- |
@@ -38,12 +38,12 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | **G2** | 配置根改到 `<exe 同级>\config.json`（不可写回退 C 盘），老配置静默迁移，卸载时问保留 | `ae8f1c0` + `d8238a4`（预览跳过迁移补丁） | ✅ 已验收 |
 | **G3** | 更新包改到 `<exe 同级>\temp\`，启动期清理旧目录 + 安装器尽力删 | `78ab677` | ✅ 已验收 |
 | **G4** | 歌词目录分 `local`（只读）/ `download`（唯一落盘），配置 2→3 + 老数据迁移 + 列表 UI | `fc42fc1` | ✅ 已验收 |
-| **G5** | 列表拖拽排序（Pointer Events + 落点指示），顺序 = 搜索优先级 | `81431ff` + 返工 | ⚠️ **已完成，待验收** |
+| **G5** | 列表拖拽排序（Pointer Events + 落点指示），顺序 = 搜索优先级；手柄与胶囊居中返工 | `81431ff` + `24af6a5` + `7b47e80` | ✅ 已验收 |
 
 **G1 关键实现**
 - `log::initial_path()` = `default_data_dir()/barline.log`。默认数据目录不依赖配置、启动早期即可算出，所以**第一条日志就落数据目录**，C 盘零写入。
 - `log::relocate` 内部的搬迁改为 `move_logs`：**目标已存在 → 追加合并后删源**（v1.x 是「两份都保留」跳过，导致每次启动往 `%LOCALAPPDATA%` 追加十几行、永不搬迁）。
-- 启动第 2 行日志改为 `配置根=… 日志=…`（原来是 `数据目录=` 实际打的却是配置根，容易看错）。
+- 启动第 2 行日志改为 `配置根=… 日志=…`（原来打的是配置根，容易看错）。
 - 新增 6 条测试（日志根契约 1 + 搬迁合并/净搬/空源/同目录幂等/缺源 5）。
 
 **G2 关键实现**
@@ -70,7 +70,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 - `normalize_dirs()`：丢空路径的 local / 大小写不敏感去重 / **保证有且只有一个 download**（多余的降级为 local）/ 一个都没有就补默认。手改 json 塞两个也不会乱。
 - `migrate_dirs()`：旧 `local_dirs` 按原顺序变 local，**插在下载目录之前**（用户手放的 `.lrc` 优先于程序下载的，与 v1.x 语义一致）。
 - 旧字段 `local_dirs` 用 `#[serde(rename = "local_dirs", default, skip_serializing)]` 收进 `legacy_local_dirs`：**只读不写**，迁移后从配置里彻底消失。
-- 配置 `CURRENT_VERSION` 2 → 3。降级警告已写进代码注释：v1.23 及更早读 version=3 会读不到 `local_dirs`，表现为「歌词目录全丢」但不崩，`.bak` 可回溯。
+- 配置 `CURRENT_VERSION` 2 → 3。降级警告：v1.23 及更早读 version=3 会读不到 `local_dirs`，表现为「歌词目录全丢」但不崩，`.bak` 可回溯。
 - 搜索：`locate::search_dirs(&[LyricDir])` 严格按列表顺序，**不再隐式追加 `<exe>\lyrics`**（该目录彻底废弃：不读、不写、不主动删）。
 - 落盘：`writeback::save(track, Option<&Path>, lyrics)`，目标是**下载目录本身**，不再套 `Barline\` 子目录；用户目录一个字节都不写。`Skip::NoDir` = 没有下载目录（理论上 normalize 后不会发生）。
 - 历史污染清理：`storage::migrate_legacy_writeback` 把 `<本地目录>\Barline\*.lrc` 一次性搬到下载目录、删空目录；靠 `legacy_writeback_migrated` 标记**只做一次**（避免以后误搬用户自建的 `Barline` 目录）。
@@ -83,11 +83,10 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 - bridge 新增 `lyrics.dirs_reorder`：只认数组，非字符串元素丢弃；非数组 / 空数组 / 全无效 → `false`（不落盘、不回推）。
 - 设置页 `renderDirs()` 已接线：行首六点握把 `pointerdown` → `setPointerCapture`；4px 死区；按行中点算插入位，`.drop-line` 强调色横线标落点；`pointercancel` / `lostpointercapture` 回滚；顺序没变不发消息。
 - 顺序 = 搜索优先级；生效时机与 `lyrics.local_first` 一致——**切歌生效**，不强制重查当前曲目。
-- 文案：`lyrics.dirs.drag` 中英都去掉「即将可用 / coming soon」。
-- **验收返工（2026-12-11 用户反馈）**：① 手柄从 11px `⋮⋮` 改成 20×22 命中区 + CSS 六点握把（2×3 圆点，不依赖字体字形）；② `badge` / `dir-tag` / `update-pill` 三个胶囊统一「固定 18/20px 高 + flex 双向居中 + UI 字体 + `line-height:1`」——原来继承列表行的 Consolas，中文走回退字体、基线偏高，看起来不居中。
+- **验收返工（2026-12-11）**：① 手柄从 11px `⋮⋮` 改成 20×22 命中区 + CSS 六点握把（2×3 圆点，不依赖字体字形）；② `badge` / `dir-tag` / `update-pill` 三个胶囊统一「固定 18/20px 高 + flex 双向居中 + UI 字体 + `line-height:1`」；③ 字体墨迹重心测量后做亚像素光学补偿：`.badge` `padding: 0.5px 7px 0`、`.dir-tag` `padding: 1px 7.5px 0 6.5px`、`.update-pill` `padding: 0 7.5px 0 8.5px`，实测收敛到 ±0.25px（`update-pill` ±0.45px）。
 - 新增 5 条测试（config 3 + bridge 1 + HTML 契约 1）；返工再 +1（手柄尺寸/握把/三胶囊居中契约）。
 
-### 1.2 上一版 v1.23.0（已发布，v2.0.0 的基线）
+### 1.2 上一版 v1.23.0（v2.0.0 的基线）
 
 | 组 | 内容 | 提交 |
 | --- | --- | --- |
@@ -95,9 +94,6 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | G2 | 开机自启动默认改为开启（只对新配置生效）；启动期把 Run 项与配置对齐，预览构建跳过 | `af8927f` |
 | G3 | 设置「通用 → 关闭窗口时」两档（隐藏到托盘 / 退出程序）；× / Esc / Alt+F4 统一分流 | `e40447b` |
 | G4 | 小组件右键卡鼠标约 0.5s：`WH_MOUSE_LL` 从 UI 线程搬到专用钩子线程 | `15494f4` |
-
-- 版本判定：新增「关闭窗口时」开关与配置字段 → MINOR → v1.23.0；G4 的 bug 修复随同版发布。
-- 已出包并发布 GitHub Release（见 §4.3）。
 
 ### 1.3 历史版本（精简）
 
@@ -115,6 +111,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | v1.20.0 | 小组件 / 托盘右键统一为自绘 Win11 jump list flyout |
 | v1.21.0 / v1.21.1 | 设置页改造：品牌名、总开关、三卡合一、页面级恢复默认；仓库改名元数据补丁 |
 | v1.22.0 | 媒体筛选交互修正：白名单空名单 = 不接管；删手动输入；总开关关闭整页压暗 |
+| v1.23.0 | 自启默认开启、关闭窗口设置、右键菜单卡鼠标修复 |
 
 > 历史阶段报告（`docs/ARCH-G7-*`、`docs/PRD-G7-*`、`docs/ARCH-v1.8.0-*`、`docs/PRD-v1.8.0-*`、`docs/M1–M4-REPORT.md`、`docs/QA-M*-REPORT.md`、`docs/spike-taskbar-child-2026-11-22.md`）是存档，只作追溯；`docs/TASKS.md` 文首已标注「历史规划文档（存档）」。
 
@@ -164,7 +161,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 19. **自启对齐**：`general.autostart=true` 且 Run 项不可用（缺失 / 指向别处 / 缺 `--autostart`）时启动期补写一次；`false` 时绝不主动删除；`BARLINE_PREVIEW=1` 一律跳过。
 20. **关闭窗口**：唯一分流点 `App::on_settings_close_request`。`hide` → 只销毁设置窗、释放 WebView2，进程留托盘；`quit` → 关窗后 `Effect::Quit`。二次确认只在切换设置时弹一次。
 21. **低级钩子的宿主线程**：`WH_MOUSE_LL` 回调由安装它的线程取消息执行，必须有自己的消息循环，不能寄生 UI 线程；卸载用 `PostThreadMessageW(WM_QUIT)` + `join`，**先 `PeekMessageW` 建队列、再登记线程 id**。
-22. **预览构建的隔离（v2.0.0 新增）**：`BARLINE_PREVIEW=1` 时，配置迁移跳过、自启对齐跳过。预览版与正式版**共用同一份源码、不同配置根**，任何会改动用户真实数据的迁移都必须在预览下短路。
+22. **预览构建的隔离（v2.0.0）**：`BARLINE_PREVIEW=1` 时，配置迁移跳过、自启对齐跳过。预览版与正式版**共用同一份源码、不同配置根**，任何会改动用户真实数据的迁移都必须在预览下短路。
 
 ### 2.3 已废弃 / 明确禁止（别重犯）
 
@@ -181,6 +178,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 11. 菜单动画是 UI 线程上的同步 `sleep`（180 / 110ms）；`WH_MOUSE_LL` 钩子本体**必须**跑在专用线程，菜单期间仍按 §2.6 摘钩子。
 12. **打包永远不再生成 `.sha256`**；发布资产只出 `_setup.exe` 与 `_portable.exe`。
 13. **别再把 `<exe 同级>\lyrics` 当成默认歌词目录**：v2.0.0 起该目录彻底废弃（不读、不写、不主动删），默认下载目录是 `<数据目录>\lyrics`。旧测试里断言 `dir.join("Barline")` 的写法已全部改写，别按旧代码回滚。
+14. **自动更新资产名必须保持 `_setup` 下划线**：`src/update.rs::asset_name` 精确匹配 `Barline_v{version}_setup.exe`；改成 `-setup` 会让 v1.23.0 及更早版本找不到新包。
 
 ### 2.4 发 Release 的正确顺序
 
@@ -203,7 +201,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - **MINOR**：向下兼容的功能性新增（新增能力 / 开关项 / 配置字段，默认行为不变）。
 - **MAJOR**：不兼容变更（配置格式不兼容、数据目录布局变更、已验收交互契约改变、最低系统要求提升）。
 - 预发布与构建元数据本项目不使用，发布即正式版。
-- **本轮判定**：G1–G5 全部完成后统一升 **v2.0.0**（配置根位置、更新包位置、配置格式 2→3、歌词目录语义均不兼容），中间 5 个 commit 不单独发版。
+- **v2.0.0 判定**：配置根位置、更新包位置、配置格式 2→3、歌词目录语义均不兼容 → MAJOR；G1–G5 统一随 v2.0.0 发布。
 
 ### 2.6 右键菜单铁律（G4 五轮、G5 三轮实证）
 
@@ -216,7 +214,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 7. **换位置重开**：`show_menu_at` 直接 `close_now(旧句柄)` 再按新锚点开新的。
 8. **滚轮钩子**：菜单动画在 UI 线程同步跑，`WH_MOUSE_LL` 必须独立线程；菜单期间仍摘钩子，`menu_open` 时 `ensure_wheel_hook` 直接返回，`on_menu_done` 按指针位置重挂。
 
-### 2.7 v2.0.0 专项决策（本轮新增，改动前必看）
+### 2.7 v2.0.0 专项决策（改动前必看）
 
 | 决策 | 结论 | 理由 / 代价 |
 |---|---|---|
@@ -238,32 +236,21 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ## 3. 未完成的待办
 
-### 3.1 G5：已完成，待用户验收（下一步）
+### 3.1 发版后真机迁移复验（唯一必须人工做的）
 
-**验收步骤（预览版）**
-1. 跑根目录 `1. 一键启动预览.bat`（设置页 HTML 是编译期内嵌，必须重建才生效）。
-2. 打开设置 → 歌词：列表里应有「本地目录 + 下载目录」两行；想测插入到中间，先随便加一个本地目录。
-3. 按住行首的六点握把拖动：应有强调色横线指示落点；松手后顺序立即变化。
-4. 顺带看胶囊标签（本地 / 下载 / 已在名单内 / 标题栏「新版本」）：文字应上下左右居中，不再偏高或贴边。
-4. 检查 `target\release\config.json` 的 `dirs` 数组顺序与界面一致；下载目录仍只有一条。
-5. 原地按下再松开（不移动）不应改配置；关掉设置再开，顺序保留。
-6. 切歌验证搜索优先级按新顺序（可选：某本地目录放同名 `.lrc`，拖到第一后切歌应命中它）。
+预览版走 `PreviewSkip`，验不到正式迁移。安装 v2.0.0 安装版后首次启动应确认：
 
-**实现口径（供复核）**
-- 键：`lyrics.dirs_reorder`，value = 路径数组（解析后的绝对路径），不是 index 数组。
-- 未点名目录不丢：按原相对顺序补末尾；未知路径 / 空串 / 重复项忽略。
-- 不强制重查当前曲目：与 `lyrics.local_first` 一致，切歌生效。
-- 下载目录可拖、不可删；`normalize_dirs()` 保证「有且只有一个 download」。
+1. `%LOCALAPPDATA%\Barline\config.json` 被复制到安装目录（`D:\10_Apps\Installed\曲栏Barline\Barline\config.json`），旧文件改名为 `config.json.migrated-<时间戳>.bak`；
+2. 旧本地歌词目录 `E:\30_Media\Music\LX Music\Barline\*.lrc`（10 个）被搬到 `<安装目录>\data\lyrics`，空的 `Barline\` 子目录删除；
+3. `<安装目录>\data\barline.log` 第一条日志出现，C 盘旧日志不再增长；
+4. 设置页歌词列表里 local 目录在前、download 唯一，拖拽顺序可保存；
+5. 关于页能检查到 v2.0.0，安装版自动更新资产名匹配 `Barline_v2.0.0_setup.exe`。
 
-### 3.2 v2.0.0 收尾（G5 验收通过后）
+> 迁移只做一次（`legacy_writeback_migrated=true`）。若需重演，先备份配置，把该标记改回 `false`、`version` 改回 2，再重建 `Barline\` 子目录与 `.lrc` 靶子。
 
-1. 全量 `-Task test` + `-Task clippy`，确认 0 警告。
-2. **bump 版本到 2.0.0**：`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（6 处）+ `installer/barline.nsi`（3 处）。
-3. `-Task package` 出包 → `dist\` 放 `曲栏Barline_v2.0.0_setup.exe` 与 `_portable.exe`。
-4. 写 RELEASE-NOTES（重点：配置根搬家、更新包搬家、歌词目录双类型、**升级时老配置与老歌词的迁移行为**、降级风险）。
-5. tag + push + `gh release create`（顺序见 §2.4）。
-6. **发版后必须手工验一次真实迁移**：安装版首启会把 `%LOCALAPPDATA%\Barline\config.json` 复制到 exe 同级并改名 `.bak`，把 `E:\30_Media\Music\LX Music\Barline\*.lrc`（10 个）搬进 `<安装目录>\data\lyrics`。预览版验不到这段（`PreviewSkip`）。
-7. 收尾时同步 `docs/PRD.md` 版本基线、`README.md` 版本与包体、`docs/ARCHITECTURE.md` 版本头。
+### 3.2 清理清单（等待用户授权）
+
+已在 `dist\`、`target\`、`%TEMP%`、`assets\screenshots\` 发现可清理项；**未授权前一个都不删**。完整清单与建议在交付说明里给出，执行时按批准项逐条删除，不碰 `%LOCALAPPDATA%\Barline` 的真实运行数据。
 
 ### 3.3 会话音量（暂禁用）
 
@@ -282,7 +269,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 2. **卡顿续查（剩一件）**：`tick.probe`（每秒 `SHAppBarMessage`）偶发 24ms，缺真机证据不盲改。
 3. **持续「报时长不报位置」播放器守卫**：连续 N 次 `(0,D)` 视为不报位置；当前日志 0 命中，等真机撞上再加。
 4. **配置导出 / 导入开关**：`config.json` 是唯一需要备份的文件，可做成 MINOR 新功能，单独立项。
-5. **`%TEMP%` 清理**：9 个 v1.16–v1.23 老更新包目录已在 2026-12-11 用户批准后删除；另发现 30 个 `barline-update-test-*` 空目录（单测残留、0 字节），待用户点头一并清。
+5. **`%TEMP%` 单测残留**：30 个 `barline-update-test-*` 空目录，待用户点头一并清。
 
 ### 3.6 已裁决不再议
 
@@ -303,11 +290,10 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - **数据目录可能已被用户改到自定义路径**，日志跟在那里。v2.0.0 起**第一条日志就写数据目录**，默认 `<exe 同级>\data\barline.log`。排查前先确认日志在哪：读 `barline.log` 里那行 `构建：… 配置根=… 日志=…`。
 - **配置根**（v2.0.0 起）默认 `<exe 同级>\config.json`；exe 目录不可写才回退 `%LOCALAPPDATA%\Barline`。老配置迁移后旧文件改名 `config.json.migrated-<时间戳>.bak`，**不删**。
 - **`%LOCALAPPDATA%\Barline\barline.log` 是 v2.0.0 之前的残片**（10.6 KB / 15 次启动记录），G1 起不再增长，可手动删。
-- **日志是追加写、不是每次新建**：验收时别用「第 2 行」当判据，要用「最后一条 `构建：`」——
+- **日志是追加写、不是每次新建**：验收时别用「第 2 行」当判据，要用「最后一条 `构建：`」：
   ```powershell
   Select-String -Path "<日志路径>" -Pattern "构建：" | Select-Object -Last 1 | ForEach-Object { $_.Line }
   ```
-  G2 验收时就因为这条判据写错，把四天前的历史内容当成了本次输出（差点误判成 bug）。
 - 构建用 PowerShell 7 跑 `build.ps1`；Bash 里调 powershell 会被安全策略拦。
 - 若 `build.ps1` 报 `NativeCommandError`，手工注入 MSVC 环境（`PATH` / `LIB` / `INCLUDE` + 显式 `CC` / `CXX` 绝对路径）。
 - `git worktree` 检出 `.ps1` 会触发 working-tree-encoding 转码失败；重建历史包用「detached checkout → build → 拷 exe → 回 main」。
@@ -343,8 +329,9 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 4.3 发布包现状
 
-- **最新 Release**：`https://github.com/Yi-One1/Barline/releases/tag/v1.23.0`（tag `v1.23.0` → `f98bf43`；资产 `Barline_v1.23.0_setup.exe` 602,943 B / `Barline_v1.23.0_portable.exe` 1,351,168 B）。**v2.0.0 尚未发版。**
-- **`dist\`（唯一发布目录）**：v1.23.0 为 `曲栏Barline_v1.23.0_setup.exe` 与 `曲栏Barline_v1.23.0_portable.exe`，另有 v1.1.10 起的历史包与 `RELEASE-NOTES-*.md`。发布校验统一用 GitHub Release 资产自带 digest，**不生成/上传 `.sha256`**；无后缀 exe 自 v1.21.0 起不再产出。
+- **最新 Release**：`https://github.com/Yi-One1/Barline/releases/tag/v2.0.0`（tag `v2.0.0`；资产 `Barline_v2.0.0_setup.exe` 615,089 B / `Barline_v2.0.0_portable.exe` 1,384,448 B）。
+- **上一版**：`v1.23.0`（tag → `f98bf43`；资产 602,943 B / 1,351,168 B）。
+- **`dist\`（唯一发布目录）**：v2.0.0 为 `曲栏Barline_v2.0.0_setup.exe` 与 `曲栏Barline_v2.0.0_portable.exe`，另有 v1.1.10 起的历史包与 `RELEASE-NOTES-*.md`。发布校验统一用 GitHub Release 资产自带 digest，**不生成/上传 `.sha256`**；无后缀 exe 自 v1.21.0 起不再产出。
 - `v1.14.0`–`v1.14.2` 是图标功能的中间构建物，**不是有效发布包**。
 - ⚠️ `v1.0.0`、`v1.1.0`–`v1.1.9` 已不在磁盘（早前清理误删，目录在 `.gitignore` 内无法恢复）。
 - exe 哈希不可复现，不作身份凭证；交付身份写「源码全文件 + 字节数 + 资源版本」。
@@ -360,7 +347,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 4.5 预览验收环境现状（新对话必读，别照旧步骤验收）
 
-**G4 已于 2026-12-11 验收通过**；本节保留为预览环境说明与迁移靶子重置方法（发版后真机复验可参考）。
+**G5 已于 2026-12-11 验收通过**；本节保留为预览环境说明与迁移靶子重置方法（发版后真机复验可参考）。
 
 预览目录 `G:\50_Dev\Projects\Active\Barline\target\release\` 现在**不是干净状态**：
 
@@ -385,20 +372,26 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 4.7 文档维护记录
 
-- **2026-12-11（本轮）**：G1–G4 每组提交时同步了 `README.md`、`progress.md`、`docs/ARCHITECTURE.md`（§13.16 日志根 / §13.17 配置根 / §13.18 更新包 / §13.19 歌词目录双类型 / §14.1 配置持久化 / §14.7 日志）、`docs/DATA-STORAGE.md`（数据落点清单，问题 1/2/3 已标记修复）。本次交接前重写了 `progress.md` 全文。G5 提交同步：`docs/ARCHITECTURE.md` 新增 §13.20（拖拽排序）、`README.md` 补「按住六点握把拖动」说明、本文件记 G4 验收与测试数 843（含返工 +1）。
-- **2026-12-10**：`progress.md` 按「已完成 / 关键决策 / 未完成待办」重组，压缩历史版本明细；`docs/PRD.md` 版本基线；`docs/ARCHITECTURE.md` 版本头与线程清单。
+- **2026-12-11（v2.0.0 收尾）**：`progress.md` 重写为 v2.0.0 交接版，删除 G5 验收步骤与过程细节，保留已完成 / 关键决策 / 未完成待办 / 踩坑；`README.md` 升 v2.0.0、补「v2.0.0 升级须知」与拖拽排序说明；`docs/ARCHITECTURE.md` 版本头同步 v2.0.0；`docs/PRD.md`、`docs/DATA-STORAGE.md` 版本基线同步；`scripts/build.ps1` 注释去掉过期的 `.sha256`。
 - **跳过（历史存档，不与现行实现同步）**：`docs/TASKS.md`、`docs/ARCH-G7-*`、`docs/PRD-G7-*`、`docs/ARCH-v1.8.0-*`、`docs/PRD-v1.8.0-*`、`docs/M1–M4-REPORT.md`、`docs/QA-M*-REPORT.md`、`docs/spike-taskbar-child-2026-11-22.md`、`docs/class-diagram.mermaid` / `sequence-diagram.mermaid`。
-- **待清理**：根目录 `assets/screenshots/` 两张 v1.19.0 旧截图（未被引用）；`dist\` 中 v1.21.0 以前的无后缀 exe 与中间构建物（需用户批准）。
+- **待清理（需用户授权）**：根目录 `assets/screenshots/` 两张 v1.19.0 旧截图（未被引用）；`dist\` 中 v1.21.0 以前的无后缀 exe 与中间构建物；`%TEMP%` 测试残留。
+
+### 4.8 仓库体检记录（2026-12-11）
+
+- tracked 文件 118 个，无 >500KB 大文件；`dist\`、`target\`、`.workbuddy/memory/` 均在 `.gitignore` 内，不会入库。
+- 未发现密钥、token、本机个人路径；`src/storage.rs` 里的 `C:\Users\me\...` 是测试用假路径。
+- 唯一可疑 tracked 资产：`assets/screenshots/settings.png`、`assets/screenshots/widget.png`（v1.19.0 旧截图，README 当前未引用），列入待清理。
+- 远端 `origin` 为 SSH；`gh` 已登录 `Yi-One1`，token scopes 含 `repo`、`workflow`。
 
 ---
 
 ## 5. 接手须知（新对话从这里开始）
 
-1. 先读本文件；`git status` / `git log --oneline -8` 确认干净与进度。当前 HEAD 应为 G5 的提交（`git log -1` 看主题），工作区干净。
+1. 先读本文件；`git status` / `git log --oneline -8` 确认干净与进度。当前应停在 v2.0.0 发布提交（`git log -1` 看主题）。
 2. 检查 `gh auth status` 与 `git remote -v`；推送优先 SSH。
-3. **当前唯一卡点**：G5 已完成待用户验收（步骤见 §3.1）。通过后进入 v2.0.0 收尾（§3.2），动手前确认一句。
+3. **发版后第一件事**：按 §3.1 做真实迁移复验；预览版验不到正式迁移。
 4. 按用户新任务分组推进；每组「实现 → 补测试 → 跑 `-Task test` + `-Task clippy` → 更新文档 → 单提交 → 停下给验收步骤」，用户说「没问题」再做下一组。
 5. 工程师不启动 exe、不动 `dist\`、不 commit；提交、出包、发布归主理人。
 6. 用户报「没反应 / 卡顿」类问题：**先读日志**（§4.2）+ 设计对照实验，别先改代码；菜单相关问题先读 §2.6。
 7. 验收判据写之前先想清楚「这个文件是追加写还是每次新建」——§4.1 有踩过的坑。
-8. 收尾：全量 `test` + `clippy`，同步文档，bump v2.0.0、出包、发 Release（顺序见 §2.4），发版后手工验真实迁移（§3.2 第 6 条）。
+8. 收尾：全量 `test` + `clippy`，同步文档，bump 版本、出包、发 Release（顺序见 §2.4），发版后手工验真实迁移（§3.1）。
