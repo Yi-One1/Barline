@@ -401,7 +401,6 @@ impl Default for VolumeConfig {
             wheel_enabled: true,
             scope: VolumeScope::System,
             step: 0.02,
-            hud_ms: 1200,
         }
     }
 }

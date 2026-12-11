@@ -1171,8 +1171,6 @@ pub struct VolumeConfig {
     pub scope: VolumeScope,
     /// 每格步进：0.01 / 0.02 / 0.05
     pub step: f32,
-    /// HUD 停留时长（毫秒）：800 / 1200 / 2000
-    pub hud_ms: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1801,7 +1799,7 @@ sequenceDiagram
 
     U->>W: WM_MOUSEWHEEL
     W->>A: WidgetInput::Wheel{delta}
-    A->>A: hover = VolumeHud, volume_hud_left_ms = 1200
+    A->>A: hover = VolumeHud, volume_hud_left_ms = 1500
     A->>M: Effect::Media(SetPaused) / WASAPI 音量直调（无 Mute 命令）
     A->>H: Effect::Redraw（HUD 浮层）
 ```

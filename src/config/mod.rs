@@ -383,8 +383,6 @@ pub struct VolumeConfig {
     /// 取整后设置页与 config.json 里都存干净值；内存里的 f32 不动。
     #[serde(serialize_with = "serialize_step_percent")]
     pub step: f32,
-    /// HUD 停留时长（毫秒）：600 / 1200 / 2000
-    pub hud_ms: u32,
 }
 
 /// `volume.step` 序列化钩子：按 0.01 粒度取整（v1.1.10 问题 5）。
@@ -1021,10 +1019,22 @@ mod tests {
         assert_eq!(back.appearance.idle_mode, cfg.appearance.idle_mode);
         assert_eq!(back.lyrics.enabled, cfg.lyrics.enabled);
         assert_eq!(back.volume.step, cfg.volume.step);
-        assert_eq!(back.volume.hud_ms, cfg.volume.hud_ms);
         assert_eq!(back.hotkeys.play_pause, cfg.hotkeys.play_pause);
         assert_eq!(back.hotkeys.mute, cfg.hotkeys.mute);
         assert_eq!(back.general.language, cfg.general.language);
+    }
+
+    /// **v2.2.0 向后兼容**：`volume.hud_ms` 已删除（提示停留改为固定 1.5s）。
+    ///
+    /// 旧 config.json 里仍带着这个键时，serde 必须照常加载、忽略未知字段——
+    /// 不能因为一个废弃键就整份配置回退默认（那会把用户的音量范围/步进全清掉）。
+    #[test]
+    fn legacy_volume_hud_ms_is_ignored() {
+        let old = r#"{"version":3,"volume":{"wheel_enabled":true,"scope":"current_player","step":0.05,"hud_ms":2000}}"#;
+        let cfg: Config = serde_json::from_str(old).expect("旧配置必须能反序列化");
+        assert!(cfg.volume.wheel_enabled);
+        assert_eq!(cfg.volume.scope, VolumeScope::CurrentPlayer);
+        assert!((cfg.volume.step - 0.05).abs() < 1e-6);
     }
 
     /// **v1.13.0 向后兼容（关键）**：v1.12.0 及更早的 config.json 没有 `media.mode`。

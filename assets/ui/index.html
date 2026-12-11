@@ -1003,14 +1003,6 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
             <button type="button" role="radio" aria-checked="false" data-value="0.1">10%</button>
           </div></div>
         </div>
-        <div class="row">
-          <div><div class="label" data-i18n="volume.hud">提示停留</div></div>
-          <div class="right"><div class="seg" data-seg="volume-hud" role="radiogroup" aria-label="提示停留">
-            <button type="button" role="radio" aria-checked="true" data-value="600">0.6s</button>
-            <button type="button" role="radio" aria-checked="false" data-value="1200">1.2s</button>
-            <button type="button" role="radio" aria-checked="false" data-value="2000">2.0s</button>
-          </div></div>
-        </div>
         </div>
       </div>
     </section>
@@ -1388,7 +1380,7 @@ const I18N = {
     "volume.wheel": "音量调节",
     "volume.scope": "调节范围", "volume.scope.desc": "系统音量会改变整机音量；当前播放器只改正在发声的那个应用。",
     "volume.scope.system": "系统音量", "volume.scope.current": "当前播放器",
-    "volume.step": "每次步进", "volume.hud": "提示停留",
+    "volume.step": "每次步进",
     "hotkeys.sub": "在任意前台应用下生效；点「更改」后按下组合键即可改绑。",
     "hotkeys.enabled": "全局快捷键", "hotkeys.list": "按键绑定",
     "hotkeys.hint": "冲突项会标红，但不会生效。",
@@ -1537,7 +1529,7 @@ const I18N = {
     "volume.wheel": "Volume adjustment",
     "volume.scope": "Scope", "volume.scope.desc": "System volume changes everything; Current player only changes the app that is playing.",
     "volume.scope.system": "System", "volume.scope.current": "Current player",
-    "volume.step": "Step", "volume.hud": "HUD duration",
+    "volume.step": "Step",
     "hotkeys.sub": "Works in any foreground app. Click Change, then press the combo.",
     "hotkeys.enabled": "Global hotkeys", "hotkeys.list": "Bindings",
     "hotkeys.hint": "Conflicts are highlighted but won't fire.",
@@ -2515,7 +2507,6 @@ function render() {
   document.getElementById("wheel-enabled").checked = c.volume.wheel_enabled;
   setSegValue("volume-scope", c.volume.scope);
   setSegValue("volume-step", String(c.volume.step));
-  setSegValue("volume-hud", String(c.volume.hud_ms));
   syncVolumeDeps();   // v1.21.0（G4 回修）：主开关状态回推后重贴置灰态（幂等）
 
   // 媒体筛选（v1.13.0）：切换控件 + 单卡。每次配置变更回推都重画，
@@ -2758,7 +2749,7 @@ function syncLyricsDeps() {
 }
 
 /* ---------------- 音量联动置灰（v1.21.0 / G4 回修） ----------------
-   「音量调节」关闭后，调节范围 / 每次步进 / 提示停留全部失去意义：
+   「音量调节」关闭后，调节范围 / 每次步进全部失去意义：
    统一置灰（.dimmed）+ 写 disabled 挡住交互。
    ⚠️ 主开关 #wheel-enabled 自己**不**置灰——否则用户没法再打开。 */
 function syncVolumeDeps() {
@@ -2770,7 +2761,7 @@ function syncVolumeDeps() {
     el.classList.toggle("dimmed", !on);
   });
 
-  document.querySelectorAll("[data-seg='volume-scope'] button, [data-seg='volume-step'] button, [data-seg='volume-hud'] button").forEach((b) => {
+  document.querySelectorAll("[data-seg='volume-scope'] button, [data-seg='volume-step'] button").forEach((b) => {
     b.disabled = !on;
   });
 }
@@ -3045,7 +3036,6 @@ bind("wheel-enabled", "volume.wheel_enabled", "bool");
 document.getElementById("wheel-enabled").addEventListener("change", syncVolumeDeps);
 bindSeg("volume-scope", "volume.scope", "str");
 bindSeg("volume-step", "volume.step", "num");
-bindSeg("volume-hud", "volume.hud_ms", "int");
 bind("hotkeys-enabled", "hotkeys.enabled", "bool");
 // v1.21.0（G2）：总开关。先本地点一次置灰，不等 Rust 回推 state；回推后 render() 再刷一次。
 bind("filter-enabled", "media.enabled", "bool");

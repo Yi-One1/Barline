@@ -496,11 +496,6 @@ pub fn apply_set(cfg: &mut Config, path: &str, value: &Value) -> bool {
             cfg.volume.step = (v as f32).clamp(0.01, 0.2);
             true
         }
-        "volume.hud_ms" => {
-            let Some(v) = value.as_u64() else { return false };
-            cfg.volume.hud_ms = (v as u32).clamp(400, 5000);
-            true
-        }
         // ---------------- 通用 ----------------
         "general.language" => {
             let Some(s) = value.as_str() else { return false };

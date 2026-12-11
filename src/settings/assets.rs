@@ -2290,7 +2290,7 @@ mod tests {
         );
 
         // 少选项下拉框统一改为分段控件
-        for seg in ["bg-idle-mode", "bg-mode", "volume-scope", "volume-step", "volume-hud", "language"] {
+        for seg in ["bg-idle-mode", "bg-mode", "volume-scope", "volume-step", "language"] {
             assert!(
                 INDEX_HTML.contains(&format!("data-seg=\"{seg}\"")),
                 "缺少分段控件 {seg}"
@@ -2371,6 +2371,28 @@ mod tests {
         assert!(
             !INDEX_HTML.contains("「当前播放器」暂不可用"),
             "旧的「暂不可用」说明必须删干净"
+        );
+    }
+
+    /// **v2.2.0**：「提示停留」不再作为设置项，固定 1.5s（`ui::interaction::VOLUME_HUD_MS`）。
+    ///
+    /// 页面控件、中英词条、桥接路径三处必须一起消失；只删控件不删绑定会留下
+    /// 一条永远写不进去的死路径。
+    #[test]
+    fn volume_hud_duration_is_not_a_setting_anymore() {
+        for gone in ["volume.hud", "volume-hud", "volume.hud_ms"] {
+            assert!(
+                !INDEX_HTML.contains(gone),
+                "提示停留必须彻底从页面消失：{gone}"
+            );
+        }
+        assert!(
+            !INDEX_HTML.contains("bindSeg(\"volume-hud\""),
+            "桥接绑定也要删掉"
+        );
+        assert!(
+            INDEX_HTML.contains("data-i18n=\"volume.step\""),
+            "每次步进仍应保留"
         );
     }
 
@@ -2498,7 +2520,7 @@ mod tests {
         );
     }
 
-    /// v1.21.0（G4 回修）：音量总开关关闭后，下方三条设置要整片置灰并禁止交互。
+    /// v1.21.0（G4 回修）：音量总开关关闭后，下方两条设置要整片置灰并禁止交互。
     #[test]
     fn volume_master_switch_gates_its_rows() {
         let start = INDEX_HTML
@@ -2532,7 +2554,7 @@ mod tests {
             INDEX_HTML.contains("syncVolumeDeps();"),
             "render() 必须重贴置灰态"
         );
-        for seg in ["volume-scope", "volume-step", "volume-hud"] {
+        for seg in ["volume-scope", "volume-step"] {
             assert!(
                 INDEX_HTML.contains(&format!("[data-seg='{seg}'] button")),
                 "关闭总开关后 {seg} 的按钮要 disabled"

@@ -5,7 +5,7 @@
 //! ```text
 //! Idle ──进入──► Hover ──按进度条──► Seeking ──松开──► Hover ──离开──► Idle
 //!                 │                                        ▲
-//!                 └──滚轮──► VolumeHud ──1.2s 无操作───────┘
+//!                 └──滚轮──► VolumeHud ──1.5s 无操作───────┘
 //! ```
 //!
 //! ## 三条误触保护（PRD §4.3「通用误触保护」）
@@ -39,6 +39,13 @@ use crate::config::defaults::limits;
 use crate::event::WidgetInput;
 use crate::render::layout::WidgetLayout;
 use crate::ui::hit::{hit_test, seek_fraction, HitTarget};
+
+/// 音量 HUD 的固定停留时长（毫秒）。
+///
+/// v2.2.0 起不再作为设置项。取 1.5s 的依据：macOS 音量 HUD 约 1.5s 自动消失，
+/// Android 音量面板 3s，Windows 系统弹窗约 5s；任务栏条带空间小，1.5s
+/// 既够看清百分比，又不遮挡歌词。连续滚动会重新计时。
+pub const VOLUME_HUD_MS: u32 = 1500;
 
 /// 按下时的现场。
 #[derive(Debug, Clone, Copy)]
@@ -447,13 +454,13 @@ impl Interaction {
     // ------------------------------------------------------------ 滚轮
 
     /// 滚轮 ±1 格。返回 `Wheel` 输入并重置 HUD 计时。
-    pub fn on_wheel(&mut self, delta: i32, hud_ms: u32) -> Vec<WidgetInput> {
+    pub fn on_wheel(&mut self, delta: i32) -> Vec<WidgetInput> {
         // 拖动中吞掉滚轮（PRD §4.3：Seeking 态屏蔽滚轮）
         if self.seeking {
             return Vec::new();
         }
         self.hover = HoverState::VolumeHud;
-        self.hud_left_ms = hud_ms.max(200);
+        self.hud_left_ms = VOLUME_HUD_MS;
         self.animating = true;
         vec![WidgetInput::Wheel { delta }]
     }
@@ -772,18 +779,18 @@ mod tests {
         let l = layout();
         let mut i = Interaction::new();
         i.on_move(&l, 10.0, 10.0);
-        let out = i.on_wheel(120, 1200);
+        let out = i.on_wheel(120);
         assert_eq!(out, vec![WidgetInput::Wheel { delta: 120 }]);
         assert_eq!(i.hover, HoverState::VolumeHud);
 
         // 连续滚动重置计时
         i.on_anim_tick(600);
-        i.on_wheel(120, 1200);
-        assert_eq!(i.hud_left_ms, 1200);
+        i.on_wheel(120);
+        assert_eq!(i.hud_left_ms, VOLUME_HUD_MS);
 
-        // 走完 1200ms
+        // 走完固定停留时长
         let mut got = Vec::new();
-        for _ in 0..80 {
+        for _ in 0..100 {
             got.extend(i.on_anim_tick(16));
         }
         assert!(got.contains(&WidgetInput::VolumeHudExpired));
@@ -796,7 +803,7 @@ mod tests {
         let mut i = Interaction::new();
         let py = l.hit_progress.y + l.hit_progress.h * 0.5;
         i.on_down(&l, 40.0, py);
-        assert!(i.on_wheel(120, 1200).is_empty());
+        assert!(i.on_wheel(120).is_empty());
         assert_eq!(i.hover, HoverState::Seeking);
     }
 
@@ -805,7 +812,7 @@ mod tests {
         let l = layout();
         let mut i = Interaction::new();
         i.on_move(&l, 10.0, 10.0);
-        i.on_wheel(120, 1200);
+        i.on_wheel(120);
         i.reset();
         assert_eq!(i.hover, HoverState::Idle);
         assert_eq!(i.hover_alpha, 0.0);

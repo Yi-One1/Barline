@@ -1462,15 +1462,13 @@ impl App {
             wam::WM_MOUSEWHEEL => {
                 // 理论上 WS_EX_NOACTIVATE 收不到，这里是双保险（万一某天路由变了）
                 let delta = ((wparam.0 >> 16) & 0xFFFF) as i16 as i32;
-                let hud_ms = self.config.volume.hud_ms;
-                let inputs = self.interact.on_wheel(delta, hud_ms);
+                let inputs = self.interact.on_wheel(delta);
                 self.dispatch(inputs);
                 Some(LRESULT(0))
             }
             crate::platform::wake::WM_BARLINE_WHEEL => {
                 let delta = wparam.0 as i32;
-                let hud_ms = self.config.volume.hud_ms;
-                let inputs = self.interact.on_wheel(delta, hud_ms);
+                let inputs = self.interact.on_wheel(delta);
                 self.dispatch(inputs);
                 Some(LRESULT(0))
             }
