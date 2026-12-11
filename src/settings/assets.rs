@@ -871,6 +871,66 @@ mod tests {
         );
     }
 
+    /// G5 返工（用户验收）：拖拽手柄必须够大够清楚；所有胶囊标签必须双向居中。
+    /// 锁三件事：① 手柄 20×22 + CSS 六点握把，不再靠小号 "⋮⋮" 字形；
+    /// ② badge / dir-tag / update-pill 统一 inline-flex + 双向居中 + UI 字体；
+    /// ③ 胶囊高度固定，不再用 line-height 撑（中文回退字体基线会偏）。
+    #[test]
+    fn drag_handle_and_pill_labels_are_centered() {
+        let block = |selector: &str| -> &str {
+            let start = INDEX_HTML
+                .find(&format!("{selector} {{"))
+                .unwrap_or_else(|| panic!("缺样式：{selector}"));
+            let end = INDEX_HTML[start..]
+                .find('}')
+                .map(|i| start + i)
+                .expect("样式块未闭合");
+            &INDEX_HTML[start..end]
+        };
+
+        // ① 手柄：20×22 命中区 + CSS 画的六点握把
+        let handle = block(".list .item .drag-handle");
+        for needle in ["width: 20px", "height: 22px", "display: inline-flex"] {
+            assert!(handle.contains(needle), "拖拽手柄样式缺：{needle}\n{handle}");
+        }
+        for needle in [
+            ".list .item .drag-handle::before",
+            "radial-gradient(circle at 2px 2px",
+            "background-size: 4px 4px",
+        ] {
+            assert!(
+                INDEX_HTML.contains(needle),
+                "拖拽手柄缺六点握把契约：{needle}"
+            );
+        }
+        assert!(
+            !INDEX_HTML.contains("handle.textContent = \"⋮⋮\""),
+            "手柄不应再塞小号 ⋮⋮ 文字（改由 CSS 画点）"
+        );
+
+        // ② 三个胶囊：固定高度 + flex 双向居中 + UI 字体 + line-height:1
+        for (selector, height) in [
+            (".list .item .item-title .badge", "height: 18px"),
+            (".list .item .dir-tag", "height: 18px"),
+            (".update-pill", "height: 20px"),
+        ] {
+            let css = block(selector);
+            for needle in [
+                "display: inline-flex",
+                "align-items: center",
+                "justify-content: center",
+                "font-family: var(--font)",
+                "line-height: 1;",
+                height,
+            ] {
+                assert!(
+                    css.contains(needle),
+                    "{selector} 胶囊样式缺：{needle}\n{css}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn lyrics_cache_card_follows_r2_contract() {
         assert!(

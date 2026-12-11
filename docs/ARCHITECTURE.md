@@ -3006,7 +3006,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 
 ### 13.20 v2.0.0（G5）：歌词目录拖拽排序
 
-- **交互**：设置页按住行首 `⋮⋮` 手柄拖动。用 Pointer Events（`setPointerCapture`）而**不是** HTML5 drag（在 WebView2 里不可靠）；4px 死区区分「点一下」与「拖动」；拖动中按行中点算插入位，用强调色横线（`.drop-line`）标落点，松手提交；`pointercancel` / `lostpointercapture` 一律回滚不改配置。
+- **交互**：设置页按住行首的**六点握把**拖动（20×22 命中区，CSS 画的 2×3 圆点，不依赖字体字形）。用 Pointer Events（`setPointerCapture`）而**不是** HTML5 drag（在 WebView2 里不可靠）；4px 死区区分「点一下」与「拖动」；拖动中按行中点算插入位，用强调色横线（`.drop-line`）标落点，松手提交；`pointercancel` / `lostpointercapture` 一律回滚不改配置。
 - **落盘键**：`lyrics.dirs_reorder`，value = 按新顺序排列的**解析后绝对路径**数组（前端不拼路径，直接用 `state.lyricsDirs` 给的 `path`）。
 - **重排规则**（`LyricsConfig::reorder_dirs`）：按 order 逐个取走当前存在的目录；未点名的目录保持原相对顺序追加到末尾（不丢目录）；未知路径 / 空串 / 重复项忽略；最后照例 `normalize_dirs()`，下载目录仍唯一、多余下载降级为本地。顺序即 `locate::search_dirs` 的搜索优先级。
 - **生效时机**：与 `lyrics.local_first` 一致——**切歌生效**，不强制重查当前曲目（避免为一次拖动打断正在唱的歌词）。

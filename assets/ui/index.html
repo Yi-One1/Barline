@@ -157,8 +157,9 @@ input[type="text"]:focus-visible { outline: none; }
 .titlebar-update[hidden] { display: none; }
 .update-pill {
   height: 20px; padding: 0 8px; border-radius: 999px;
-  display: inline-flex; align-items: center;
-  font-size: 11.5px; font-weight: 600; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-family: var(--font); font-size: 11.5px; font-weight: 600; line-height: 1;
+  white-space: nowrap; text-align: center;
   color: var(--accent-text); font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   cursor: pointer;
@@ -550,27 +551,39 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 .list .item > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .list .item .btn { flex: none; margin-left: 6px; }
 /* v1.22.0：检测行「已在名单内」标签——贴在应用名右侧，用品牌强调色小胶囊
-   （不抢主标题：只有 10.5px / 600 字重，底色为强调色的低透明混合）。 */
+   （不抢主标题：只有 10.5px / 600 字重，底色为强调色的低透明混合）。
+   G5 返工：胶囊统一「固定 18px 高 + flex 双向居中 + UI 字体 + line-height:1」。
+   原来靠 line-height:16px + padding 撑高度，而列表行字体是 Consolas，中文走
+   回退字体、基线偏高，看起来就"没居中"。 */
 .list .item .item-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .list .item .item-title .label {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .list .item .item-title .badge {
-  flex: none; padding: 1px 6px; border-radius: 999px; line-height: 16px;
-  font-size: 10.5px; font-weight: 600; white-space: nowrap;
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  height: 18px; padding: 0 7px; border-radius: 999px;
+  font-family: var(--font); font-size: 10.5px; font-weight: 600; line-height: 1;
+  white-space: nowrap; text-align: center;
   color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
 .list .empty { color: var(--text-2); font-size: 12px; }
 
 /* v2.0.0：歌词目录行——拖拽手柄 + 类型标签。
-   手柄做成 8px 宽的低对比字形，只在悬停时提亮；G5 起按住可拖动排序。 */
+   G5 返工（用户反馈「⋮⋮ 太小看不清」）：改成 20×22 命中区 + 六点握把。
+   握把用 CSS 画点（2 列 × 3 行），不依赖字体是否带 ⋮ 字形，也不怕字号缩放。 */
 .list .item .drag-handle {
-  flex: none; cursor: grab; user-select: none; touch-action: none;
-  color: var(--text-2); opacity: .45; letter-spacing: -1px;
-  font-size: 11px; line-height: 1; padding: 0 2px;
+  flex: none; width: 20px; height: 22px; border-radius: 4px;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: grab; user-select: none; touch-action: none;
+  color: var(--text-2); opacity: .9;
 }
-.list .item .drag-handle:hover { opacity: .9; }
+.list .item .drag-handle::before {
+  content: ""; width: 8px; height: 12px;
+  background-image: radial-gradient(circle at 2px 2px, currentColor 1.3px, transparent 1.45px);
+  background-size: 4px 4px;
+}
+.list .item .drag-handle:hover { opacity: 1; background: var(--nav-hover); }
 .list .item .drag-handle:active { cursor: grabbing; }
 /* 拖拽中：被拖行变淡，插入位置画一条强调色横线（WebView2 里唯一的落点提示） */
 .list .item.dragging { opacity: .55; border-style: dashed; }
@@ -579,9 +592,10 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
   background: var(--accent); margin: 1px 2px;
 }
 .list .item .dir-tag {
-  flex: none; padding: 1px 6px; border-radius: 999px; line-height: 16px;
-  font-size: 10.5px; font-weight: 600; white-space: nowrap;
-  font-family: inherit;
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  height: 18px; padding: 0 7px; border-radius: 999px;
+  font-family: var(--font); font-size: 10.5px; font-weight: 600; line-height: 1;
+  white-space: nowrap; text-align: center;
 }
 .list .item .dir-tag-local { color: var(--text-2); background: color-mix(in srgb, var(--text-2) 14%, transparent); }
 .list .item .dir-tag-download { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 13%, transparent); }
@@ -2544,10 +2558,10 @@ function renderDirs(dirs) {
     row.dataset.dirKind = d.kind;
     row.dataset.dirPath = d.path;
 
-    // 拖拽手柄：按住拖动调整顺序（G5），松手后新顺序即搜索优先级
+    // 拖拽手柄：按住拖动调整顺序（G5）。六点握把由 CSS ::before 画，
+    // 不塞文字——旧版 "⋮⋮" 只有 11px，用户反馈看不清。
     const handle = document.createElement("span");
     handle.className = "drag-handle";
-    handle.textContent = "⋮⋮";
     handle.title = t("lyrics.dirs.drag");
     handle.setAttribute("aria-label", t("lyrics.dirs.drag"));
     handle.addEventListener("pointerdown", (e) => beginDirDrag(e, box, row));

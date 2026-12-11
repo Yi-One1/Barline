@@ -89,7 +89,7 @@ pwsh -NoProfile -File scripts\build.ps1 -Task package    # release 构建 + NSIS
 
 ## 配置文件
 
-- **配置 `config.json` 默认在程序同级**（`<exe 同级>\config.json`，v2.0.0 起；exe 目录不可写时回退 `%LOCALAPPDATA%\Barline\`）。它**不随数据目录迁移**；从 v1.x 升级时会在启动早期自动复制过来，旧文件改名 `config.json.migrated-<时间戳>.bak` 留档。数据 / 日志 / WebView2 / 歌词下载目录默认都在 **程序同级 `data\`**（下载目录是 `data\lyrics\`），数据目录可在设置里改；你自己的歌词目录在设置里单独添加（**只读**，程序不写入），两类目录在同一个列表里排顺序（按住行首 `⋮⋮` 拖动即可调整，**顺序即搜索优先级**）
+- **配置 `config.json` 默认在程序同级**（`<exe 同级>\config.json`，v2.0.0 起；exe 目录不可写时回退 `%LOCALAPPDATA%\Barline\`）。它**不随数据目录迁移**；从 v1.x 升级时会在启动早期自动复制过来，旧文件改名 `config.json.migrated-<时间戳>.bak` 留档。数据 / 日志 / WebView2 / 歌词下载目录默认都在 **程序同级 `data\`**（下载目录是 `data\lyrics\`），数据目录可在设置里改；你自己的歌词目录在设置里单独添加（**只读**，程序不写入），两类目录在同一个列表里排顺序（按住行首的六点握把拖动即可调整，**顺序即搜索优先级**）
   - `<exe 同级>\config.json`（损坏时自动回退默认值）
   - `<exe 同级>\data\barline.log`（**第一条日志就写这里**，C 盘不再产生日志）
   - `<exe 同级>\data\WebView2\`（设置页用户数据，便携不污染系统）
