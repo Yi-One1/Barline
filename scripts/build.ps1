@@ -202,7 +202,7 @@ if ($Task -eq 'package') {
         Pop-Location
     }
 
-    $setup = Join-Path $outDir "曲栏Barline_v${version}_setup.exe"
+    $setup = Join-Path $outDir "曲栏Barline-v${version}-setup.exe"
     if (-not (Test-Path $setup)) { throw "安装包未生成：$setup" }
     # 不再生成本地 .sha256：发布校验统一用 GitHub Release 资产自带的 digest
     # （sha256:<hex>），少一个文件就少一处会过期的副本。

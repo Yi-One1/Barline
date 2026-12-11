@@ -773,26 +773,26 @@ mod tests {
         let tag = "https://github.com/Yi-One1/Barline/releases/download/v1.16.0";
         let digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
         let msg = format!(
-            r#"{{"type":"installUpdate","payload":{{"version":"1.16.0","setupUrl":"{tag}/Barline_v1.16.0_setup.exe","digest":"{digest}","shaUrl":"{tag}/Barline_v1.16.0_setup.exe.sha256"}}}}"#
+            r#"{{"type":"installUpdate","payload":{{"version":"1.16.0","setupUrl":"{tag}/Barline-v1.16.0-setup.exe","digest":"{digest}","shaUrl":"{tag}/Barline-v1.16.0-setup.exe.sha256"}}}}"#
         );
         assert_eq!(
             parse(&msg),
             Some(Incoming::InstallUpdate(crate::update::InstallUpdateRequest {
                 version: "1.16.0".into(),
-                setup_url: format!("{tag}/Barline_v1.16.0_setup.exe"),
+                setup_url: format!("{tag}/Barline-v1.16.0-setup.exe"),
                 digest: digest.into(),
-                sha_url: format!("{tag}/Barline_v1.16.0_setup.exe.sha256"),
+                sha_url: format!("{tag}/Barline-v1.16.0-setup.exe.sha256"),
             }))
         );
         // 新版只发 digest、不带 .sha256 也能解析
         let only_digest = format!(
-            r#"{{"type":"installUpdate","payload":{{"version":"1.16.0","setupUrl":"{tag}/Barline_v1.16.0_setup.exe","digest":"{digest}"}}}}"#
+            r#"{{"type":"installUpdate","payload":{{"version":"1.16.0","setupUrl":"{tag}/Barline-v1.16.0-setup.exe","digest":"{digest}"}}}}"#
         );
         assert_eq!(
             parse(&only_digest),
             Some(Incoming::InstallUpdate(crate::update::InstallUpdateRequest {
                 version: "1.16.0".into(),
-                setup_url: format!("{tag}/Barline_v1.16.0_setup.exe"),
+                setup_url: format!("{tag}/Barline-v1.16.0-setup.exe"),
                 digest: digest.into(),
                 sha_url: String::new(),
             }))

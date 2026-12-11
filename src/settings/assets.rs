@@ -263,7 +263,7 @@ mod tests {
         assert!(INDEX_HTML.contains("function canAutoInstall"));
         assert!(INDEX_HTML.contains("type: \"installUpdate\""));
         assert!(INDEX_HTML.contains("msg.type === \"updateState\""));
-        assert!(INDEX_HTML.contains("\"Barline_v\" + version + \"_setup.exe\""));
+        assert!(INDEX_HTML.contains("\"Barline-v\" + version + \"-setup.exe\""));
         assert!(INDEX_HTML.contains("setupUrl"));
         assert!(INDEX_HTML.contains("shaUrl"));
         // v1.17.0：优先用 GitHub 资产 digest，缺了才回退 .sha256
@@ -285,9 +285,11 @@ mod tests {
         assert!(nsi.contains("Software\\Barline"));
         assert!(nsi.contains("InstallDir"));
         assert!(nsi.contains("RequestExecutionLevel user"));
-        assert!(nsi.contains("Barline_v${VERSION}_setup.exe"));
+        assert!(nsi.contains("Barline-v${VERSION}-setup.exe"));
         // 发布包文件名必须带中英文名
-        assert!(nsi.contains("曲栏Barline_v${VERSION}_setup.exe"));
+        assert!(nsi.contains("曲栏Barline-v${VERSION}-setup.exe"));
+        assert!(nsi.contains("VIAddVersionKey \"FileVersion\" \"${VERSION}\""));
+        assert!(nsi.contains("VIAddVersionKey \"ProductVersion\" \"${VERSION}\""));
         assert!(nsi.contains("/IM barline.exe"));
         assert!(nsi.contains("IfSilent 0 +2"));
         assert!(nsi.contains("Exec '\"$INSTDIR\\barline.exe\"'"));
