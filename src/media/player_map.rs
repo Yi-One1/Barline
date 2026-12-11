@@ -127,7 +127,8 @@ pub const TABLE: &[(&str, &str, PlayerInfo)] = &[
         // v2.2.0：LX Music（洛雪音乐助手，Electron）的 SMTC AUMID 是反向域名
         // `cn.toside.music.desktop`，而 process 为空（日志实测）——AUMID 与音频会话
         // 进程名 `lx-music-desktop.exe` 没有任何公共子串，旧表命中不了，表现为
-        // 「未知播放器」且滚轮调音量为空。这里把两者显式绑上。
+        // 「未知播放器」。音量本身已由自动兜底接管，但**品牌名**只能来自这张表
+        // （程序自身的版本信息只有 lx-music-desktop，没有中文/品牌名）。
         "cn.toside.music.desktop",
         "lx-music-desktop.exe",
         PlayerInfo {
@@ -350,8 +351,7 @@ mod tests {
 
     /// **v2.2.0（LX Music）**：AUMID 是反向域名 `cn.toside.music.desktop`、SMTC
     /// 不给进程名，而音频会话进程是 `lx-music-desktop.exe`——两者没有公共子串，
-    /// 旧表命中不了，表现为「未知播放器」且滚轮调音量毫无反应（日志实测）。
-    /// 这条把映射与「AUMID → 音频会话」的匹配判据一起锁死。
+    /// 旧表命中不了。这条锁住映射本身（音量自动兜底是另一条链，不依赖它）。
     #[test]
     fn resolves_lx_music_reverse_domain_aumid() {
         let p = resolve("cn.toside.music.desktop");
