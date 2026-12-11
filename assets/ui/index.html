@@ -564,13 +564,20 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 .list .empty { color: var(--text-2); font-size: 12px; }
 
 /* v2.0.0：歌词目录行——拖拽手柄 + 类型标签。
-   手柄做成 8px 宽的低对比字形，只在悬停时提亮；G5 会给它接指针拖拽。 */
+   手柄做成 8px 宽的低对比字形，只在悬停时提亮；G5 起按住可拖动排序。 */
 .list .item .drag-handle {
-  flex: none; cursor: grab; user-select: none;
+  flex: none; cursor: grab; user-select: none; touch-action: none;
   color: var(--text-2); opacity: .45; letter-spacing: -1px;
   font-size: 11px; line-height: 1; padding: 0 2px;
 }
 .list .item .drag-handle:hover { opacity: .9; }
+.list .item .drag-handle:active { cursor: grabbing; }
+/* 拖拽中：被拖行变淡，插入位置画一条强调色横线（WebView2 里唯一的落点提示） */
+.list .item.dragging { opacity: .55; border-style: dashed; }
+.list .drop-line {
+  flex: none; height: 2px; border-radius: 2px;
+  background: var(--accent); margin: 1px 2px;
+}
 .list .item .dir-tag {
   flex: none; padding: 1px 6px; border-radius: 999px; line-height: 16px;
   font-size: 10.5px; font-weight: 600; white-space: nowrap;
@@ -1315,7 +1322,7 @@ const I18N = {
     "lyrics.dirs": "歌词目录", "lyrics.dirs.add": "添加", "lyrics.dirs.change": "更改", "lyrics.dirs.desc": "顺序即搜索优先级：本地目录只读，下载目录存本软件下载的歌词。点击路径可打开目录。", "lyrics.dirs.empty": "还没有添加目录",
     "lyrics.dirs.local": "本地", "lyrics.dirs.local.desc": "你自己的歌词目录，程序只读取，绝不写入",
     "lyrics.dirs.download": "下载", "lyrics.dirs.download.desc": "本软件下载的歌词存放处（全局唯一）",
-    "lyrics.dirs.reset": "恢复默认", "lyrics.dirs.drag": "按住拖动可调整顺序（即将可用）",
+    "lyrics.dirs.reset": "恢复默认", "lyrics.dirs.drag": "按住拖动调整顺序",
     "nav.blacklist": "媒体筛选",
     "filter.sub": "一次只用一种筛选方式：选哪一档，就只有那一份名单参与判定。另一份会原样保留，切回来还在。",
     "filter.mode": "筛选方式",
@@ -1463,7 +1470,7 @@ const I18N = {
     "lyrics.dirs": "Lyric folders", "lyrics.dirs.add": "Add", "lyrics.dirs.change": "Change", "lyrics.dirs.desc": "Order is search priority: local folders are read-only, the download folder stores lyrics fetched by the app. Click a path to open it.", "lyrics.dirs.empty": "No folders yet",
     "lyrics.dirs.local": "Local", "lyrics.dirs.local.desc": "Your own lyric folder. Read-only: the app never writes here",
     "lyrics.dirs.download": "Download", "lyrics.dirs.download.desc": "Where the app saves fetched lyrics (exactly one)",
-    "lyrics.dirs.reset": "Reset", "lyrics.dirs.drag": "Hold and drag to reorder (coming soon)",
+    "lyrics.dirs.reset": "Reset", "lyrics.dirs.drag": "Drag to reorder",
     "nav.blacklist": "Media filter",
     "filter.sub": "One filter at a time: whichever side is selected is the only list that counts. The other list is kept as-is and comes back when you switch.",
     "filter.mode": "Filter mode",
@@ -2517,7 +2524,7 @@ function render() {
 }
 
 /* 歌词目录列表（v2.0.0）：两类混排，顺序即搜索优先级。
-   每行 = 拖拽手柄（G5 接线）+ 路径 + 类型标签 + 更改 + 删除（下载项不可删）。
+   每行 = 拖拽手柄（G5 已接线）+ 路径 + 类型标签 + 更改 + 删除（下载项不可删）。
    `dirs` 是 Rust 下发的 `state.lyricsDirs`：[{index, path, kind, custom}] */
 function renderDirs(dirs) {
   const box = document.getElementById("dirs");
@@ -2535,13 +2542,15 @@ function renderDirs(dirs) {
     row.className = "item";
     row.dataset.dirIndex = String(idx);
     row.dataset.dirKind = d.kind;
+    row.dataset.dirPath = d.path;
 
-    // 拖拽手柄：G5 接线，这里先占位（disabled 提示"排序即将可用"会误导，故不置灰）
+    // 拖拽手柄：按住拖动调整顺序（G5），松手后新顺序即搜索优先级
     const handle = document.createElement("span");
     handle.className = "drag-handle";
     handle.textContent = "⋮⋮";
     handle.title = t("lyrics.dirs.drag");
-    handle.setAttribute("aria-hidden", "true");
+    handle.setAttribute("aria-label", t("lyrics.dirs.drag"));
+    handle.addEventListener("pointerdown", (e) => beginDirDrag(e, box, row));
 
     const span = document.createElement("span");
     span.className = "link";
@@ -2581,6 +2590,96 @@ function renderDirs(dirs) {
     }
     box.appendChild(row);
   });
+}
+
+/* v2.0.0（G5）：歌词目录拖拽排序。
+   不用 HTML5 drag（在 WebView2 里不可靠），改用 Pointer Events：
+   按住手柄捕获指针 → 移动时按行中点算插入位并画指示线 → 松手提交。
+   提交的是当前列表的路径数组（新顺序），Rust 侧按路径重排并归一化。 */
+let dirDrag = null;
+
+function beginDirDrag(e, box, row) {
+  if (e.button !== 0 || dirDrag) return;
+  e.preventDefault();
+  const handle = e.currentTarget;
+  dirDrag = {
+    pointerId: e.pointerId,
+    box: box,
+    row: row,
+    handle: handle,
+    startY: e.clientY,
+    active: false,
+    line: null,
+    insertAt: -1,
+    paths: Array.from(box.querySelectorAll(".item")).map((r) => r.dataset.dirPath),
+  };
+  try { handle.setPointerCapture(e.pointerId); } catch (_) { /* 老内核不支持也不阻断 */ }
+  handle.addEventListener("pointermove", onDirDragMove);
+  handle.addEventListener("pointerup", onDirDragEnd);
+  handle.addEventListener("pointercancel", onDirDragCancel);
+  handle.addEventListener("lostpointercapture", onDirDragCancel);
+}
+
+function onDirDragMove(e) {
+  const s = dirDrag;
+  if (!s || e.pointerId !== s.pointerId) return;
+  // 4px 死区：单纯点一下手柄不算拖动
+  if (!s.active) {
+    if (Math.abs(e.clientY - s.startY) < 4) return;
+    s.active = true;
+    s.row.classList.add("dragging");
+    s.line = document.createElement("div");
+    s.line.className = "drop-line";
+    s.line.setAttribute("aria-hidden", "true");
+  }
+  // 插入位 = 第一个「中点仍在指针下方」的行之前；都不满足则落到末尾
+  const others = Array.from(s.box.querySelectorAll(".item")).filter((r) => r !== s.row);
+  let at = others.length;
+  for (let i = 0; i < others.length; i++) {
+    const rect = others[i].getBoundingClientRect();
+    if (e.clientY < rect.top + rect.height / 2) { at = i; break; }
+  }
+  s.insertAt = at;
+  if (at < others.length) s.box.insertBefore(s.line, others[at]);
+  else s.box.appendChild(s.line);
+}
+
+function onDirDragEnd(e) {
+  const s = dirDrag;
+  if (!s || e.pointerId !== s.pointerId) return;
+  finishDirDrag(true);
+}
+
+function onDirDragCancel(e) {
+  const s = dirDrag;
+  if (!s || e.pointerId !== s.pointerId) return;
+  finishDirDrag(false);
+}
+
+function finishDirDrag(commit) {
+  const s = dirDrag;
+  if (!s) return;
+  dirDrag = null;
+  s.handle.removeEventListener("pointermove", onDirDragMove);
+  s.handle.removeEventListener("pointerup", onDirDragEnd);
+  s.handle.removeEventListener("pointercancel", onDirDragCancel);
+  s.handle.removeEventListener("lostpointercapture", onDirDragCancel);
+  if (s.handle.hasPointerCapture && s.handle.hasPointerCapture(s.pointerId)) {
+    s.handle.releasePointerCapture(s.pointerId);
+  }
+  s.row.classList.remove("dragging");
+  if (s.line && s.line.parentNode) s.line.parentNode.removeChild(s.line);
+  if (!commit || !s.active || s.insertAt < 0) return;
+
+  const from = s.paths.indexOf(s.row.dataset.dirPath);
+  if (from < 0) return;
+  const paths = s.paths.slice();
+  paths.splice(from, 1);
+  const at = Math.max(0, Math.min(s.insertAt, paths.length));
+  paths.splice(at, 0, s.row.dataset.dirPath);
+  // 原地松手不发消息，避免无意义的配置落盘与页面重建
+  if (JSON.stringify(paths) === JSON.stringify(s.paths)) return;
+  set("lyrics.dirs_reorder", paths);
 }
 
 /* ---------------- 歌词联动置灰（v1.1.22） ----------------

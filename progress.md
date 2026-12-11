@@ -1,8 +1,8 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / DATA-STORAGE / 历史报告）。
-> **最后更新**：2026-12-11 16:50 · 已发布 **v1.23.0** · 进行中 **v2.0.0（G1–G4 已写完，G5 未做）** · 测试 **837 个（836 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
-> **当前卡点**：G4 已提交但**用户尚未验收**（用户主动要求先重开对话）。G1–G3 已验收通过。下一步 = G5（拖拽排序），或先补 G4 验收。
+> **最后更新**：2026-12-11 · 已发布 **v1.23.0** · 进行中 **v2.0.0（G1–G4 已验收，G5 已完成待验收）** · 测试 **842 个（841 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
+> **当前卡点**：G4 已于 2026-12-11 验收通过；G5 已提交待**用户验收**。验收通过后进入 v2.0.0 收尾（bump / 出包 / 发 Release / 真机验迁移）。
 
 ---
 
@@ -16,7 +16,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | 仓库 | 远端 `git@github.com:Yi-One1/Barline.git` · 分支 **main** |
 | 已发布版本 | **v1.23.0**（`Cargo.toml` 仍是 1.23.0，v2.0.0 **未 bump**） |
 | 版本位置 | bump 时必须同步：`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（6 处）+ `installer/barline.nsi`（3 处） |
-| 质量 | 测试 **837 个**（836 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 · release exe ≈ 1.31 MB |
+| 质量 | 测试 **842 个**（841 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 · release exe ≈ 1.31 MB |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → 仅 `target\nsis\曲栏Barline_v<版本>_setup.exe`（**不再生成 `.sha256`**）；便携版由 `target\release\barline.exe` 改名复制；发布包放 `dist\` |
@@ -37,8 +37,8 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | **G1** | 日志从第一条起直接写 `<数据目录>\barline.log`；修掉「目标已存在就跳过搬迁」的老 bug | `5404d98` | ✅ 已验收 |
 | **G2** | 配置根改到 `<exe 同级>\config.json`（不可写回退 C 盘），老配置静默迁移，卸载时问保留 | `ae8f1c0` + `d8238a4`（预览跳过迁移补丁） | ✅ 已验收 |
 | **G3** | 更新包改到 `<exe 同级>\temp\`，启动期清理旧目录 + 安装器尽力删 | `78ab677` | ✅ 已验收 |
-| **G4** | 歌词目录分 `local`（只读）/ `download`（唯一落盘），配置 2→3 + 老数据迁移 + 列表 UI | `fc42fc1` | ⚠️ **已完成，待验收** |
-| **G5** | 列表拖拽排序（手柄已占位未接线），顺序 = 搜索优先级 | — | ⏳ 未开始 |
+| **G4** | 歌词目录分 `local`（只读）/ `download`（唯一落盘），配置 2→3 + 老数据迁移 + 列表 UI | `fc42fc1` | ✅ 已验收 |
+| **G5** | 列表拖拽排序（Pointer Events + 落点指示），顺序 = 搜索优先级 | 本次提交 | ⚠️ **已完成，待验收** |
 
 **G1 关键实现**
 - `log::initial_path()` = `default_data_dir()/barline.log`。默认数据目录不依赖配置、启动早期即可算出，所以**第一条日志就落数据目录**，C 盘零写入。
@@ -77,6 +77,14 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 - bridge：`lyrics.dirs_remove` **只删 local**；新增 `lyrics.download_reset`（清空自定义路径 → 重新跟随数据目录）；state 下发 `lyricsDirs`（含 `index` / `path`（已解析）/ `kind` / `custom`）与 `downloadDir`。
 - 设置页：单行「默认目录」删除，改成混排列表——每行 `⋮⋮` 手柄 + 路径 + 类型标签（本地灰 / 下载强调色）+ 更改；local 有 `×`，download 不可删、自定义路径时显示「恢复默认」。
 - 新增 12 条测试；**改写若干既有用例**（`w6` 目录解析、`w13` 空目标、`w24` 旧式文件名、`service` 里断言 `Barline` 子目录的几条），因为旧断言锁定的正是被推翻的「写到 `<dir>\Barline`」语义。
+
+**G5 关键实现**
+- `LyricsConfig::reorder_dirs(order)`：按**解析后的绝对路径**逐个取走目录；未点名项保持原相对顺序补末尾（不丢目录）；未知 / 空 / 重复项忽略；最后 `normalize_dirs()` 兜底（下载目录仍唯一，多余下载降级为本地）。
+- bridge 新增 `lyrics.dirs_reorder`：只认数组，非字符串元素丢弃；非数组 / 空数组 / 全无效 → `false`（不落盘、不回推）。
+- 设置页 `renderDirs()` 已接线：`⋮⋮` 手柄 `pointerdown` → `setPointerCapture`；4px 死区；按行中点算插入位，`.drop-line` 强调色横线标落点；`pointercancel` / `lostpointercapture` 回滚；顺序没变不发消息。
+- 顺序 = 搜索优先级；生效时机与 `lyrics.local_first` 一致——**切歌生效**，不强制重查当前曲目。
+- 文案：`lyrics.dirs.drag` 中英都去掉「即将可用 / coming soon」。
+- 新增 5 条测试（config 3 + bridge 1 + HTML 契约 1）。
 
 ### 1.2 上一版 v1.23.0（已发布，v2.0.0 的基线）
 
@@ -229,27 +237,21 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ## 3. 未完成的待办
 
-### 3.1 G5：歌词目录拖拽排序（唯一未写的代码组，下一步就做这个）
+### 3.1 G5：已完成，待用户验收（下一步）
 
-**目标**：按住 `⋮⋮` 手柄拖动列表行，松手后新顺序落盘，**顺序即搜索优先级**。
+**验收步骤（预览版）**
+1. 跑根目录 `1. 一键启动预览.bat`（设置页 HTML 是编译期内嵌，必须重建才生效）。
+2. 打开设置 → 歌词：列表里应有「本地目录 + 下载目录」两行；想测插入到中间，先随便加一个本地目录。
+3. 按住行首 `⋮⋮` 拖动：应有强调色横线指示落点；松手后顺序立即变化。
+4. 检查 `target\release\config.json` 的 `dirs` 数组顺序与界面一致；下载目录仍只有一条。
+5. 原地按下再松开（不移动）不应改配置；关掉设置再开，顺序保留。
+6. 切歌验证搜索优先级按新顺序（可选：某本地目录放同名 `.lrc`，拖到第一后切歌应命中它）。
 
-**现状（已核实）**
-- `assets/ui/index.html` 的 `renderDirs()`（约 2522 行）已经渲染出 `<span class="drag-handle">⋮⋮</span>`，`title` 用的是 `lyrics.dirs.drag` 文案，**但没有任何事件绑定**——纯占位。
-- 行上已带 `row.dataset.dirIndex` / `row.dataset.dirKind`，可直接复用。
-- `bridge::apply_set` 里**没有**任何排序键（全仓搜 `reorder` / `dirs_move` / `dirs_order` 均无命中），需要新增。
-- state 下发的 `lyricsDirs` 已含 `index` / `path`（解析后绝对路径）/ `kind` / `custom`。
-
-**实现要点**
-1. **交互**：Pointer Events + `setPointerCapture` + `elementFromPoint`，**不要用 HTML5 drag**——PointHub 源码里有明确注释「在 WebView2 里不可靠」。参考 `G:\50_Dev\Projects\Active\PointHub\apps\desktop\ui\src\App.tsx` 的 `useReorderDrag`（约 20–140 行，含插入位计算与视觉反馈）。
-2. **落盘键**：建议新增 `lyrics.dirs_reorder`，value = 按新顺序排列的**路径数组**（或 index 数组，二选一但要写进测试）。在 `bridge::apply_set` 里按数组重排 `cfg.lyrics.dirs`，再调 `normalize_dirs()` 兜底（保证唯一 download、去重）。
-3. **约束**：下载目录**可拖动、不可删**；拖完 `normalize_dirs()` 必须仍是「有且只有一个 download」；本地目录拖到下载目录之后是合法的（用户自己决定优先级）。
-4. **刷新**：改 `lyrics.local_first` 目前也不会强制重查（要等切歌），全仓没有 `requery` 入口。**建议与之一致：不强制重查，切歌生效**；若用户要求立即生效，需另加机制，属额外改动。
-5. **视觉**：拖拽中要有明确的「插入位置」指示（行间横线或占位空隙），否则 WebView2 里用户看不出落点。
-
-**测试要求**
-- 纯逻辑：排序函数按给定顺序重排、乱序/缺项/重复项不崩、`normalize_dirs` 后下载目录仍唯一。
-- 契约：`apply_set("lyrics.dirs_reorder", …)` 被接受并保序；旧页面残留的非法 payload 被拒或归一化。
-- UI 契约（`settings/assets.rs` 里的 HTML 断言）：`drag-handle` 已绑定事件、`lyrics.dirs.drag` 文案不再是「即将可用」。
+**实现口径（供复核）**
+- 键：`lyrics.dirs_reorder`，value = 路径数组（解析后的绝对路径），不是 index 数组。
+- 未点名目录不丢：按原相对顺序补末尾；未知路径 / 空串 / 重复项忽略。
+- 不强制重查当前曲目：与 `lyrics.local_first` 一致，切歌生效。
+- 下载目录可拖、不可删；`normalize_dirs()` 保证「有且只有一个 download」。
 
 ### 3.2 v2.0.0 收尾（G5 验收通过后）
 
@@ -278,7 +280,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 2. **卡顿续查（剩一件）**：`tick.probe`（每秒 `SHAppBarMessage`）偶发 24ms，缺真机证据不盲改。
 3. **持续「报时长不报位置」播放器守卫**：连续 N 次 `(0,D)` 视为不报位置；当前日志 0 命中，等真机撞上再加。
 4. **配置导出 / 导入开关**：`config.json` 是唯一需要备份的文件，可做成 MINOR 新功能，单独立项。
-5. **`%TEMP%` 里 9 个 v1.16–v1.23 老更新包目录**（约 6 MB）仍未清；程序不会自动清系统 TEMP 的存量，需要用户点头才删。
+5. **`%TEMP%` 清理**：9 个 v1.16–v1.23 老更新包目录已在 2026-12-11 用户批准后删除；另发现 30 个 `barline-update-test-*` 空目录（单测残留、0 字节），待用户点头一并清。
 
 ### 3.6 已裁决不再议
 
@@ -351,10 +353,12 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **837 个测试**（836 passed + 1 ignored）。增量：v1.22.0 发布时 803 → v1.23.0 +8 → v2.0.0 G1 +6、G2 +8、G3 +4、G4 +12。
+- 当前 **842 个测试**（841 passed + 1 ignored）。增量：v1.22.0 发布时 803 → v1.23.0 +8 → v2.0.0 G1 +6、G2 +8、G3 +4、G4 +12、G5 +5。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ### 4.5 预览验收环境现状（新对话必读，别照旧步骤验收）
+
+**G4 已于 2026-12-11 验收通过**；本节保留为预览环境说明与迁移靶子重置方法（发版后真机复验可参考）。
 
 预览目录 `G:\50_Dev\Projects\Active\Barline\target\release\` 现在**不是干净状态**：
 
@@ -379,7 +383,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 4.7 文档维护记录
 
-- **2026-12-11（本轮）**：G1–G4 每组提交时同步了 `README.md`、`progress.md`、`docs/ARCHITECTURE.md`（§13.16 日志根 / §13.17 配置根 / §13.18 更新包 / §13.19 歌词目录双类型 / §14.1 配置持久化 / §14.7 日志）、`docs/DATA-STORAGE.md`（数据落点清单，问题 1/2/3 已标记修复）。本次交接前重写了 `progress.md` 全文。
+- **2026-12-11（本轮）**：G1–G4 每组提交时同步了 `README.md`、`progress.md`、`docs/ARCHITECTURE.md`（§13.16 日志根 / §13.17 配置根 / §13.18 更新包 / §13.19 歌词目录双类型 / §14.1 配置持久化 / §14.7 日志）、`docs/DATA-STORAGE.md`（数据落点清单，问题 1/2/3 已标记修复）。本次交接前重写了 `progress.md` 全文。G5 提交同步：`docs/ARCHITECTURE.md` 新增 §13.20（拖拽排序）、`README.md` 补「按住 ⋮⋮ 拖动」说明、本文件记 G4 验收与测试数 842。
 - **2026-12-10**：`progress.md` 按「已完成 / 关键决策 / 未完成待办」重组，压缩历史版本明细；`docs/PRD.md` 版本基线；`docs/ARCHITECTURE.md` 版本头与线程清单。
 - **跳过（历史存档，不与现行实现同步）**：`docs/TASKS.md`、`docs/ARCH-G7-*`、`docs/PRD-G7-*`、`docs/ARCH-v1.8.0-*`、`docs/PRD-v1.8.0-*`、`docs/M1–M4-REPORT.md`、`docs/QA-M*-REPORT.md`、`docs/spike-taskbar-child-2026-11-22.md`、`docs/class-diagram.mermaid` / `sequence-diagram.mermaid`。
 - **待清理**：根目录 `assets/screenshots/` 两张 v1.19.0 旧截图（未被引用）；`dist\` 中 v1.21.0 以前的无后缀 exe 与中间构建物（需用户批准）。
@@ -388,9 +392,9 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ## 5. 接手须知（新对话从这里开始）
 
-1. 先读本文件；`git status` / `git log --oneline -8` 确认干净与进度。当前 HEAD 应为 `fc42fc1`（G4），工作区干净。
+1. 先读本文件；`git status` / `git log --oneline -8` 确认干净与进度。当前 HEAD 应为 G5 的提交（`git log -1` 看主题），工作区干净。
 2. 检查 `gh auth status` 与 `git remote -v`；推送优先 SSH。
-3. **当前唯一卡点**：G4 已提交待用户验收（§4.5 有靶子重置方法），G5 未做。用户可能选择「先补 G4 验收」或「直接做 G5」，动手前确认一句。
+3. **当前唯一卡点**：G5 已完成待用户验收（步骤见 §3.1）。通过后进入 v2.0.0 收尾（§3.2），动手前确认一句。
 4. 按用户新任务分组推进；每组「实现 → 补测试 → 跑 `-Task test` + `-Task clippy` → 更新文档 → 单提交 → 停下给验收步骤」，用户说「没问题」再做下一组。
 5. 工程师不启动 exe、不动 `dist\`、不 commit；提交、出包、发布归主理人。
 6. 用户报「没反应 / 卡顿」类问题：**先读日志**（§4.2）+ 设计对照实验，别先改代码；菜单相关问题先读 §2.6。

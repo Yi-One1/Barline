@@ -844,6 +844,33 @@ mod tests {
         );
     }
 
+    /// v2.0.0（G5）：目录拖拽排序必须是真接线——指针事件、捕获、落点提示、
+    /// `lyrics.dirs_reorder` 键一个都不能少，文案不许再写「即将可用」。
+    #[test]
+    fn lyrics_dirs_drag_is_wired() {
+        for needle in [
+            "\"lyrics.dirs_reorder\"",
+            "setPointerCapture",
+            "pointermove",
+            "lostpointercapture",
+            "drop-line",
+            "dataset.dirPath",
+        ] {
+            assert!(
+                INDEX_HTML.contains(needle),
+                "拖拽排序缺契约：{needle}"
+            );
+        }
+        assert!(
+            !INDEX_HTML.contains("即将可用"),
+            "中文文案还在说「即将可用」"
+        );
+        assert!(
+            !INDEX_HTML.contains("coming soon"),
+            "英文文案还在说 coming soon"
+        );
+    }
+
     #[test]
     fn lyrics_cache_card_follows_r2_contract() {
         assert!(

@@ -329,6 +329,44 @@ impl LyricsConfig {
         self.dirs = out;
         self.dirs != before
     }
+
+    /// v2.0.0（G5）：按给定路径顺序重排目录。`order` 是**解析后的绝对路径**数组
+    /// （设置页下发的就是它显示的那一列，前端不自己拼路径）。
+    ///
+    /// 规则：
+    /// - 只认当前存在、且解析后路径能对上的条目（Windows 大小写不敏感）；
+    /// - `order` 里没提到的目录**保持原有相对顺序追加在末尾**，一个都不丢；
+    /// - 未知路径、空串、重复出现的路径直接忽略；
+    /// - 最后仍走 [`Self::normalize_dirs`] 兜底（有且只有一个下载目录）。
+    ///
+    /// 返回是否真的改动了顺序/结构（调用方据此决定落盘与回推页面）。
+    pub fn reorder_dirs(&mut self, order: &[String]) -> bool {
+        if order.is_empty() {
+            return false;
+        }
+        let before = self.dirs.clone();
+        let mut rest = std::mem::take(&mut self.dirs);
+        let mut out: Vec<LyricDir> = Vec::with_capacity(rest.len());
+        for raw in order {
+            let key = raw.trim();
+            if key.is_empty() {
+                continue;
+            }
+            let hit = rest.iter().position(|d| {
+                d.resolved()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(key)
+            });
+            if let Some(pos) = hit {
+                out.push(rest.remove(pos));
+            }
+        }
+        // 没被点名的目录按原相对顺序补在末尾——宁可丢顺序，不能丢目录
+        out.extend(rest);
+        self.dirs = out;
+        let reordered = self.dirs != before;
+        reordered | self.normalize_dirs()
+    }
 }
 
 /// 音量。
@@ -871,6 +909,90 @@ mod tests {
             c.dirs.last(),
             Some(&LyricDir::download_default()),
             "缺下载目录必须补默认项"
+        );
+    }
+
+    // ------------------------------------------------ v2.0.0（G5）：拖拽排序
+
+    /// 按给定顺序重排：下载目录可被拖到任意位置；同一顺序重复调用必须幂等。
+    #[test]
+    fn reorder_dirs_follows_given_order() {
+        let mut c = LyricsConfig {
+            dirs: vec![
+                LyricDir::local("D:\\a"),
+                LyricDir::local("E:\\b"),
+                LyricDir::download_default(),
+            ],
+            ..Default::default()
+        };
+        let dl = LyricDir::download_default()
+            .resolved()
+            .to_string_lossy()
+            .to_string();
+        let order = vec!["E:\\b".to_string(), dl, "D:\\a".to_string()];
+        assert!(c.reorder_dirs(&order), "顺序变了必须报告改动");
+        assert_eq!(
+            c.dirs,
+            vec![
+                LyricDir::local("E:\\b"),
+                LyricDir::download_default(),
+                LyricDir::local("D:\\a"),
+            ],
+            "必须按 order 排列，下载目录可以挪到中间"
+        );
+        assert!(!c.reorder_dirs(&order), "同一顺序再来一次必须幂等");
+    }
+
+    /// 未知路径忽略、缺项按原相对顺序补末尾——一个目录都不能丢。
+    #[test]
+    fn reorder_dirs_ignores_unknown_and_missing() {
+        let mut c = LyricsConfig {
+            dirs: vec![
+                LyricDir::local("D:\\a"),
+                LyricDir::local("E:\\b"),
+                LyricDir::download_default(),
+            ],
+            ..Default::default()
+        };
+        assert!(c.reorder_dirs(&["Z:\\nope".to_string(), "e:\\B".to_string()]));
+        assert_eq!(
+            c.dirs,
+            vec![
+                LyricDir::local("E:\\b"),
+                LyricDir::local("D:\\a"),
+                LyricDir::download_default(),
+            ],
+            "只挪被点名的项（路径大小写不敏感），其余保持原相对顺序"
+        );
+        assert!(
+            !c.reorder_dirs(&["Z:\\nope".to_string()]),
+            "全是未知路径 = 没有改动"
+        );
+    }
+
+    /// 重复路径 / 多余下载目录：重排后归一化仍保证下载目录唯一。
+    #[test]
+    fn reorder_dirs_keeps_single_download() {
+        let mut c = LyricsConfig {
+            dirs: vec![
+                LyricDir::local("D:\\a"),
+                LyricDir::download_default(),
+            ],
+            ..Default::default()
+        };
+        let dl = LyricDir::download_default()
+            .resolved()
+            .to_string_lossy()
+            .to_string();
+        assert!(c.reorder_dirs(&[dl.clone(), dl, "D:\\a".to_string()]));
+        assert_eq!(c.dirs.len(), 2, "重复路径不许变出第二条目录");
+        assert_eq!(
+            c.dirs
+                .iter()
+                .filter(|d| d.kind == LyricDirKind::Download)
+                .count(),
+            1,
+            "下载目录必须仍唯一"
         );
     }
 

@@ -3001,8 +3001,16 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **搜索**：`locate::search_dirs(&[LyricDir])` 按列表顺序取存在且是目录的项，去重；不再隐式追加 `<exe>\lyrics`（已废弃，用户 2026-12-11 裁决）。
 - **落盘**：`writeback::save(track, Option<&Path>, lyrics)`——目标就是**下载目录本身**，不再套 `Barline\` 子目录。`service::maybe_write_back` 从 `req.dirs` 里挑 `kind = download` 那一项。
 - **历史污染搬迁**：`storage::migrate_legacy_writeback` 在启动期把 `<local 目录>\Barline\*.lrc` 搬到下载目录、删空目录，靠 `legacy_writeback_migrated` 保证**只做一次**（否则用户后来自己建的同名目录也会被搬走）。
-- **设置页**：单行「默认目录」删除，改成一个混排列表（`state.lyricsDirs` 下发解析后的路径 + 类型 + `custom`）。下载项不可删、可「恢复默认」（`lyrics.download_reset` 清空路径）；本地项可增删改。**顺序调整留给 G5**。
+- **设置页**：单行「默认目录」删除，改成一个混排列表（`state.lyricsDirs` 下发解析后的路径 + 类型 + `custom`）。下载项不可删、可「恢复默认」（`lyrics.download_reset` 清空路径）；本地项可增删改。顺序调整见 §13.20。
 - **测试**：`legacy_local_dirs_migrate_to_local_then_download`、`normalize_dirs_keeps_exactly_one_download`、`normalize_adds_missing_download_dir`、`serialization_drops_legacy_local_dirs_field`、`default_download_dir_path_is_empty`、`search_dirs_follows_config_order_and_skips_missing`、`default_download_dir_resolves_under_data_dir`、`w6_resolve_target_dir_rules`（改为「目标是下载目录本身」）、`w13_no_download_dir_writes_nothing`、`legacy_writeback_moves_lrc_to_download_dir` / `_runs_only_once` / `_marks_done_when_nothing_to_move`、`dirs_remove_only_touches_local_entries`、`download_dir_cannot_be_removed`、`download_dir_reset_clears_custom_path`、`lyrics_dirs_list_is_wired_to_state`。
+
+### 13.20 v2.0.0（G5）：歌词目录拖拽排序
+
+- **交互**：设置页按住行首 `⋮⋮` 手柄拖动。用 Pointer Events（`setPointerCapture`）而**不是** HTML5 drag（在 WebView2 里不可靠）；4px 死区区分「点一下」与「拖动」；拖动中按行中点算插入位，用强调色横线（`.drop-line`）标落点，松手提交；`pointercancel` / `lostpointercapture` 一律回滚不改配置。
+- **落盘键**：`lyrics.dirs_reorder`，value = 按新顺序排列的**解析后绝对路径**数组（前端不拼路径，直接用 `state.lyricsDirs` 给的 `path`）。
+- **重排规则**（`LyricsConfig::reorder_dirs`）：按 order 逐个取走当前存在的目录；未点名的目录保持原相对顺序追加到末尾（不丢目录）；未知路径 / 空串 / 重复项忽略；最后照例 `normalize_dirs()`，下载目录仍唯一、多余下载降级为本地。顺序即 `locate::search_dirs` 的搜索优先级。
+- **生效时机**：与 `lyrics.local_first` 一致——**切歌生效**，不强制重查当前曲目（避免为一次拖动打断正在唱的歌词）。
+- **测试**：`reorder_dirs_follows_given_order`、`reorder_dirs_ignores_unknown_and_missing`、`reorder_dirs_keeps_single_download`、`dirs_reorder_is_accepted_and_preserves_order`、`lyrics_dirs_drag_is_wired`。
 
 ---
 

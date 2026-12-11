@@ -446,6 +446,21 @@ pub fn apply_set(cfg: &mut Config, path: &str, value: &Value) -> bool {
             cfg.lyrics.normalize_dirs();
             true
         }
+        // v2.0.0（G5）：拖拽排序。value = 按新顺序排列的**解析后绝对路径**数组。
+        // 非数组 / 空数组 / 全是非字符串 → 拒绝；未知路径忽略，缺项按原顺序补末尾，
+        // 重排后照例 `normalize_dirs()` 兜底（下载目录仍唯一）。
+        "lyrics.dirs_reorder" => {
+            let Some(arr) = value.as_array() else { return false };
+            let order: Vec<String> = arr
+                .iter()
+                .filter_map(|v| v.as_str())
+                .map(str::to_string)
+                .collect();
+            if order.is_empty() {
+                return false;
+            }
+            cfg.lyrics.reorder_dirs(&order)
+        }
         // 下载目录「恢复默认」：清空路径 → 重新跟随数据目录（`<数据目录>\lyrics`）
         "lyrics.download_reset" => {
             let Some(d) = cfg.lyrics.dirs.iter_mut().find(|d| {
@@ -1334,6 +1349,49 @@ mod tests {
         );
         // 已经是默认值时再点一次不算改动（不落盘、不刷界面）
         assert!(!apply_set(&mut c, "lyrics.download_reset", &json!(true)));
+    }
+
+    /// v2.0.0（G5）：拖拽排序 set 键——按路径数组重排、保序、非法 payload 拒绝。
+    #[test]
+    fn dirs_reorder_is_accepted_and_preserves_order() {
+        let mut c = Config::default();
+        c.lyrics
+            .dirs
+            .insert(0, crate::config::LyricDir::local("D:\\a"));
+        c.lyrics
+            .dirs
+            .push(crate::config::LyricDir::local("E:\\b"));
+        let dl = c
+            .lyrics
+            .download()
+            .expect("默认必须有下载目录")
+            .resolved()
+            .to_string_lossy()
+            .to_string();
+
+        assert!(apply_set(
+            &mut c,
+            "lyrics.dirs_reorder",
+            &json!(["E:\\b", dl, "D:\\a"])
+        ));
+        assert_eq!(
+            c.lyrics.dirs,
+            vec![
+                crate::config::LyricDir::local("E:\\b"),
+                crate::config::LyricDir::download_default(),
+                crate::config::LyricDir::local("D:\\a"),
+            ],
+            "必须按数组顺序落盘，下载目录可排到中间"
+        );
+
+        // 非数组 / 空数组 / 全是非法项 → 拒绝（旧页面残留的脏 payload 不生效）
+        assert!(!apply_set(&mut c, "lyrics.dirs_reorder", &json!("E:\\b")));
+        assert!(!apply_set(&mut c, "lyrics.dirs_reorder", &json!([])));
+        assert!(!apply_set(
+            &mut c,
+            "lyrics.dirs_reorder",
+            &json!(["Z:\\nope", 1, null])
+        ));
     }
 
     #[test]
