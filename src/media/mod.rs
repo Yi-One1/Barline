@@ -3,6 +3,7 @@
 //! 数据模型（`Track` / `NowPlaying` / `MediaSessionInfo` / `CoverImage` / `Rgb`）是
 //! **跨模块契约**，逐字段照抄 `ARCHITECTURE.md` §7.1，不得改名改类型。
 
+pub mod appid;
 pub mod blacklist;
 pub mod cover;
 pub mod launch;

@@ -15,8 +15,8 @@
 
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{eMultimedia, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
-use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
-use windows::core::Interface;
+use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
+use windows::core::{Interface, PWSTR};
 
 /// 取默认渲染设备的音量接口。失败返回 `None`（调用方退化为只更新 HUD）。
 fn endpoint_volume() -> Option<IAudioEndpointVolume> {
@@ -108,6 +108,35 @@ fn log_no_match_throttled(want_process: &str, want_aumid: &str, seen: &[String])
     );
 }
 
+/// 读完 `GetSessionIdentifier` 等 API 分配的 `PWSTR` 并归还内存。
+fn take_pwstr(pw: PWSTR) -> String {
+    if pw.is_null() {
+        return String::new();
+    }
+    // SAFETY: pw 由 COM 分配、以 NUL 结尾；读完后立刻 CoTaskMemFree。
+    unsafe {
+        let len = (0..).take_while(|&i| *pw.0.add(i) != 0).count();
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(pw.0, len));
+        CoTaskMemFree(Some(pw.0.cast()));
+        s
+    }
+}
+
+/// 会话标识是否携带目标 AUMID（大小写不敏感包含）。
+///
+/// 会话标识通常是 `应用标识|会话 GUID`；UWP 与设了显式 AUMID 的运行时，
+/// 前半段就是 AUMID。这是「静态表不认识、窗口属性也查不到」时的最后一层
+/// 确定性匹配——宁可多一次字符串比较，也不要漏掉能自动对上的机会。
+fn identifier_matches(identifier: &str, want_aumid: &str) -> bool {
+    let want = want_aumid.trim();
+    if identifier.is_empty() || want.is_empty() {
+        return false;
+    }
+    identifier
+        .to_ascii_lowercase()
+        .contains(&want.to_ascii_lowercase())
+}
+
 /// 找「当前播放器」的会话音量接口（v2.2.0 重写）。
 ///
 /// 与旧实现的区别：**直接对会话控制对象 `QueryInterface` 出 `ISimpleAudioVolume`**，
@@ -117,7 +146,12 @@ fn log_no_match_throttled(want_process: &str, want_aumid: &str, seen: &[String])
 /// 「会话音量不可用」的根因面。会话控制对象本身就实现了 `ISimpleAudioVolume`，
 /// 一次 `cast` 拿到的就是当前会话的真实音量，少一次枚举、少一段字符串解析。
 ///
-/// 匹配规则见 [`crate::media::session_matches`]（进程名直查 + player_map 反查）。
+/// 匹配是**三级自动回退**（静态表只是最快的一级，不是唯一手段）：
+/// 1. 进程名 / AUMID / `player_map` 反查（[`crate::media::session_matches`]）；
+/// 2. SMTC 没给进程名时，用窗口属性 `System.AppUserModel.ID` 反查进程映像名
+///    （[`crate::media::appid`]，30s 缓存）；
+/// 3. 仍不中时，看音频会话标识里是否包含 SMTC 的 AUMID。
+///
 /// 两条硬规则：
 /// 1. **单个会话失败只跳过该会话**，不能让整个查找提前返回 `None`；
 /// 2. 同名会话可能多个（浏览器每个标签一个）：**优先 Active 状态**的。
@@ -126,6 +160,22 @@ fn session_simple_volume(
     want_aumid: &str,
 ) -> Option<(windows::Win32::Media::Audio::ISimpleAudioVolume, f32)> {
     use windows::Win32::Media::Audio::{IAudioSessionControl2, IAudioSessionManager2};
+
+    // v2.2.0：未知播放器的通用兜底——AUMID 反查窗口属性拿进程映像名。
+    // 静态表认得的播放器 want_process 非空，不会走到这里。
+    let derived = if want_process.trim().is_empty() && !want_aumid.trim().is_empty() {
+        crate::media::appid::process_for_aumid(want_aumid)
+    } else {
+        None
+    };
+    if let Some(name) = derived.as_deref() {
+        crate::log_debug!("会话音量：AUMID {want_aumid} 经窗口属性反查 → {name}");
+    }
+    let want_process = if want_process.trim().is_empty() {
+        derived.as_deref().unwrap_or("")
+    } else {
+        want_process
+    };
 
     // 诊断用候选（只在最终没命中时写进限流日志）
     let mut seen: Vec<String> = Vec::new();
@@ -184,7 +234,20 @@ fn session_simple_volume(
             if seen.len() < 8 {
                 seen.push(format!("{name}({pid})"));
             }
-            if !crate::media::session_matches(&name, want_process, want_aumid) {
+            let mut matched = crate::media::session_matches(&name, want_process, want_aumid);
+            if !matched && !want_aumid.trim().is_empty() {
+                // 三级回退：会话标识可能直接带着 AUMID（UWP / 显式 AUMID 运行时）
+                if let Ok(pw) = ctl2.GetSessionIdentifier() {
+                    let identifier = take_pwstr(pw);
+                    if identifier_matches(&identifier, want_aumid) {
+                        crate::log_debug!(
+                            "会话音量：AUMID 命中会话标识（pid={pid}, name={name}）"
+                        );
+                        matched = true;
+                    }
+                }
+            }
+            if !matched {
                 continue;
             }
             let Ok(vol) =
@@ -258,5 +321,24 @@ mod tests {
         assert_eq!(clamp01(-0.5), 0.0);
         assert_eq!(clamp01(1.5), 1.0);
         assert_eq!(clamp01(0.42), 0.42);
+    }
+
+    /// v2.2.0：会话标识里带 AUMID 时算命中（未知播放器的第三级回退）。
+    #[test]
+    fn session_identifier_matches_aumid_case_insensitively() {
+        assert!(super::identifier_matches(
+            "cn.toside.music.desktop|{guid}",
+            "cn.toside.music.desktop"
+        ));
+        assert!(super::identifier_matches(
+            "CN.TOSIDE.MUSIC.DESKTOP|{guid}",
+            "cn.toside.music.desktop"
+        ));
+        assert!(!super::identifier_matches(
+            "C:\\apps\\other.exe|{guid}",
+            "cn.toside.music.desktop"
+        ));
+        assert!(!super::identifier_matches("", "cn.toside.music.desktop"));
+        assert!(!super::identifier_matches("cn.toside.music.desktop|{guid}", ""));
     }
 }

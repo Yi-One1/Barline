@@ -429,7 +429,8 @@ debug     = 1            # 行号级调试信息，不进 release
     │   ├── wasapi.rs                 # 会话枚举兜底 + 系统/应用音量 + peak 门控
     │   ├── cover.rs                  # SMTC 缩略图 → BGRA + 主色提取
     │   ├── launch.rs                 # 点击封面：激活播放器窗口
-    │   └── player_map.rs             # AUMID / 进程名 → 播放器信息映射表
+    │   ├── player_map.rs             # AUMID / 进程名 → 播放器信息映射表（快路径）
+    │   └── appid.rs                  # 未知播放器：窗口 AUMID → 进程映像名（v2.2.0）
     │
     ├── taskbar/
     │   ├── mod.rs                    # TaskbarService 门面
@@ -1908,6 +1909,11 @@ sequenceDiagram
 > 不再经 `GetSessionIdentifier` 取 GUID 后 `GetSimpleAudioVolume`。旧链路在部分播放器上会
 > 落到「幽灵会话」（读 1.0、写了没效果）；直接取接口读写的始终是同一个会话对象，
 > 找不到可调会话就如实返回 `None`，由调用方保持「不动系统音量、不弹 HUD」。
+>
+> **未知播放器的自动桥（v2.2.0）**：静态 `player_map` 只是快路径，不是唯一手段。
+> SMTC 不给进程名时，`media/appid.rs` 枚举顶层窗口比对 `PKEY_AppUserModel.ID`
+> 反查 PID → 进程映像名（成功缓存 30s / 失败 5s）；仍不中时再看会话标识是否包含
+> AUMID。Chromium / Electron 系（如 LX Music）因此无需逐个人工补表。
 
 ### 9.6 WinHTTP / 注册表 / 热键 / 事件钩子
 
