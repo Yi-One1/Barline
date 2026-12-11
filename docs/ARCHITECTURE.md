@@ -3116,6 +3116,7 @@ Shell_NotifyIconW(NIM_ADD, &NOTIFYICONDATAW {
      QQ 音乐     QQMusic.exe / Tencent.QQMusic / qqmusic.exe       → QQ 音乐
      Spotify     Spotify.exe / SpotifyABBuild / Spotify.exe        → Spotify
      汽水音乐    Qishui.exe / DouyinMusic                          → 汽水音乐
+     LX Music    cn.toside.music.desktop / lx-music-desktop.exe     → LX Music
      酷狗        KuGou.exe                                         → 酷狗音乐
      酷我        KuwoMusic.exe / KWMusic.exe                       → 酷我音乐
      Foobar2000  foobar2000.exe                                    → Foobar2000

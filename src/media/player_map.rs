@@ -25,7 +25,7 @@ pub const UNKNOWN: PlayerInfo = PlayerInfo {
     process_name: "",
 };
 
-/// 静态映射表（20 条，覆盖国内主流 + 国际主流 + 浏览器）。
+/// 静态映射表（25 条，覆盖国内主流 + 国际主流 + 浏览器）。
 ///
 /// 字段顺序：`(aumid 关键字, 进程名关键字, PlayerInfo)`
 pub const TABLE: &[(&str, &str, PlayerInfo)] = &[
@@ -121,6 +121,27 @@ pub const TABLE: &[(&str, &str, PlayerInfo)] = &[
         PlayerInfo {
             display_name: "酷我音乐",
             process_name: "kuwomusic.exe",
+        },
+    ),
+    (
+        // v2.2.0：LX Music（洛雪音乐助手，Electron）的 SMTC AUMID 是反向域名
+        // `cn.toside.music.desktop`，而 process 为空（日志实测）——AUMID 与音频会话
+        // 进程名 `lx-music-desktop.exe` 没有任何公共子串，旧表命中不了，表现为
+        // 「未知播放器」且滚轮调音量为空。这里把两者显式绑上。
+        "cn.toside.music.desktop",
+        "lx-music-desktop.exe",
+        PlayerInfo {
+            display_name: "LX Music",
+            process_name: "lx-music-desktop.exe",
+        },
+    ),
+    (
+        // 兜底：某些版本 / 自定义打包只上报 `lx-music` 或带进程名后缀的形态。
+        "lx-music",
+        "lx-music-desktop.exe",
+        PlayerInfo {
+            display_name: "LX Music",
+            process_name: "lx-music-desktop.exe",
         },
     ),
     (
@@ -325,6 +346,32 @@ mod tests {
     #[test]
     fn process_name_path_matches() {
         assert_eq!(resolve_by_process("Spotify.exe").display_name, "Spotify");
+    }
+
+    /// **v2.2.0（LX Music）**：AUMID 是反向域名 `cn.toside.music.desktop`、SMTC
+    /// 不给进程名，而音频会话进程是 `lx-music-desktop.exe`——两者没有公共子串，
+    /// 旧表命中不了，表现为「未知播放器」且滚轮调音量毫无反应（日志实测）。
+    /// 这条把映射与「AUMID → 音频会话」的匹配判据一起锁死。
+    #[test]
+    fn resolves_lx_music_reverse_domain_aumid() {
+        let p = resolve("cn.toside.music.desktop");
+        assert_eq!(p.display_name, "LX Music");
+        assert_eq!(p.process_name, "lx-music-desktop.exe");
+        // 进程名兜底（WASAPI 通道 / 黑名单品牌名）
+        assert_eq!(
+            resolve_by_process("LX-Music-Desktop.exe").display_name,
+            "LX Music"
+        );
+        assert_eq!(
+            display_name_for_process("lx-music-desktop.exe"),
+            Some("LX Music")
+        );
+        // 音量链路的真实判据：空 process + 反向域名 AUMID 也要能对上音频会话
+        assert!(crate::media::session_matches(
+            "lx-music-desktop.exe",
+            "",
+            "cn.toside.music.desktop"
+        ));
     }
 
     /// 设置页名单行显示品牌名：全等匹配、大小写不敏感，未知返回 None。
