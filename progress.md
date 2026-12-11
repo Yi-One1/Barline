@@ -2,7 +2,7 @@
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / DATA-STORAGE / 历史报告）。
 > **最后更新**：2026-12-11 · **v2.0.0 已发布**（G1–G5 全部验收）· 测试 **843 个（842 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
-> **当前状态**：工作区干净，无进行中开发任务。下一步是发版后**真机迁移复验**，以及等待用户授权的**过时/垃圾文件清理**（清单见 §3.2）。
+> **当前状态**：工作区干净，无进行中开发任务。v2.0.0 真实迁移已于 2026-12-11 17:47 验证；TEMP 残留、两张旧截图与 C 盘旧日志已按授权清理；`target\` 与 `dist\` 旧包未动。
 
 ---
 
@@ -236,21 +236,33 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ## 3. 未完成的待办
 
-### 3.1 发版后真机迁移复验（唯一必须人工做的）
+### 3.1 发版后真机迁移复验 ✅ 已完成（2026-12-11 17:47）
 
-预览版走 `PreviewSkip`，验不到正式迁移。安装 v2.0.0 安装版后首次启动应确认：
+安装版 v2.0.0 已真实启动并完成迁移（`D:\10_Apps\Installed\曲栏Barline\Barline`）：
 
-1. `%LOCALAPPDATA%\Barline\config.json` 被复制到安装目录（`D:\10_Apps\Installed\曲栏Barline\Barline\config.json`），旧文件改名为 `config.json.migrated-<时间戳>.bak`；
-2. 旧本地歌词目录 `E:\30_Media\Music\LX Music\Barline\*.lrc`（10 个）被搬到 `<安装目录>\data\lyrics`，空的 `Barline\` 子目录删除；
-3. `<安装目录>\data\barline.log` 第一条日志出现，C 盘旧日志不再增长；
-4. 设置页歌词列表里 local 目录在前、download 唯一，拖拽顺序可保存；
-5. 关于页能检查到 v2.0.0，安装版自动更新资产名匹配 `Barline_v2.0.0_setup.exe`。
+1. 旧 `%LOCALAPPDATA%\Barline\config.json` 已复制到安装目录，旧文件改名为 `config.json.migrated-20261211-174756.bak`；`.bak` 保留，不删。
+2. 旧 `E:\30_Media\Music\LX Music\Barline\*.lrc` 已搬到 `<安装目录>\data\lyrics`（现 11 个 `.lrc`），旧 `Barline\` 子目录已删除。
+3. 安装目录 `config.json`：`version=3`、`legacy_writeback_migrated=true`、`lyrics.dirs = [download(空路径), local(E:\30_Media\Music\LX Music)]`。
+4. 安装目录 `data\barline.log` 已在写；C 盘旧 `barline.log` 已于 2026-12-11 按授权删除。
+5. 待你确认：设置页拖拽顺序、关于页检查更新。迁移只做一次，若要重演需重建旧配置与旧歌词靶子。
 
-> 迁移只做一次（`legacy_writeback_migrated=true`）。若需重演，先备份配置，把该标记改回 `false`、`version` 改回 2，再重建 `Barline\` 子目录与 `.lrc` 靶子。
+> 安装目录 `lyrics\` 是 v1.19–v1.23 的旧默认目录，v2.0.0 起废弃但保留；当前下载目录是 `data\lyrics`。
 
-### 3.2 清理清单（等待用户授权）
+### 3.2 清理状态（2026-12-11 已执行部分）
 
-已在 `dist\`、`target\`、`%TEMP%`、`assets\screenshots\` 发现可清理项；**未授权前一个都不删**。完整清单与建议在交付说明里给出，执行时按批准项逐条删除，不碰 `%LOCALAPPDATA%\Barline` 的真实运行数据。
+已按用户授权删除：
+
+- `%TEMP%` 下 86 项 `barline*` 残留（0 失败）。
+- `assets/screenshots/settings.png`、`widget.png`（tracked，已随 commit 删除）。
+- `%LOCALAPPDATA%\Barline\barline.log`。
+- `%LOCALAPPDATA%\Barline\config.json` 已不存在（迁移后只剩 `.bak`；`.bak` 保留）。
+
+未动，等待后续决定：
+
+- `target\` 3.69 GB / 5,050 files。
+- `dist\` 旧二进制 69 个（约 69.17 MB；保留 v1.23.0 两个包）。
+- `dist\RELEASE-NOTES-v1.21.0~v1.23.0.md`（保留）。
+- `dist\CLEANUP-MANIFEST-2026-12-11.txt`（临时清单，可随后删）。
 
 ### 3.3 会话音量（暂禁用）
 
@@ -289,7 +301,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 - **数据目录可能已被用户改到自定义路径**，日志跟在那里。v2.0.0 起**第一条日志就写数据目录**，默认 `<exe 同级>\data\barline.log`。排查前先确认日志在哪：读 `barline.log` 里那行 `构建：… 配置根=… 日志=…`。
 - **配置根**（v2.0.0 起）默认 `<exe 同级>\config.json`；exe 目录不可写才回退 `%LOCALAPPDATA%\Barline`。老配置迁移后旧文件改名 `config.json.migrated-<时间戳>.bak`，**不删**。
-- **`%LOCALAPPDATA%\Barline\barline.log` 是 v2.0.0 之前的残片**（10.6 KB / 15 次启动记录），G1 起不再增长，可手动删。
+- **`%LOCALAPPDATA%\Barline\barline.log` 已于 2026-12-11 按授权删除**；同目录只保留 `config.json.migrated-20261211-174756.bak`（回滚用）。
 - **日志是追加写、不是每次新建**：验收时别用「第 2 行」当判据，要用「最后一条 `构建：`」：
   ```powershell
   Select-String -Path "<日志路径>" -Pattern "构建：" | Select-Object -Last 1 | ForEach-Object { $_.Line }
@@ -347,7 +359,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 4.5 预览验收环境现状（新对话必读，别照旧步骤验收）
 
-**G5 已于 2026-12-11 验收通过**；本节保留为预览环境说明与迁移靶子重置方法（发版后真机复验可参考）。
+**G5 已于 2026-12-11 验收通过；真机迁移已完成（§3.1）**；本节保留为预览环境说明与迁移靶子重置方法。
 
 预览目录 `G:\50_Dev\Projects\Active\Barline\target\release\` 现在**不是干净状态**：
 
@@ -358,11 +370,11 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 | `data\lyrics\` | `测试歌 - 测试手.lrc`、`坏女孩 - 徐良.lrc`、`꽃(FLOWER) - JISOO.lrc` | 靶子搬到位 + 真实播放落盘 |
 | `temp\` | `user-folder\`（应保留）与 `barline-update-9.9.9`（普通文件，应保留）仍在；两个 `barline-update-1.2x.0\` 目录已被清 | G3 验收已通过，靶子按预期处理 |
 | `data\barline.log` | G2 验收时已按用户同意删除过一次；现为 G3/G4 之后的新文件 | 用「最后一条 `构建：`」定位本次启动 |
-| C 盘正式配置 | `C:\Users\caihongyi\AppData\Local\Barline\config.json`，1,126 B / 12-11 15:50:24，仍指向 `E:\…\LX Music`，**未被触碰** | 预览隔离有效 |
+| C 盘旧配置根 | 已迁移：安装目录 `config.json`（version=3）；`%LOCALAPPDATA%\Barline` 只剩 `config.json.migrated-20261211-174756.bak` | v2.0.0 真实迁移已完成，旧文件保留作回滚 |
 
 **若要让 G4 重新可验收**，需要重置靶子（程序只在 `legacy_writeback_migrated=false` 时搬一次）：
 1. 在 `target\release\test-lyrics\` 下重建 `Barline\` 子目录，放一个 `.lrc`；
-2. 把 `target\release\config.json` 里 `legacy_writeback_migrated` 改回 `false`、`version` 改回 `2`（或直接删掉 `config.json` 让程序重建，但会丢白名单，需重新从 C 盘那份拷）。
+2. 把 `target\release\config.json` 里 `legacy_writeback_migrated` 改回 `false`、`version` 改回 `2`（或直接删掉 `config.json` 让程序重建，但会丢白名单，需从 `%LOCALAPPDATA%\Barline\config.json.migrated-*.bak` 拷）。
 
 ### 4.6 v1.21.0 自动更新在仓库改名后失效（已诊断，不补兼容代码）
 
@@ -374,20 +386,20 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 - **2026-12-11（v2.0.0 收尾）**：`progress.md` 重写为 v2.0.0 交接版，删除 G5 验收步骤与过程细节，保留已完成 / 关键决策 / 未完成待办 / 踩坑；`README.md` 升 v2.0.0、补「v2.0.0 升级须知」与拖拽排序说明；`docs/ARCHITECTURE.md` 版本头同步 v2.0.0；`docs/PRD.md`、`docs/DATA-STORAGE.md` 版本基线同步；`scripts/build.ps1` 注释去掉过期的 `.sha256`。
 - **跳过（历史存档，不与现行实现同步）**：`docs/TASKS.md`、`docs/ARCH-G7-*`、`docs/PRD-G7-*`、`docs/ARCH-v1.8.0-*`、`docs/PRD-v1.8.0-*`、`docs/M1–M4-REPORT.md`、`docs/QA-M*-REPORT.md`、`docs/spike-taskbar-child-2026-11-22.md`、`docs/class-diagram.mermaid` / `sequence-diagram.mermaid`。
-- **待清理（需用户授权）**：根目录 `assets/screenshots/` 两张 v1.19.0 旧截图（未被引用）；`dist\` 中 v1.21.0 以前的无后缀 exe 与中间构建物；`%TEMP%` 测试残留。
+- **清理进度（2026-12-11）**：TEMP 86 项、两张旧截图、C 盘旧日志已删；`dist\` 旧包与 `target\` 未动，清单见 `dist\CLEANUP-MANIFEST-2026-12-11.txt`。
 
 ### 4.8 仓库体检记录（2026-12-11）
 
-- tracked 文件 118 个，无 >500KB 大文件；`dist\`、`target\`、`.workbuddy/memory/` 均在 `.gitignore` 内，不会入库。
+- tracked 文件 116 个，无 >500KB 大文件；`dist\`、`target\`、`.workbuddy/memory/` 均在 `.gitignore` 内，不会入库。
 - 未发现密钥、token、本机个人路径；`src/storage.rs` 里的 `C:\Users\me\...` 是测试用假路径。
-- 唯一可疑 tracked 资产：`assets/screenshots/settings.png`、`assets/screenshots/widget.png`（v1.19.0 旧截图，README 当前未引用），列入待清理。
+- `assets/screenshots/settings.png`、`widget.png`（v1.19.0 旧截图，README 未引用）已于 2026-12-11 删除。
 - 远端 `origin` 为 SSH；`gh` 已登录 `Yi-One1`，token scopes 含 `repo`、`workflow`。
 
 ---
 
 ## 5. 接手须知（新对话从这里开始）
 
-1. 先读本文件；`git status` / `git log --oneline -8` 确认干净与进度。当前应停在 v2.0.0 发布提交（`git log -1` 看主题）。
+1. 先读本文件；`git status` / `git log --oneline -8` 确认干净与进度。当前应停在 v2.0.0 发布提交或其后的清理提交（`git log -1` 看主题）。
 2. 检查 `gh auth status` 与 `git remote -v`；推送优先 SSH。
 3. **发版后第一件事**：按 §3.1 做真实迁移复验；预览版验不到正式迁移。
 4. 按用户新任务分组推进；每组「实现 → 补测试 → 跑 `-Task test` + `-Task clippy` → 更新文档 → 单提交 → 停下给验收步骤」，用户说「没问题」再做下一组。

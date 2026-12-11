@@ -55,7 +55,7 @@
 
 | # | 数据 | 位置 | 格式 | 上限 / 清理 | 删了会怎样 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | 全部设置 | `<exe 同级>\config.json`（不可写回退 `%LOCALAPPDATA%\Barline\config.json`） | 单行压缩 JSON（本机 1,118 B） | 无上限，实际约 1–3 KB | 回到出厂默认，**名单 / 热键 / 歌词目录全丢** |
+| 1 | 全部设置 | `<exe 同级>\config.json`（不可写回退 `%LOCALAPPDATA%\Barline\config.json`） | 单行压缩 JSON（本机 1,199 B） | 无上限，实际约 1–3 KB | 回到出厂默认，**名单 / 热键 / 歌词目录全丢** |
 | 2 | 写盘中间文件 | 同目录 `config.json.tmp` | JSON | 每次保存覆盖，成功后改名消失 | 无影响（残留说明上次写盘被打断） |
 | 3 | 配置损坏备份 | 同目录 `config.bad.<YYYYMMDD-HHMMSS>.json` | 原始坏字节 | 不自动清，一次损坏一份 | 无影响，纯留档 |
 | 3b | 迁移留档 | 旧配置根 `config.json.migrated-<YYYYMMDD-HHMMSS>.bak` | v1.x 的配置原文 | 一次性，不自动清 | 无影响，可删（新位置已有配置） |
@@ -171,17 +171,18 @@ v1.7.0–v1.23 把下载的歌词写进 `<第一个本地目录>\Barline\`。升
 
 ---
 
-## 5. 本机实测现状（2026-12-11 14:57）
+## 5. 本机实测现状（2026-12-11 17:47，v2.0.0 迁移后）
 
 | 位置 | 内容 | 实测 |
 | --- | --- | --- |
-| `D:\10_Apps\Installed\曲栏Barline\Barline\` | `barline.exe` / `uninstall.exe` | 1,351,168 B / 150,430 B |
-| `…\data\barline.log` | 运行日志 | **1.21 MB**（14:57 仍在写） |
+| `D:\10_Apps\Installed\曲栏Barline\Barline\` | `barline.exe` / `uninstall.exe` | 1,384,448 B / 150,518 B |
+| `…\data\barline.log` | 运行日志 | 迁移后继续写；大小以现场为准 |
 | `…\data\lyrics-cache\` | 歌词缓存 | **35 个文件 / 300 KB**（正缓存最大一条 15.9 KB） |
 | `…\data\WebView2\EBWebView\` | 设置页浏览器数据 | **283 个文件 / 32.0 MB** ← 最大头 |
+| `…\data\lyrics\` | v2.0.0 下载目录 | **11 个 `.lrc`**（迁移搬入 + 真实播放落盘） |
 | `…\lyrics\` | 旧默认歌词目录（v1.19–v1.23） | **空**；v2.0.0 起已废弃，不再读写（保留目录本身，不主动删） |
-| `%LOCALAPPDATA%\Barline\` | 旧配置根 | `config.json` 1,118 B + `barline.log` **10.4 KB（见问题 1）**；v2.0.0 G2 起配置已迁到 `<exe 同级>`，此处只剩 `.migrated-*.bak` 与旧日志残片 |
-| `%TEMP%\barline*` | 更新包 + 单测残留 | 约 **6.0 MB**（39 个 `barline-update-*`，其中 9 个是真实更新包）。v2.0.0 G3 起新更新包改放 `<exe>\temp`，这里的存量可整批删除 |
+| `%LOCALAPPDATA%\Barline\` | 旧配置根 | 已迁移：只剩 `config.json.migrated-20261211-174756.bak`（1,118 B）；旧 `barline.log` 已于 2026-12-11 按授权删除 |
+| `%TEMP%\barline*` | 更新包 + 单测残留 | 已于 2026-12-11 清理，当前 **0 项** |
 | 注册表 | Run / InstallDir / Uninstall | 三项齐全，自启已开 |
 | 快捷方式 | 开始菜单 | 存在；桌面快捷方式**没有** |
 
@@ -191,14 +192,14 @@ v1.7.0–v1.23 把下载的歌词写进 `<第一个本地目录>\Barline\`。升
 
 ## 6. 核对时发现的 5 个问题
 
-按影响排序，**都还没改**，等你决定。
+按影响排序；问题 1–4 已处理，问题 5 待定。
 
 ### 问题 1：配置根的 `barline.log` 每次启动都长一点 ✅ **v2.0.0 G1 已修**
 
 - **现象**：`%LOCALAPPDATA%\Barline\barline.log` 有 10.4 KB、15 次「配置已加载」记录，横跨 12-09 到 12-11。
 - **成因**：日志初始化**永远先写到配置根**；启动后期 `log::relocate` 把它搬到数据目录，但 `move_item` 见到目标 `barline.log` **已存在就按「两份都保留」跳过**。于是每次启动都往配置根追加十几行，然后放弃搬迁。
 - **修法（已落地）**：`log::initial_path()` = `default_data_dir()/barline.log`，**第一条日志直接写数据目录**（默认数据目录不需要读配置就能算出来）；`relocate` 改用 `log::move_logs`，目标已存在时**追加合并后删源**。
-- **残留**：`%LOCALAPPDATA%\Barline\barline.log` 这份历史文件不会再增长，可手动删（程序不再写它）。
+- **残留**：`%LOCALAPPDATA%\Barline\barline.log` 这份历史文件不会再增长，**已于 2026-12-11 按用户授权删除**。
 
 ### 问题 2：自动更新的安装包从不清理 ✅ **v2.0.0 G3 已修**
 
@@ -214,9 +215,9 @@ v1.7.0–v1.23 把下载的歌词写进 `<第一个本地目录>\Barline\`。升
 - **推论**：如果用户把 `local_dirs` 清空，在线歌词就**完全不落盘**（`Skip::NoDir`，且不会建目录）。默认 `lyrics` 目录只参与「查找」，不参与「落盘」。
 - **修法（已落地）**：目录分成两类——`local`（只读）/ `download`（唯一，默认 `<数据目录>\lyrics`）。落盘只认 `download`，用户目录一个字节都不写；历史污染由 `migrate_legacy_writeback` 一次性搬到下载目录。`<exe>\lyrics` 彻底废弃。
 
-### 问题 4：TEMP 里 30 个单测残留目录（v2.0.0 收尾待清理）
+### 问题 4：TEMP 里 30 个单测残留目录 ✅ **2026-12-11 已清理**
 
-- `barline_service_*` / `barline-update-test-*` 是 `cargo test` 造的，正常应自行清理，异常退出会留。属开发侧卫生问题，与用户无关；已在 v2.0.0 收尾清单中，等用户授权后清理。
+- `barline_service_*` / `barline-update-test-*` 是 `cargo test` 造的，正常应自行清理，异常退出会留。属开发侧卫生问题，与用户无关；2026-12-11 已按用户授权把 `%TEMP%` 下全部 `barline*` 残留（86 项）删除。
 
 ### 问题 5：WebView2 占 32 MB，而「清空缓存」按钮清不到它
 
@@ -240,7 +241,7 @@ v1.7.0–v1.23 把下载的歌词写进 `<第一个本地目录>\Barline\`。升
 卸载信息            HKCU\...\Uninstall\Barline
 ```
 
-默认值：`<数据目录>` = `<exe 同级>\data`（不可写回退 `%LOCALAPPDATA%\Barline`）；`<歌词目录>` = `<exe 同级>\lyrics`。
+默认值：`<数据目录>` = `<exe 同级>\data`（不可写回退 `%LOCALAPPDATA%\Barline`）；`<本地歌词目录>` 由用户在设置里添加（只读）；`<下载目录>` 默认 `<数据目录>\lyrics`，可在设置里改路径。
 
 ---
 
