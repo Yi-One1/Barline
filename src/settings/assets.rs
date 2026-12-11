@@ -1692,6 +1692,46 @@ mod tests {
         );
     }
 
+    /// **本轮**：歌词页文案必须跟实际行为一致。
+    ///
+    /// 三处旧文案曾经把用户带偏：
+    /// ① 「逐字扫光」→ 用户能看懂的名字「卡拉OK式歌词」；
+    /// ② 在线歌词旧说「先 lrclib 再网易云」，实际是双源并发；
+    /// ③ 落盘旧说「第一个本地歌词目录的 Barline 子文件夹」，v2.0.0 起只会写下载目录。
+    #[test]
+    fn lyrics_copy_matches_actual_behavior() {
+        for (old, why) in [
+            ("逐字扫光", "旧功能名"),
+            ("Karaoke sweep", "旧英文功能名"),
+            ("先查 lrclib，再查网易云音乐", "在线歌词旧顺序"),
+            ("tries lrclib, then NetEase", "在线歌词旧英文顺序"),
+            ("歌词保存到本地", "旧落盘标签"),
+            ("Save lyrics locally", "旧落盘英文标签"),
+            ("第一个本地歌词目录的 Barline 子文件夹", "旧落盘位置"),
+            ("first local lyric folder", "旧落盘英文位置"),
+        ] {
+            assert!(
+                !INDEX_HTML.contains(old),
+                "歌词页仍有过时文案（{why}）：{old}"
+            );
+        }
+
+        for text in [
+            "lyrics.sweep\": \"卡拉OK式歌词\"",
+            "lyrics.sweep\": \"Karaoke-style lyrics\"",
+            "lrclib 与网易云音乐并发查询，谁先返回可用结果用谁；8 秒内必有结论。",
+            "Queries lrclib and NetEase Cloud Music in parallel; the first usable result wins, with an 8-second cap.",
+            "lyrics.writeback\": \"自动下载歌词\"",
+            "lyrics.writeback\": \"Auto-download lyrics\"",
+            "lyrics.writeback.desc",
+            "{path}",
+            "renderWritebackDesc",
+            "state.downloadDir",
+        ] {
+            assert!(INDEX_HTML.contains(text), "歌词页缺新文案/接线：{text}");
+        }
+    }
+
     /// **v1.21.0 验收回修**：缓存占用改成普通说明文字（不再像小标题）；
     /// 歌词「默认目录」并入 `.path`，三处路径共用同一套字体。
     #[test]

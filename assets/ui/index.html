@@ -378,6 +378,8 @@ h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01e
 .row.end { justify-content: flex-end; }
 .row .label { font-size: 13.5px; font-weight: 500; }
 .row .desc { font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
+/* 自动下载歌词的说明里带真实绝对路径，长路径允许在任意位置换行 */
+.row .desc.lyrics-writeback-desc { overflow-wrap: anywhere; }
 .row .right { display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); flex: 0 0 auto; min-width: 168px; }
 
 /* ---------------- 窗口主题卡（v1.16.0 / G2） ----------------
@@ -919,7 +921,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
         <div class="group-head"><h2 class="group-title" data-i18n="lyrics.group.display">歌词显示</h2></div>
         <div class="card">
         <div class="row" data-dep="lyrics">
-          <div class="label" data-i18n="lyrics.sweep">逐字扫光</div>
+          <div class="label" data-i18n="lyrics.sweep">卡拉OK式歌词</div>
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-sweep"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row" data-dep="lyrics">
@@ -929,12 +931,12 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
         </div>
         <div class="row" data-dep="lyrics">
           <div><div class="label" data-i18n="lyrics.online">在线歌词</div>
-            <div class="desc" data-i18n="lyrics.online.desc">无本地文件时先查 lrclib，再查网易云音乐。</div></div>
+            <div class="desc" data-i18n="lyrics.online.desc">lrclib 与网易云音乐并发查询，谁先返回可用结果用谁；8 秒内必有结论。</div></div>
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-online"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row" data-dep="lyrics">
-          <div><div class="label" data-i18n="lyrics.writeback">歌词保存到本地</div>
-            <div class="desc" data-i18n="lyrics.writeback.desc">只新建、不覆盖已有文件；保存到第一个本地歌词目录的 Barline 子文件夹。</div></div>
+          <div><div class="label" data-i18n="lyrics.writeback">自动下载歌词</div>
+            <div class="desc lyrics-writeback-desc" data-i18n="lyrics.writeback.desc">只新建、不覆盖已有文件；保存到下方「歌词目录」的下载目录：{path}。</div></div>
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-writeback"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row" data-dep="lyrics">
@@ -1328,12 +1330,12 @@ const I18N = {
     "lyrics.sub": "优先使用已缓存的歌词，其次本地 .lrc 与在线歌词；顺序可在下方切换。",
     "lyrics.enabled": "显示歌词",
     "lyrics.group.display": "歌词显示",
-    "lyrics.sweep": "逐字扫光",
+    "lyrics.sweep": "卡拉OK式歌词",
     "lyrics.scroll": "长歌词滚动", "lyrics.scroll.desc": "超宽时跟随演唱滚动；关闭则行首截断。",
     "storage.dir": "数据目录", "storage.dir.desc": "默认在程序同级 data 文件夹；更改后重启生效，点路径打开目录。",
     "storage.browse": "更改", "storage.reset": "恢复默认", "storage.pending": "重启后生效",
-    "lyrics.online": "在线歌词", "lyrics.online.desc": "无本地文件时先查 lrclib，再查网易云音乐。",
-    "lyrics.writeback": "歌词保存到本地", "lyrics.writeback.desc": "只新建、不覆盖已有文件；保存到第一个本地歌词目录的 Barline 子文件夹。",
+    "lyrics.online": "在线歌词", "lyrics.online.desc": "lrclib 与网易云音乐并发查询，谁先返回可用结果用谁；8 秒内必有结论。",
+    "lyrics.writeback": "自动下载歌词", "lyrics.writeback.desc": "只新建、不覆盖已有文件；保存到下方「歌词目录」的下载目录：{path}。",
     "lyrics.local_first": "本地歌词文件优先", "lyrics.local_first.desc": "开：手工改的 .lrc 立即生效；代价是每次切歌多扫描一次目录。",
     "lyrics.cache": "歌词磁盘缓存", "lyrics.cache.path": "缓存位置", "lyrics.cache.open.hint": "点击打开文件夹",
     "lyrics.cache.clear": "清空缓存",
@@ -1476,12 +1478,12 @@ const I18N = {
     "lyrics.sub": "Cached lyrics first, then local .lrc files and online sources; the order is adjustable below.",
     "lyrics.enabled": "Show lyrics",
     "lyrics.group.display": "Lyrics display",
-    "lyrics.sweep": "Karaoke sweep",
+    "lyrics.sweep": "Karaoke-style lyrics",
     "lyrics.scroll": "Scroll long lines", "lyrics.scroll.desc": "Scrolls overflowing lyrics with the singing; off = cut at the start.",
     "storage.dir": "Data folder", "storage.dir.desc": "Defaults to a data folder next to the program; applies after restart, click the path to open it.",
     "storage.browse": "Change", "storage.reset": "Reset", "storage.pending": "applies after restart",
-    "lyrics.online": "Online lyrics", "lyrics.online.desc": "When no local file exists, tries lrclib, then NetEase Cloud Music.",
-    "lyrics.writeback": "Save lyrics locally", "lyrics.writeback.desc": "New files only — never overwrites; saved to the Barline subfolder of your first local lyric folder.",
+    "lyrics.online": "Online lyrics", "lyrics.online.desc": "Queries lrclib and NetEase Cloud Music in parallel; the first usable result wins, with an 8-second cap.",
+    "lyrics.writeback": "Auto-download lyrics", "lyrics.writeback.desc": "New files only — never overwrites; saved to the Download folder under Lyric folders: {path}.",
     "lyrics.local_first": "Prefer local lyric files", "lyrics.local_first.desc": "On: manual .lrc edits apply immediately; the cost is one extra folder scan per track change.",
     "lyrics.cache": "Lyric disk cache", "lyrics.cache.path": "Cache folder", "lyrics.cache.open.hint": "Click to open the folder",
     "lyrics.cache.clear": "Clear cache",
@@ -2437,6 +2439,16 @@ function applyUiTheme(theme, accent) {
 }
 
 /* ---------------- 渲染 ---------------- */
+/* 「自动下载歌词」的小字必须显示真实下载路径；路径由 Rust 下发，JS 不拼。
+   语言切换/下载目录变更都会走 render()，所以在这里统一重写一次。 */
+function renderWritebackDesc() {
+  const el = document.querySelector(".lyrics-writeback-desc");
+  if (!el) return;
+  const path = (state && state.downloadDir) || "—";
+  el.textContent = t("lyrics.writeback.desc").replace("{path}", path);
+  el.title = path;
+}
+
 function render() {
   if (!state) return;
   const c = state.config;
@@ -2462,6 +2474,7 @@ function render() {
     el.title = t(el.dataset.i18nTitle);
   });
   document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  renderWritebackDesc();
 
   // 窗口主题（G2）：只切本窗口，不动小组件
   const ui = c.ui || { theme: "follow", accent: "orange" };
@@ -2706,7 +2719,7 @@ function finishDirDrag(commit) {
 }
 
 /* ---------------- 歌词联动置灰（v1.1.22） ----------------
-   「显示歌词」关闭后，逐字扫光 / 长歌词滚动 / 在线歌词 / 本地歌词目录全部失去意义：
+   「显示歌词」关闭后，卡拉OK式歌词 / 长歌词滚动 / 在线歌词 / 本地歌词目录全部失去意义：
    统一置灰（.dimmed）+ 写 disabled 属性挡住交互。
    主开关 #lyrics-enabled 自己**不**置灰——否则用户没法再打开。
    纯视觉函数，可重复调用（幂等），状态推送与用户点击后各调一次。 */
