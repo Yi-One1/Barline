@@ -1741,7 +1741,7 @@ pub struct LyricRequest {
     pub online_enabled: bool,
     /// 在线歌词落盘（v1.7.0）
     pub write_back: bool,
-    /// 歌词查询顺序（v1.8.0）：true = 本地文件优先，false = 磁盘缓存优先
+    /// 歌词查询顺序（v1.8.0 引入；本轮设置页改为两档）：true = 本地歌词目录优先，false = 内存/磁盘缓存优先
     pub local_first: bool,
     /// 是否为重试
     pub retry: bool,
@@ -2647,9 +2647,9 @@ GET https://lrclib.net/api/get?track_name=<t>&artist_name=<a>&album_name=<al>&du
 
 > **本地歌词的现实约束（重要，见 §17 假设 A1）**：SMTC **不暴露音频文件路径**。
 > 因此"与音频同目录同名"无法直接实现。本设计的替代方案：
-> 在用户在设置里添加的目录、以及本地歌词默认目录 `<exe 同级>\lyrics`
-> （exe 不可写时 `<数据目录>\lyrics`）中，按 `<title>.lrc` 与
-> `<artist> - <title>.lrc`（大小写不敏感、全角/半角归一化、去除 `\/:*?"<>|`）
+> 按 `config.lyrics.dirs` 的顺序（v2.0.0 起本地目录与唯一下载目录混排；
+> 下载目录默认 `<数据目录>\lyrics`，不再读取 `<exe 同级>\lyrics`），
+> 按 `<title>.lrc` 与 `<artist> - <title>.lrc`（大小写不敏感、全角/半角归一化、去除 `\/:*?"<>|`）
 > 递归查找（深度上限 4 层、总条目上限 5000，避免卡顿）。
 > 本轮起 `locate::IndexCache` 会把每个目录的「文件名 → 路径」快照缓存在内存；
 > 命中不再递归，目录增删改名才重建（§13.21）。
@@ -2663,6 +2663,10 @@ GET https://lrclib.net/api/get?track_name=<t>&artist_name=<a>&album_name=<al>&du
 | 内存 LRU | `lyric/cache.rs` | 8 条 | `HashMap<String, Arc<Lyrics>>` + `VecDeque<String>` 顺序表 |
 | 磁盘正缓存 | `<数据目录>\lyrics-cache\<fnv1a64(key)>.json`（默认 `<exe 同级>\data\lyrics-cache`） | 30 天 | `{ key, saved_at, source, kind, offset_ms, lines: [{s,e,t,w:[[s,e,t]]}] }` |
 | 磁盘负缓存 | `<数据目录>\lyrics-cache\miss-<fnv1a64(key)>.json` | 24 小时（PRD 6.2） | `{ key, at, reason }` |
+
+**负缓存是什么**：它不是歌词，而是「这首歌查不到」的短期备忘录。在线明确无结果（或网络失败在重试预算耗尽后降级为 `NotFound`）时写入，24 小时内同一缓存键直接返回 `Missing`，不再联网；本地三层在它之前，所以之后新增的 `.lrc` 仍会命中本地。8 秒硬截止的超时**不写**负缓存；清空缓存会同时删除正缓存与负缓存。实现见 `lyric/cache.rs::put_miss/get_miss`，查询位置见 `lyric/service.rs::query_fast_path`。
+
+**索引缓存不是歌词缓存**：`lyric/locate.rs::IndexCache` 只保存「文件名 → 路径」和目录 mtime，不保存歌词正文；它解决递归扫描开销，不负责跨重启/离线兜底（§13.21）。
 
 **文件名**：`fnv1a64(track.key())` 转 16 位小写十六进制，例如 `a3f19c2b7d4e5061.json`。
 不用原始标题做文件名（避免非法字符、路径长度、编码问题）。
