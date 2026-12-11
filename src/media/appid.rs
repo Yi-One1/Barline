@@ -32,11 +32,16 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use windows::core::GUID;
-use windows::Win32::Foundation::{HWND, LPARAM, PROPERTYKEY};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, PROPERTYKEY, ERROR_SUCCESS};
+use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Com::StructuredStorage::{
     PropVariantClear, PropVariantToStringAlloc,
 };
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId};
 
@@ -49,10 +54,11 @@ const PKEY_APP_USER_MODEL_ID: PROPERTYKEY = PROPERTYKEY {
     pid: 5,
 };
 
-/// 缓存有效期：成功查到时缓存久一点，失败只缓存 5 秒——
-/// 播放器可能刚启动、窗口还没建，太快重试会频繁枚举，太久又会「开了窗口仍不认」。
+/// 缓存有效期：成功 / 失败统一 30 秒。
+///
+/// 失败也缓存：下面的「全进程 AUMID 扫描」要开几百个进程句柄，不能每滚一格重扫；
+/// 播放器窗口晚几秒才建的情况可接受（下一次滚轮就重新尝试）。
 const CACHE_TTL: Duration = Duration::from_secs(30);
-const NEGATIVE_TTL: Duration = Duration::from_secs(5);
 
 /// (AUMID 小写, 映像名或 None=未找到, 记录时刻)
 type CacheEntry = Option<(String, Option<String>, Instant)>;
@@ -72,25 +78,101 @@ pub(crate) fn process_for_aumid(aumid: &str) -> Option<String> {
     }
     if let Ok(guard) = cache().lock() {
         if let Some((cached_key, cached_name, at)) = guard.as_ref() {
-            let ttl = if cached_name.is_some() {
-                CACHE_TTL
-            } else {
-                NEGATIVE_TTL
-            };
-            if cached_key == &key && at.elapsed() < ttl {
+            if cached_key == &key && at.elapsed() < CACHE_TTL {
                 return cached_name.clone();
             }
         }
     }
 
-    let name = find_window_pid(&key)
-        .map(crate::media::launch::process_image_name)
+    // 两条确定性通道：
+    //   ① 窗口属性 System.AppUserModel.ID（Chromium/Electron 常规路径）；
+    //   ② 全进程 AUMID 扫描（显式 AUMID 只挂在某个子进程上时，① 查不到）。
+    let found = find_window_pid(&key)
+        .map(|pid| (pid, "窗口属性"))
+        .or_else(|| find_process_pid_by_aumid(&key).map(|pid| (pid, "进程 AUMID 扫描")));
+    let name = found
+        .map(|(pid, source)| {
+            let name = crate::media::launch::process_image_name(pid);
+            if !name.is_empty() {
+                crate::log_info!("AUMID {aumid} 经{source}反查 → {name}（pid={pid}）");
+            }
+            name
+        })
         .filter(|n| !n.is_empty());
+    if name.is_none() {
+        crate::log_debug!("AUMID {aumid} 窗口属性与进程 AUMID 扫描都没能反查到进程");
+    }
 
     if let Ok(mut guard) = cache().lock() {
         *guard = Some((key, name.clone(), Instant::now()));
     }
     name
+}
+
+/// 读某个进程的 AUMID（小写）。
+///
+/// 对「设了显式 AUMID」的进程（Chromium / Electron 常见）有效；纯 Win32
+/// 无身份进程会返回错误，按 `None` 处理。调用方只需比对字符串。
+pub(crate) fn process_aumid(pid: u32) -> Option<String> {
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: 句柄在作用域内关闭；缓冲区长度由第一次调用给出，第二次按该长度分配。
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut len = 0u32;
+        // 第一次调用只为拿所需长度；没有身份时 len 保持 0，直接放弃。
+        let _ = GetApplicationUserModelId(handle, &mut len, None);
+        if len == 0 {
+            let _ = CloseHandle(handle);
+            return None;
+        }
+        let mut buf = vec![0u16; len as usize];
+        let rc = GetApplicationUserModelId(
+            handle,
+            &mut len,
+            Some(windows::core::PWSTR(buf.as_mut_ptr())),
+        );
+        let _ = CloseHandle(handle);
+        if rc != ERROR_SUCCESS {
+            return None;
+        }
+        let n = (len as usize).min(buf.len());
+        let s = String::from_utf16_lossy(&buf[..n]);
+        let s = s.trim_end_matches('\0').trim().to_ascii_lowercase();
+        (!s.is_empty()).then_some(s)
+    }
+}
+
+/// 扫描全部进程，找 AUMID 与目标相等的那个（大小写不敏感）。
+///
+/// 只在「AUMID 没有挂在任何顶层窗口上」时兜底。代价是几百次开进程 + 读 AUMID，
+/// 因此结果由 [`process_for_aumid`] 缓存 30 秒；且只对未知播放器发生。
+fn find_process_pid_by_aumid(want: &str) -> Option<u32> {
+    // SAFETY: 快照句柄在作用域内关闭；PROCESSENTRY32W 的 dwSize 按文档初始化。
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut entry = PROCESSENTRY32W {
+            dwSize: core::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let me = std::process::id();
+        let mut found = None;
+        let mut ok = Process32FirstW(snap, &mut entry).is_ok();
+        while ok {
+            let pid = entry.th32ProcessID;
+            if pid != 0
+                && pid != me
+                && process_aumid(pid).is_some_and(|a| a.eq_ignore_ascii_case(want))
+            {
+                found = Some(pid);
+                break;
+            }
+            ok = Process32NextW(snap, &mut entry).is_ok();
+        }
+        let _ = CloseHandle(snap);
+        found
+    }
 }
 
 /// 枚举顶层窗口，找 `System.AppUserModel.ID` 与目标完全相等（大小写不敏感）的那个。

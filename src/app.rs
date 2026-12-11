@@ -3017,8 +3017,12 @@ impl App {
             == crate::config::VolumeScope::CurrentPlayer;
         let next = if current_player {
             let s = self.state.playing.session.clone();
-            match crate::media::wasapi::step_session_volume(&s.process_name, &s.aumid, dir * step)
-            {
+            match crate::media::wasapi::step_session_volume(
+                &s.process_name,
+                &s.aumid,
+                dir * step,
+                self.state.effective_state() == PlaybackState::Playing,
+            ) {
                 Some(v) => Some(v),
                 None => {
                     // HUD 已在 interaction 层弹出（on_wheel 入口先置可见），

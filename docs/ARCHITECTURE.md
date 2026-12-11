@@ -1912,8 +1912,14 @@ sequenceDiagram
 >
 > **未知播放器的自动桥（v2.2.0）**：静态 `player_map` 只是快路径，不是唯一手段。
 > SMTC 不给进程名时，`media/appid.rs` 枚举顶层窗口比对 `PKEY_AppUserModel.ID`
-> 反查 PID → 进程映像名（成功缓存 30s / 失败 5s）；仍不中时再看会话标识是否包含
-> AUMID。Chromium / Electron 系（如 LX Music）因此无需逐个人工补表。
+> 反查 PID → 进程映像名（成功 / 失败统一缓存 30s），再退到全进程 AUMID 扫描；
+> 还会比对会话标识 / 会话进程的 AUMID。身份完全对不上时，若此刻正在播放且
+> **只有一个进程在出声**（`GetPeakValue ≥ 0.003`），接管该会话；多个进程同时
+> 出声则拒绝猜测。
+>
+> **显示名仍是静态表的职责**：Windows 没有「AUMID → 品牌名」接口，
+> `GetFileVersionInfo` 对 LX Music 这类 Electron 应用也只给出 `lx-music-desktop`。
+> 表外应用在设置页显示「未知播放器」，但音量链路照常工作。
 
 ### 9.6 WinHTTP / 注册表 / 热键 / 事件钩子
 

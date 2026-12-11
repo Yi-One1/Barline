@@ -13,7 +13,7 @@
 //! 是同步 COM 调用，在 UI 线程（STA）直接调是安全的——不涉及 `IAsyncOperation`。
 //! 单次耗时 < 1ms，不会卡消息泵。
 
-use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{eMultimedia, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
 use windows::core::{Interface, PWSTR};
@@ -87,12 +87,24 @@ pub fn toggle_system_mute() -> bool {
 
 // ------------------------------------------------------------------ 会话音量
 
+/// 「在出声」的判定阈值（`GetPeakValue` 0..=1）。
+///
+/// 数字静音是 0，正常音乐即使在很轻的段落也远高于 0.003；取这个值是为了
+/// 既不被底噪骗，也不要求用户把音量拧到很大。
+const AUDIBLE_PEAK: f32 = 0.003;
+
+/// 从「可听会话」里挑**唯一**的进程：多个进程同时在响返回 `None`（拒绝猜测）。
+fn pick_unique_audible(cands: &[(u32, f32)]) -> Option<u32> {
+    let (pid, _) = *cands.first()?;
+    cands.iter().all(|(p, _)| *p == pid).then_some(pid)
+}
+
 /// 「没有匹配会话」的限流日志：最多每 5 秒一条（滚轮会连发，不能刷屏）。
 ///
-/// `seen` 是本次枚举到的候选会话（`进程名(pid)`，最多 8 条）。只在真正要写日志时
-/// 才拼进串里，正常路径零成本；排查「这台机器为什么调不到当前播放器」时，
-/// 这一行能直接看出是压根没有音频会话，还是有会话但没匹配上。
-fn log_no_match_throttled(want_process: &str, want_aumid: &str, seen: &[String]) {
+/// `seen` 是本次枚举到的候选会话（`pid` + 进程名 + 峰值，最多 8 条）。只在真正要
+/// 写日志时才去补进程 AUMID（要开进程句柄，有成本）；排查「这台机器为什么调不到
+/// 当前播放器」时，这一行能直接看出是压根没有音频会话、还是有会话但身份对不上。
+fn log_no_match_throttled(want_process: &str, want_aumid: &str, seen: &[(u32, String, f32)]) {
     use std::sync::atomic::{AtomicU64, Ordering};
     static LAST_MS: AtomicU64 = AtomicU64::new(0);
     let now = std::time::SystemTime::now()
@@ -103,8 +115,15 @@ fn log_no_match_throttled(want_process: &str, want_aumid: &str, seen: &[String])
         return;
     }
     LAST_MS.store(now, Ordering::Relaxed);
+    let detail: Vec<String> = seen
+        .iter()
+        .map(|(pid, name, peak)| match crate::media::appid::process_aumid(*pid) {
+            Some(a) => format!("{name}({pid},peak={peak:.3},aumid={a})"),
+            None => format!("{name}({pid},peak={peak:.3})"),
+        })
+        .collect();
     crate::log_info!(
-        "会话音量：没有匹配的音频会话（process={want_process:?} aumid={want_aumid:?}；候选={seen:?}）——播放器没在出声、映射表未收录，或候选里没有它"
+        "会话音量：没有匹配的音频会话（process={want_process:?} aumid={want_aumid:?}；候选={detail:?}）——播放器没在出声、身份对不上，或候选里没有它"
     );
 }
 
@@ -146,11 +165,13 @@ fn identifier_matches(identifier: &str, want_aumid: &str) -> bool {
 /// 「会话音量不可用」的根因面。会话控制对象本身就实现了 `ISimpleAudioVolume`，
 /// 一次 `cast` 拿到的就是当前会话的真实音量，少一次枚举、少一段字符串解析。
 ///
-/// 匹配是**三级自动回退**（静态表只是最快的一级，不是唯一手段）：
+/// 匹配是**四级自动回退**（静态表只是最快的一级，不是唯一手段）：
 /// 1. 进程名 / AUMID / `player_map` 反查（[`crate::media::session_matches`]）；
 /// 2. SMTC 没给进程名时，用窗口属性 `System.AppUserModel.ID` 反查进程映像名
 ///    （[`crate::media::appid`]，30s 缓存）；
-/// 3. 仍不中时，看音频会话标识里是否包含 SMTC 的 AUMID。
+/// 3. 仍不中时，看音频会话标识 / 会话进程自身的 AUMID 是否等于 SMTC 的 AUMID；
+/// 4. 身份完全对不上时，**若此刻确实在播放且只有一个进程在出声**，接管那个
+///    唯一可听会话（拒绝多进程同时出声的猜测）。
 ///
 /// 两条硬规则：
 /// 1. **单个会话失败只跳过该会话**，不能让整个查找提前返回 `None`；
@@ -158,6 +179,7 @@ fn identifier_matches(identifier: &str, want_aumid: &str) -> bool {
 fn session_simple_volume(
     want_process: &str,
     want_aumid: &str,
+    allow_audible_fallback: bool,
 ) -> Option<(windows::Win32::Media::Audio::ISimpleAudioVolume, f32)> {
     use windows::Win32::Media::Audio::{IAudioSessionControl2, IAudioSessionManager2};
 
@@ -178,8 +200,11 @@ fn session_simple_volume(
     };
 
     // 诊断用候选（只在最终没命中时写进限流日志）
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen: Vec<(u32, String, f32)> = Vec::new();
     let mut fallback: Option<windows::Win32::Media::Audio::ISimpleAudioVolume> = None;
+    // 最后一层用：当前在出声的会话（按进程分组判断唯一性）
+    let mut audible: Vec<(u32, f32, String, windows::Win32::Media::Audio::ISimpleAudioVolume)> =
+        Vec::new();
 
     // SAFETY: 所有 COM 对象在函数作用域内释放；会话对象由 windows crate 管理引用计数。
     unsafe {
@@ -231,12 +256,17 @@ fn session_simple_volume(
             if name.is_empty() {
                 continue;
             }
+            let peak = match ctrl.cast::<IAudioMeterInformation>() {
+                // SAFETY: 纯读取峰值标量（外层已是 unsafe 块）。
+                Ok(meter) => meter.GetPeakValue().unwrap_or(0.0),
+                Err(_) => 0.0,
+            };
             if seen.len() < 8 {
-                seen.push(format!("{name}({pid})"));
+                seen.push((pid, name.clone(), peak));
             }
             let mut matched = crate::media::session_matches(&name, want_process, want_aumid);
             if !matched && !want_aumid.trim().is_empty() {
-                // 三级回退：会话标识可能直接带着 AUMID（UWP / 显式 AUMID 运行时）
+                // 回退 A：会话标识可能直接带着 AUMID（UWP / 显式 AUMID 运行时）
                 if let Ok(pw) = ctl2.GetSessionIdentifier() {
                     let identifier = take_pwstr(pw);
                     if identifier_matches(&identifier, want_aumid) {
@@ -247,7 +277,26 @@ fn session_simple_volume(
                     }
                 }
             }
+            if !matched && !want_aumid.trim().is_empty() {
+                // 回退 B：会话进程自身的显式 AUMID（Chromium / Electron 通常在这里）
+                if crate::media::appid::process_aumid(pid)
+                    .is_some_and(|a| a.eq_ignore_ascii_case(want_aumid.trim()))
+                {
+                    crate::log_debug!(
+                        "会话音量：会话进程 AUMID 命中（pid={pid}, name={name}）"
+                    );
+                    matched = true;
+                }
+            }
             if !matched {
+                // 记下「在出声」的候选，留给最后一层判断（只在播放中才允许）
+                if allow_audible_fallback && peak >= AUDIBLE_PEAK {
+                    if let Ok(vol) =
+                        ctrl.cast::<windows::Win32::Media::Audio::ISimpleAudioVolume>()
+                    {
+                        audible.push((pid, peak, name.clone(), vol));
+                    }
+                }
                 continue;
             }
             let Ok(vol) =
@@ -267,6 +316,33 @@ fn session_simple_volume(
                 fallback = Some(vol);
             }
         }
+
+        // 最后一层：身份完全对不上，但确实在播放，且只有一个进程在出声。
+        if fallback.is_none() && allow_audible_fallback && !audible.is_empty() {
+            let pids: Vec<(u32, f32)> = audible
+                .iter()
+                .map(|(pid, peak, _, _)| (*pid, *peak))
+                .collect();
+            if pick_unique_audible(&pids).is_some() {
+                if let Some((pid, peak, name, vol)) =
+                    audible.into_iter().max_by(|a, b| a.1.total_cmp(&b.1))
+                {
+                    match vol.GetMasterVolume() {
+                        Ok(v) => {
+                            crate::log_info!(
+                                "会话音量：唯一在出声的会话 {name}({pid}) peak={peak:.3}，按 AUMID {want_aumid} 自动接管"
+                            );
+                            return Some((vol, v));
+                        }
+                        Err(e) => crate::log_debug!("自动接管的会话读音量失败：{e}"),
+                    }
+                }
+            } else {
+                crate::log_debug!(
+                    "会话音量：有多个进程同时在出声，拒绝猜测（AUMID {want_aumid}）"
+                );
+            }
+        }
     }
 
     let Some(vol) = fallback else {
@@ -284,12 +360,21 @@ fn session_simple_volume(
     }
 }
 
-/// 「当前播放器」会话音量步进（v1.1.16 问题 6）。
+/// 「当前播放器」会话音量步进（v1.1.16 问题 6；v2.2.0 加可听会话兜底）。
 ///
 /// 一次定位会话、读当前值、加步进、写回，返回新值；找不到匹配会话返回
 /// `None`——**绝不触碰系统主音量**，调用方据此不弹 HUD。
-pub fn step_session_volume(want_process: &str, want_aumid: &str, delta: f32) -> Option<f32> {
-    let (vol, old) = session_simple_volume(want_process, want_aumid)?;
+///
+/// `allow_audible_fallback`：仅在 SMTC 明确处于「播放中」时为真。这时若身份
+/// 完全对不上、但只有一个进程在出声，允许接管它；暂停时一律不猜，避免把
+/// 别的应用（游戏 / 语音）当成当前播放器。
+pub fn step_session_volume(
+    want_process: &str,
+    want_aumid: &str,
+    delta: f32,
+    allow_audible_fallback: bool,
+) -> Option<f32> {
+    let (vol, old) = session_simple_volume(want_process, want_aumid, allow_audible_fallback)?;
     let next = (old + delta).clamp(0.0, 1.0);
     // SAFETY: 事件上下文传 null 表示不需要通知来源。
     match unsafe { vol.SetMasterVolume(next, core::ptr::null()) } {
@@ -340,5 +425,23 @@ mod tests {
         ));
         assert!(!super::identifier_matches("", "cn.toside.music.desktop"));
         assert!(!super::identifier_matches("cn.toside.music.desktop|{guid}", ""));
+    }
+
+    /// v2.2.0 最后一层：只有「唯一进程在出声」才允许接管，多个进程同时响必须拒绝。
+    #[test]
+    fn audible_fallback_requires_a_unique_pid() {
+        // 单进程（同一进程多个会话）→ 可以
+        assert_eq!(super::pick_unique_audible(&[(17232, 0.4)]), Some(17232));
+        assert_eq!(
+            super::pick_unique_audible(&[(17232, 0.4), (17232, 0.1)]),
+            Some(17232)
+        );
+        // 两个进程同时在响 → 拒绝猜测
+        assert_eq!(
+            super::pick_unique_audible(&[(17232, 0.4), (15520, 0.2)]),
+            None
+        );
+        // 没有候选 → 不接管
+        assert_eq!(super::pick_unique_audible(&[]), None);
     }
 }
