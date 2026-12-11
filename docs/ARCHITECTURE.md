@@ -2925,7 +2925,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 ### 13.11 v1.19.0 G5：数据目录与本地歌词下沉到 exe 同级
 
 - **两个新入口**（`platform`）：`default_data_dir()` = `<exe 同级>\data`、`lyrics_dir()` = `<exe 同级>\lyrics`，各自 `OnceLock` 缓存一次。可写性判定 `dir_is_writable()` 在**父目录**写探针文件后删除——**故意不建目标目录**：`storage::move_item` 对已存在的目标按「两份都保留」跳过，探针若顺手把 `data` / `lyrics` 建出来，静默迁移会永远失效（首版就踩了这个坑，测试逼出来的）。exe 目录不可写 → 分别回退 `barline_dir()` 与 `<数据目录>\lyrics`。
-- **`barline_dir()` 语义收敛为「配置根」**：`config.json` 仍永远在 `%LOCALAPPDATA%\Barline`（用户裁决），`log::init()` 的初始句柄也先落在这里，`init_from_config` 里 `log::relocate(&new_root)` 再搬进数据目录。
+- **`barline_dir()` 语义收敛为「配置根」**：`config.json` 仍永远在 `%LOCALAPPDATA%\Barline`（用户裁决；**v2.0.0 G2 改为 `<exe 同级>`**），`log::init()` 的初始句柄**v2.0.0 起直接落数据目录**（见 §13.16），不再先写配置根再搬。
 - **`storage::init_from_config` 的三条路径**：① 用户在设置页选了迁移 → `migrate_dirs`（`lyrics-cache` / `WebView2`）+ `migrate_lyrics_dir` + 日志；② 选了删原文件 → `delete_old_contents`（`config.json` 豁免）；③ **静默迁移**（v1.19.0 新分支）：`data_dir` 空 + `active_data_dir == barline_dir()` + 无 `pending_*` → 只搬不删（老用户升级首启，卡片路径变了但缓存不能凭空留在旧处）。`MIGRATE_DIRS` 不再含 `lyrics`：歌词目录与数据目录解耦，由 `migrate_lyrics_dir(old_root, lyrics_root)` 单独净搬。目录 `create_dir_all` 放在迁移**之后**、`config.save()` **之后**。
 - **本地歌词搜索**：`lyric::locate::search_dirs` = 用户目录 → `lyrics_dir()`（去重），删掉 `%USERPROFILE%\Music` 与旧 `data_dir()/lyrics`。`writeback` 语义不变（仍写 `local_dirs[0]` 的 `Barline/` 子目录）。
 - **设置页**：`bridge` 的 `storage.data_dir` 归一化基准换成 `default_data_dir()`，`state` 新增 `lyricsDir`；「歌词磁盘缓存」卡整体删除，`#lyrics-cache-*` 四个锚点搬进通用页新分组「数据与缓存」（`general.group.storage`）的同一张卡——数据目录在上、缓存在下；`lyricsCacheStats` 的请求触发从 `group-lyrics` 改到 `group-general`；歌词页「本地歌词目录」卡新增只读「默认目录」行（`#lyrics-default-dir` → `openLyricsDefaultDir`）。
@@ -2964,6 +2964,14 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **修复**：`widget_wnd::install_wheel_hook(hwnd)` 改为起专用线程 `barline-wheel-hook`，线程内 `SetWindowsHookExW` + 自己的 `GetMessageW` 循环；`uninstall_wheel_hook()` 用 `PostThreadMessageW(WM_QUIT)` + `join()`，线程退出前 `UnhookWindowsHookEx`。`App::ensure_wheel_hook` 只转调安装函数，且在 `self.menu_open` 时直接返回；`show_menu_at` / `on_menu_done` 的「菜单期间摘钩子、结束后按指针位置重挂」保持不变。
 - **防死锁细节**：线程必须先 `PeekMessageW(PM_NOREMOVE)` 建消息队列、再登记 `HOOK_THREAD_ID`；否则卸载时 `PostThreadMessageW` 可能因目标线程没有队列而丢失，UI 线程会卡在 `join()`。`HOOK_QUIT` 原子量覆盖「线程还没进循环就被要求退出」的竞态。
 - **测试**：`wheel_hook_runs_on_its_own_thread`（安装走 `thread::Builder`、卸载 `PostThreadMessageW` + `join`、线程内有 `SetWindowsHookExW` / `GetMessageW` / `UnhookWindowsHookEx`、`PeekMessageW` 早于线程 id 登记、UI 线程不直接安装）；`context_menu_pauses_wheel_hook_while_animating` 增加「`ensure_wheel_hook` 在 `menu_open` 时不得重挂」断言。
+
+### 13.16 v2.0.0（G1）：日志从第一条起直接写数据目录
+
+- **现象**：`%LOCALAPPDATA%\Barline\barline.log` 每次启动都长十几行、永不消失（实测 15 次启动累计 10 KB）。原因不是「历史残留」，是 `log::init()` 永远先在**配置根**开文件，再由 `log::relocate` 搬进数据目录；而 `relocate` 走 `storage::move_item`，后者见到目标 `barline.log` 已存在就按「两份都保留」跳过——于是每次启动追加完就放弃搬迁。
+- **修复**：新增 `log::initial_path()` = `default_data_dir().join("barline.log")`。默认数据目录（`<exe 同级>\data`）**不依赖配置**就能算出来，所以第一条日志直接落在数据目录，C 盘零写入；只有用户自定义了数据目录时，`storage::init_from_config` 才搬一次。
+- **搬迁语义改为合并**：`log::move_logs(old_dir, new_dir)` 抽出（可单测，不依赖全局 `OnceLock`）：目标不存在 → 净搬；**目标已存在 → 追加合并后删源**；源为空 → 只删源。合并方向安全：源里的行都是本次启动刚写的，接在目标末尾正好保持时间顺序。
+- **测试**：`initial_log_path_lives_in_data_dir`（锁「日志根 == 数据根」）、`move_logs_appends_when_target_exists`（锁合并与顺序）、`move_logs_moves_when_target_absent`、`move_logs_drops_empty_source`、`move_logs_same_dir_is_noop`（`relocate` 每次启动都调，必须幂等）、`move_logs_skips_missing_source`。
+- **代价**：配置根仍会有 `config.json`（v2.0.0 G2 处理）；exe 目录不可写时数据目录回退 `%LOCALAPPDATA%\Barline`，日志跟着回退——这是既定的兜底语义，不为此加分支。
 
 ---
 
@@ -3095,6 +3103,8 @@ pub fn t(lang: Lang, key: &str) -> &'static str { /* match */ }
 
 ```text
 路径：<数据目录>\barline.log（默认 <exe 同级>\data\barline.log）
+      v2.0.0 起**第一条日志就写这里**（§13.16），配置根不再产生日志
+搬迁：用户自定义数据目录时由 log::relocate 搬一次；目标已存在 → 追加合并后删源
 格式：2025-11-01 19:45:12.345 [INFO ] [media] session changed: aumid=CloudMusic.exe
 轮转：单文件 > 10 MB → 重命名为 barline.1.log（最多保留 3 个）
 写入：全局 OnceLock<Mutex<BufWriter<File>>>，flush 由 500ms 心跳触发（不每条 flush）

@@ -90,10 +90,13 @@ fn main() {
         env!("CARGO_PKG_VERSION")
     );
     log_info!(
-        "构建：profile={} rustc={} 数据目录={}",
+        "构建：profile={} rustc={} 配置根={} 日志={}",
         if cfg!(debug_assertions) { "debug" } else { "release" },
         rustc_version_hint(),
-        platform::barline_dir().display()
+        platform::barline_dir().display(),
+        log::current_path()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| String::from("(未打开)"))
     );
 
     // ---- 2. DPI 感知（必须在创建任何窗口之前）----

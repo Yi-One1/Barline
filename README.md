@@ -89,9 +89,9 @@ pwsh -NoProfile -File scripts\build.ps1 -Task package    # release 构建 + NSIS
 
 ## 配置文件
 
-- 配置 `config.json` 永远在 `%LOCALAPPDATA%\Barline\`（不随数据目录迁移）；数据 / 日志 / WebView2 用户数据默认在 **程序同级 `data\`**，本地歌词默认目录在 **程序同级 `lyrics\`**，两者都可在设置里改（日志跟数据目录走，排查时先确认实际路径）
+- 配置 `config.json` 永远在 `%LOCALAPPDATA%\Barline\`（不随数据目录迁移；**v2.0.0 起改到 `<exe 同级>\config.json`**）；数据 / 日志 / WebView2 用户数据默认在 **程序同级 `data\`**，本地歌词默认目录在 **程序同级 `lyrics\`**，两者都可在设置里改
   - `%LOCALAPPDATA%\Barline\config.json`（损坏时自动回退默认值）
-  - `<exe 同级>\data\barline.log`
+  - `<exe 同级>\data\barline.log`（**第一条日志就写这里**，C 盘不再产生日志）
   - `<exe 同级>\data\WebView2\`（设置页用户数据，便携不污染系统）
   - `<exe 同级>\data\lyrics-cache\`（歌词磁盘缓存）
   - `<exe 同级>\lyrics\`（本地歌词默认目录，放自己的 `.lrc`；卸载时不删）

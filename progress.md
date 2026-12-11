@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / 历史报告）。
-> **最后更新**：2026-12-10 · 当前 **v1.23.0**（本次收尾）· 测试 **811 个（810 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-11 · 当前 **v1.23.0**（v2.0.0 进行中：G1 已完成）· 测试 **817 个（816 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | 栈 | Rust stable (MSVC，当前 1.100.1) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | 远端 `git@github.com:Yi-One1/Barline.git` · 分支 **main** |
 | 当前版本 | **v1.23.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（6 处版本字段）+ `installer/barline.nsi`（3 处），必须同步） |
-| 质量 | 测试 **811 个**（810 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 · release exe ≈ 1.29 MB |
+| 质量 | 测试 **817 个**（816 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 · release exe ≈ 1.29 MB |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → 仅 `target\nsis\曲栏Barline_v<版本>_setup.exe`（**不再生成 `.sha256`**）；便携版由 `target\release\barline.exe` 改名复制；发布包放 `dist\` |
@@ -24,6 +24,18 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 ---
 
 ## 1. 已完成事项
+
+### 1.0 v2.0.0 进行中（绿色化 + 歌词目录重构）
+
+> 用户 2026-12-11 提出 4 项，拆成 5 组顺序推进；**版本号在全部收尾时统一升 v2.0.0**（配置格式与存储布局不兼容），中间各组只做单提交、不单独发版。
+
+| 组 | 内容 | 状态 |
+| --- | --- | --- |
+| G1 | 日志从第一条起直接写 `<数据目录>\barline.log`，配置根不再产生日志残片；`log::relocate` 改为「目标已存在则追加合并」（修掉 v1.x 每次启动往 C 盘追加十几行、永不搬迁的老 bug） | ✅ 已完成待验收 |
+| G2 | 配置根改到 `<exe 同级>\config.json`（不可写回退 `%LOCALAPPDATA%\Barline`），老配置静默迁移 | ⏳ 待办 |
+| G3 | 更新包改到 `<exe 同级>\temp\barline-update-<版本>\`，启动期清理旧目录 + 安装器尽力删 | ⏳ 待办 |
+| G4 | 歌词目录分两类（`local` 只读 / `download` 唯一落盘），配置结构升级 + 老数据迁移 + 列表 UI | ⏳ 待办 |
+| G5 | 列表拖拽排序（Pointer Events + `setPointerCapture`，参考 PointHub），顺序 = 搜索优先级 | ⏳ 待办 |
 
 ### 1.1 当前版本 v1.23.0（G1–G4，全部验收）
 
@@ -74,7 +86,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 ### 2.2 架构不变量（保命）
 
 1. **布局**：高度恒定 48px（= 2+22+22+2）；信息区宽 = max(紧凑总宽, 160px)，上限 340px；删 × 后原位置留空（`limits::TRAILING_RESERVE = 20.0`），总宽与三键位置不变。
-2. **存储**：`platform::data_dir()` 是唯一数据路径入口；`config.json` / `.tmp` 永远留默认根，删净时豁免；写盘用 tmp + 原子 rename。
+2. **存储**：`platform::data_dir()` 是唯一数据路径入口；`config.json` / `.tmp` 永远留配置根，删净时豁免；写盘用 tmp + 原子 rename。**日志从第一条起就写数据目录**（`log::initial_path()` = `default_data_dir()/barline.log`），配置根不产生日志；只有自定义数据目录时才由 `log::relocate` 搬一次，目标已存在则**追加合并**（v2.0.0）。
 3. **背景体系**：模糊已永久删除；`idle_mode` / `background_mode` 各自 `Translucent | Transparent` + alpha 1..=100；`Theme::apply_bg_config` 是唯一写入口；透明态必须携带 on_light 基色；淡入 120ms / 淡出 200ms。
 4. **亮度判定（无 EMA）**：死区 + 连续 2 次确认 + 大幅跳变快速通道 + 反向冷却 2 帧；1px 描边已删除。
 5. **歌词链**：内存 LRU → 磁盘缓存 → 本地目录 → 负缓存 → **在线并发**（lrclib 与网易云各起线程，首个命中即返回）。单源预算 5.5s、单请求 receive 4s、全局硬截止 8s；**换歌即抢占**；网络失败最多重试 1 次（3s），超时不重试。缓存键摘平台后缀与首尾装饰，**版本标记（Live / 伴奏 / 翻唱 / 圆括号）一律不摘**；`MIN_PICK_SCORE=60`、时长差 >10s 淘汰；只认带时间轴歌词。
@@ -180,7 +192,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 
 ### 4.1 本机环境（踩过的坑）
 
-- **数据目录可能已被用户改到自定义路径**，日志跟在那里（不是 `%LOCALAPPDATA%\Barline`）。排查前先确认日志在哪；`%LOCALAPPDATA%\Barline\barline.log` 可能只有启动几行，是历史残留。
+- **数据目录可能已被用户改到自定义路径**，日志跟在那里（v2.0.0 起**第一条日志就写数据目录**，默认 `<exe 同级>\data\barline.log`）。排查前先确认日志在哪：读 `barline.log` 里那行「构建：… 配置根=… 日志=…」即可。`%LOCALAPPDATA%\Barline\barline.log` 若存在，是 v2.0.0 之前留下的残片，**不会再增长**，可手动删。
 - 构建用 PowerShell 7 跑 `build.ps1`；Bash 里调 powershell 会被安全策略拦。
 - 若 `build.ps1` 报 `NativeCommandError`，手工注入 MSVC 环境（`PATH` / `LIB` / `INCLUDE` + 显式 `CC` / `CXX` 绝对路径）。
 - `git worktree` 检出 `.ps1` 会触发 working-tree-encoding 转码失败；重建历史包用「detached checkout → build → 拷 exe → 回 main」。
@@ -221,7 +233,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **811 个测试**（810 passed + 1 ignored；v1.22.0 发布时 803，v1.23.0 本轮新增 8 条：1 条文案契约、2 条自启契约、4 条关闭窗口与 Esc 契约、1 条滚轮钩子线程归属契约）。
+- 当前 **817 个测试**（816 passed + 1 ignored；v1.22.0 发布时 803，v1.23.0 新增 8 条，v2.0.0 G1 新增 6 条：日志根契约 1 条 + 日志搬迁合并 5 条）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ### 4.5 v1.21.0 自动更新在仓库改名后失效（已诊断，不补兼容代码）
