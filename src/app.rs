@@ -200,14 +200,14 @@ impl AppState {
     /// 渲染（`render/painter.rs::draw_progress`）与测试都调这里，不允许再出现第二份
     /// 内联公式——两份副本的后果是「测试全绿、屏幕画错」。
     ///
-    /// 分支优先级**不能换**：
-    /// 1. 音量 HUD：滚轮调音量时同一条横条改显音量，与歌曲进度无关（`volume_hud`）；
-    /// 2. 拖动预览：松手前用 `seek_preview_ms`，否则圆点不跟手；
-    /// 3. 正常播放位置；`duration <= 0`（播放器不报时长，如网易云）恒 0。
+    /// 分支优先级：
+    /// 1. 拖动预览：松手前用 `seek_preview_ms`，否则圆点不跟手；
+    /// 2. 正常播放位置；`duration <= 0`（播放器不报时长，如网易云）恒 0。
+    ///
+    /// **v2.2.0**：音量提示已改成独立胶囊，进度条永远只表示歌曲进度；
+    /// 这里不再有「音量 HUD 压过歌曲进度」的分支（旧分支会让滚轮调音量时
+    /// 整条横条跳成音量值，看起来像歌曲进度乱跳）。
     pub fn progress_fraction(&self) -> f32 {
-        if self.hover == HoverState::VolumeHud {
-            return self.volume_hud.clamp(0.0, 1.0);
-        }
         let dur = self.playing.track.as_ref().map(|t| t.duration_ms).unwrap_or(0);
         if dur <= 0 {
             return 0.0;
@@ -4994,13 +4994,11 @@ mod tests {
         assert_eq!(s.progress_fraction(), 0.0);
     }
 
-    /// **v1.11.0 / D-6**：音量 HUD 必须压过歌曲进度与拖动预览。
-    ///
-    /// 这条优先级原先只写在 `painter.rs` 的内联公式里（D-6 合并时搬进
-    /// [`AppState::progress_fraction`]）。若有人调换分支顺序，滚轮调音量时
-    /// 进度条会突然画成歌曲进度——这条断言会先红。
+    /// **v2.2.0**：音量提示改成独立胶囊后，进度条**永远**是歌曲进度——
+    /// 滚轮调音量不许再让横条跳成音量值（旧契约 `progress_fraction` 的
+    /// 第一个分支就是干这个的，已删除）。
     #[test]
-    fn progress_fraction_prefers_volume_hud_over_song_progress() {
+    fn progress_fraction_is_never_borrowed_by_volume_hud() {
         use crate::media::Track;
         let mut s = AppState::default();
         s.playing.track = Some(Track {
@@ -5014,13 +5012,13 @@ mod tests {
         s.hover = HoverState::VolumeHud;
         s.volume_hud = 0.42;
         assert!(
-            (s.progress_fraction() - 0.42).abs() < 1e-4,
-            "HUD 态下横条必须显示音量，而不是拖动预览或播放进度"
+            (s.progress_fraction() - 0.10).abs() < 1e-4,
+            "音量 HUD 态下横条必须仍是歌曲进度（10%），不能变成音量值"
         );
 
-        // 播放器不报时长（网易云）时，HUD 照样要能画
+        // 播放器不报时长（网易云）时，进度条隐藏，比例恒 0
         s.playing.track = None;
-        assert!((s.progress_fraction() - 0.42).abs() < 1e-4);
+        assert_eq!(s.progress_fraction(), 0.0);
     }
 
     /// **v1.11.0 / D-6 接线锁**：渲染层只许向唯一出处取比例，不许再内联一份公式。

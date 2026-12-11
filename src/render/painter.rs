@@ -81,7 +81,16 @@ struct Pill<'a> {
     y: f32,
     w: f32,
     h: f32,
+    /// 左侧图标字形（Segoe Fluent Icons / MDL2 码位）。`None` = 纯文字气泡。
+    icon: Option<&'a str>,
 }
+
+/// 音量 HUD：独立小胶囊的宽度（DIP，随 DPI 缩放）。
+const VOLUME_PILL_W: f32 = 64.0;
+/// 音量 HUD：胶囊高度。
+const VOLUME_PILL_H: f32 = 16.0;
+/// Segoe Fluent Icons / MDL2 的「音量」字形（U+E767）。
+const VOLUME_ICON: &str = "\u{E767}";
 
 /// 把一帧画出来。调用方负责 `upload` + `UpdateLayeredWindow`。
 ///
@@ -794,60 +803,63 @@ fn fill_triangle(
 // ------------------------------------------------------------------ 进度条 / HUD
 
 fn draw_progress(rt: &ID2D1RenderTarget, frame: &mut Frame, ctx: &Ctx<'_>) -> Result<()> {
-    let (layout, state, theme, lang, s) = (ctx.layout, ctx.state, &ctx.theme, ctx.lang, ctx.scale);
+    let (layout, state, theme, s) = (ctx.layout, ctx.state, &ctx.theme, ctx.scale);
     let duration = state.playing.track.as_ref().map(|t| t.duration_ms).unwrap_or(0);
     let hud = state.hover == HoverState::VolumeHud;
 
-    // duration == 0（播放器未上报 timeline）→ 隐藏进度条（风险 R9）
-    if duration <= 0 && !hud {
-        return Ok(());
-    }
-
-    let hovering = state.hover != HoverState::Idle;
-    let ph = layout.progress_height(hovering);
-    let pr = layout.progress_rect(ph);
-    let radius = ph * 0.5;
-
-    let track = frame.brush(theme.track_bg)?;
-    // SAFETY: 栈上圆角矩形；brush 由本帧持有。
-    unsafe {
-        rt.FillRoundedRectangle(&rounded(pr.x, pr.y, pr.w, ph, radius), &track);
-    }
-
-    // v1.11.0（D-6）：比例**只从 `AppState::progress_fraction()` 取**，渲染层不再自己算。
+    // v2.2.0：进度条**只表示歌曲进度**。音量提示改成右上角的独立小胶囊
+    // （见下方 `hud` 分支），不再借用这条横条——此前滚轮调音量时整条横条
+    // 跳成音量值，看起来像歌曲进度乱跳，拖动圆点也消失，极易混淆。
     //
-    // 此前这里有一份与 `app.rs` 逐字相同的内联实现，于是「测试验的那份」和
-    // 「屏幕画的那份」是两段代码——改一处忘一处，测试全绿而屏幕画错。
-    // 唯一需要小心的是优先级：音量 HUD 必须压过歌曲进度（滚轮调音量时那条横条
-    // 显示的是音量，不是播放进度），这条规则已收进 `progress_fraction()` 的首个分支。
-    let frac = state.progress_fraction();
+    // duration == 0（播放器未上报 timeline）→ 隐藏进度条（风险 R9），
+    // 但音量 HUD 仍要画（胶囊不依赖歌曲时长）。
+    if duration > 0 {
+        // VolumeHud 不算「悬停在进度条上」：调音量时横条保持静止高度，
+        // 也不冒出拖动圆点，避免让人以为这条现在是音量条。
+        let hovering = !matches!(state.hover, HoverState::Idle | HoverState::VolumeHud);
+        let ph = layout.progress_height(hovering);
+        let pr = layout.progress_rect(ph);
+        let radius = ph * 0.5;
 
-    let accent = frame.brush(Rgba::from_rgb(theme.accent, 0xFF))?;
-    let fill_w = pr.w * frac;
-    if fill_w > 0.5 {
-        // SAFETY: 同上。
+        let track = frame.brush(theme.track_bg)?;
+        // SAFETY: 栈上圆角矩形；brush 由本帧持有。
         unsafe {
-            rt.FillRoundedRectangle(&rounded(pr.x, pr.y, fill_w, ph, radius), &accent);
+            rt.FillRoundedRectangle(&rounded(pr.x, pr.y, pr.w, ph, radius), &track);
+        }
+
+        // 比例**只从 `AppState::progress_fraction()` 取**，渲染层不再自己算。
+        //
+        // 此前这里有一份与 `app.rs` 逐字相同的内联实现，于是「测试验的那份」和
+        // 「屏幕画的那份」是两段代码——改一处忘一处，测试全绿而屏幕画错。
+        let frac = state.progress_fraction();
+
+        let accent = frame.brush(Rgba::from_rgb(theme.accent, 0xFF))?;
+        let fill_w = pr.w * frac;
+        if fill_w > 0.5 {
+            // SAFETY: 同上。
+            unsafe {
+                rt.FillRoundedRectangle(&rounded(pr.x, pr.y, fill_w, ph, radius), &accent);
+            }
+        }
+
+        // 悬停时在填充末端画一个圆点，指示可拖动
+        if hovering {
+            let knob_x = pr.x + fill_w;
+            let r = (3.0 * s).max(2.0);
+            // SAFETY: 同上。
+            unsafe {
+                rt.FillEllipse(&ellipse(knob_x, pr.y + ph * 0.5, r, r), &accent);
+            }
         }
     }
 
-    // 悬停时在填充末端画一个圆点，指示可拖动
-    if hovering && !hud && duration > 0 {
-        let knob_x = pr.x + fill_w;
-        let r = (3.0 * s).max(2.0);
-        // SAFETY: 同上。
-        unsafe {
-            rt.FillEllipse(&ellipse(knob_x, pr.y + ph * 0.5, r, r), &accent);
-        }
-    }
-
-    // 音量 HUD：右上角一个小药丸显示百分比
+    // 音量 HUD：右上角一个独立小胶囊（喇叭图标 + 百分比），与进度条互不占位。
     if hud {
-        let label = format_hud_volume(lang, state.volume_hud);
-        let pill_w = 74.0 * s;
-        let pill_h = 16.0 * s;
+        let label = format_hud_percent(state.volume_hud);
+        let pill_w = VOLUME_PILL_W * s;
+        let pill_h = VOLUME_PILL_H * s;
         let x = (layout.width as f32 - pill_w - limits::CONTENT_PAD * s).max(0.0);
-        let y = (pr.y - pill_h - 1.0 * s).max(0.0);
+        let y = (layout.progress.y - pill_h - 1.0 * s).max(0.0);
         draw_pill(
             rt,
             frame,
@@ -858,6 +870,7 @@ fn draw_progress(rt: &ID2D1RenderTarget, frame: &mut Frame, ctx: &Ctx<'_>) -> Re
                 y,
                 w: pill_w,
                 h: pill_h,
+                icon: Some(VOLUME_ICON),
             },
         )?;
     }
@@ -865,18 +878,19 @@ fn draw_progress(rt: &ID2D1RenderTarget, frame: &mut Frame, ctx: &Ctx<'_>) -> Re
     Ok(())
 }
 
-/// 音量 HUD 文案（`音量 42%` / `Volume 42%`）。
-fn format_hud_volume(lang: i18n::Lang, v: f32) -> String {
+/// 音量 HUD 文案：图标已经表达「音量」，这里只写百分比（`42%`）。
+///
+/// v2.2.0：胶囊不再复用整条进度条，宽度有限，省掉「音量 / Volume」前缀；
+/// 中英共用同一格式，`hud.volume` 词条仍保留给其它提示使用。
+fn format_hud_percent(v: f32) -> String {
     let pct = (v.clamp(0.0, 1.0) * 100.0).round() as i32;
-    let mut out = String::with_capacity(16);
-    out.push_str(i18n::t(lang, "hud.volume"));
-    out.push(' ');
+    let mut out = String::with_capacity(4);
     out.push_str(&pct.to_string());
     out.push('%');
     out
 }
 
-/// 画一个圆角药丸 + 居中文本。
+/// 画一个圆角药丸 + 居中文本，可选左侧图标。
 fn draw_pill(
     rt: &ID2D1RenderTarget,
     frame: &mut Frame,
@@ -884,18 +898,44 @@ fn draw_pill(
     p: &Pill<'_>,
 ) -> Result<()> {
     let text = ctx.text;
+    let s = ctx.scale;
     let (label, x, y, w, h) = (p.label, p.x, p.y, p.w, p.h);
     let bg = frame.brush(Rgba::new(0x14, 0x14, 0x18, 0xE6))?;
     // SAFETY: 栈上圆角矩形。
     unsafe {
         rt.FillRoundedRectangle(&rounded(x, y, w, h, h * 0.5), &bg);
     }
+    let fg = frame.brush(Rgba::new(0xFF, 0xFF, 0xFF, 0xF0))?;
+
+    // 图标占左侧固定槽位，文字在剩余区域居中——两者都不需要每帧测量。
+    let mut text_x = x;
+    let mut text_w = w;
+    if let Some(icon) = p.icon {
+        let icon_w = 14.0 * s;
+        let icon_rect = d2d_rect(x + 5.0 * s, y, icon_w, h);
+        let glyph = to_utf16(icon);
+        if !glyph.is_empty() {
+            // SAFETY: glyph 生命周期覆盖调用；hud_icon 是居中对齐的格式。
+            unsafe {
+                rt.DrawText(
+                    &glyph,
+                    &text.hud_icon,
+                    &icon_rect,
+                    &fg,
+                    D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                    DWRITE_MEASURING_MODE_NATURAL,
+                );
+            }
+            text_x = x + 5.0 * s + icon_w;
+            text_w = (w - (text_x - x) - 3.0 * s).max(0.0);
+        }
+    }
+
     let utf16 = to_utf16(label);
-    if utf16.is_empty() {
+    if utf16.is_empty() || text_w <= 0.0 {
         return Ok(());
     }
-    let fg = frame.brush(Rgba::new(0xFF, 0xFF, 0xFF, 0xF0))?;
-    let r = d2d_rect(x, y, w, h);
+    let r = d2d_rect(text_x, y, text_w, h);
     // SAFETY: utf16 生命周期覆盖调用；hud_center 是居中对齐的格式。
     unsafe {
         rt.DrawText(
@@ -1189,6 +1229,7 @@ fn draw_seek_bubble(rt: &ID2D1RenderTarget, frame: &mut Frame, ctx: &Ctx<'_>) ->
             y,
             w: pill_w,
             h: pill_h,
+            icon: None,
         },
     )
 }
@@ -1237,10 +1278,9 @@ mod tests {
 
     #[test]
     fn volume_label_contains_percent() {
-        let s = format_hud_volume(i18n::Lang::Zh, 0.42);
-        assert!(s.ends_with("42%"), "s = {s}");
-        let s = format_hud_volume(i18n::Lang::En, 1.0);
-        assert!(s.ends_with("100%"), "s = {s}");
+        assert!(format_hud_percent(0.42).ends_with("42%"));
+        assert_eq!(format_hud_percent(1.0), "100%");
+        assert_eq!(format_hud_percent(-0.2), "0%");
     }
 
     /// 用户 2026-12-06 二次验收反馈：占位图标自身是 22% 圆角白底，

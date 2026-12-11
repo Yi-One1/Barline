@@ -24,6 +24,9 @@ use crate::platform::wide::to_utf16;
 
 /// 字体族。Win11 一定有 `Segoe UI`；`Segoe UI Variable Text` 不是所有版本都在。
 pub const FONT_FAMILY: PCWSTR = w!("Segoe UI");
+/// 图标字体：Win11 是 Segoe Fluent Icons，Win10 是 Segoe MDL2 Assets，码位一致。
+const ICON_FONT: PCWSTR = w!("Segoe Fluent Icons");
+const ICON_FONT_FALLBACK: PCWSTR = w!("Segoe MDL2 Assets");
 /// 中英文混排的 locale，影响回退字体的选择（中文优先用微软雅黑族）。
 pub const LOCALE: PCWSTR = w!("zh-CN");
 
@@ -38,7 +41,7 @@ pub enum TextKind {
     Lyric,
 }
 
-/// 文本格式集合（4 个 `IDWriteTextFormat`）。
+/// 文本格式集合（5 个 `IDWriteTextFormat`）。
 ///
 /// 只在 DPI / 尺寸变化时重建（`Renderer::ensure` 里做），不在渲染热路径创建。
 pub struct TextFormats {
@@ -50,6 +53,8 @@ pub struct TextFormats {
     pub lyric: IDWriteTextFormat,
     /// HUD 居中版（气泡里的时间 / 音量百分比都居中，省掉每帧测量）
     pub hud_center: IDWriteTextFormat,
+    /// HUD 图标字形（喇叭等）：Segoe Fluent Icons / MDL2，居中
+    pub hud_icon: IDWriteTextFormat,
 }
 
 impl TextFormats {
@@ -84,11 +89,30 @@ impl TextFormats {
             DWRITE_TEXT_ALIGNMENT_CENTER,
             DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
         )?;
+        let hud_icon = create_with_family(
+            dwrite,
+            ICON_FONT,
+            limits::HUD_PX * s,
+            DWRITE_FONT_WEIGHT_NORMAL,
+            DWRITE_TEXT_ALIGNMENT_CENTER,
+            DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+        )
+        .or_else(|_| {
+            create_with_family(
+                dwrite,
+                ICON_FONT_FALLBACK,
+                limits::HUD_PX * s,
+                DWRITE_FONT_WEIGHT_NORMAL,
+                DWRITE_TEXT_ALIGNMENT_CENTER,
+                DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+            )
+        })?;
         Ok(Self {
             title,
             artist,
             lyric,
             hud_center,
+            hud_icon,
         })
     }
 
@@ -271,11 +295,23 @@ fn create(
     align: windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_ALIGNMENT,
     paragraph: windows::Win32::Graphics::DirectWrite::DWRITE_PARAGRAPH_ALIGNMENT,
 ) -> Result<IDWriteTextFormat> {
+    create_with_family(dwrite, FONT_FAMILY, size, weight, align, paragraph)
+}
+
+/// 按指定字体族建格式（图标字体需要走这条）。
+fn create_with_family(
+    dwrite: &IDWriteFactory,
+    family: PCWSTR,
+    size: f32,
+    weight: windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT,
+    align: windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_ALIGNMENT,
+    paragraph: windows::Win32::Graphics::DirectWrite::DWRITE_PARAGRAPH_ALIGNMENT,
+) -> Result<IDWriteTextFormat> {
     // SAFETY: 字体族与 locale 都是静态 NUL 结尾宽字符串；fontcollection 传 None 表示
     // 用系统字体集合；size 为正有限值。
     let format = unsafe {
         dwrite.CreateTextFormat(
-            FONT_FAMILY,
+            family,
             None,
             weight,
             DWRITE_FONT_STYLE_NORMAL,
