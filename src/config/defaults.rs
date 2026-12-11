@@ -403,7 +403,9 @@ impl Default for VolumeConfig {
     fn default() -> Self {
         Self {
             wheel_enabled: true,
-            scope: VolumeScope::System,
+            // v2.2.0（用户裁决）：新装 / 恢复默认都优先「当前播放器」。
+            // 找不到可接管的会话时滚轮不动作，不会误调系统音量。
+            scope: VolumeScope::CurrentPlayer,
             step: 0.02,
         }
     }

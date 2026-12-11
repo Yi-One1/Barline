@@ -1231,7 +1231,11 @@ mod tests {
     #[test]
     fn apply_set_volume_scope_accepts_both_modes() {
         let mut c = Config::default();
-        assert_eq!(c.volume.scope, VolumeScope::System, "默认系统音量");
+        assert_eq!(
+            c.volume.scope,
+            VolumeScope::CurrentPlayer,
+            "v2.2.0：默认当前播放器"
+        );
 
         assert!(apply_set(&mut c, "volume.scope", &json!("current_player")));
         assert_eq!(c.volume.scope, VolumeScope::CurrentPlayer);
@@ -1255,6 +1259,24 @@ mod tests {
                 "被拒绝的写入不得改动配置"
             );
         }
+    }
+
+    /// **v2.2.0**：音量默认范围是「当前播放器」，「恢复默认设置」也回到它。
+    #[test]
+    fn volume_scope_defaults_to_current_player() {
+        assert_eq!(
+            Config::default().volume.scope,
+            VolumeScope::CurrentPlayer,
+            "新装默认当前播放器"
+        );
+        let mut c = Config::default();
+        c.volume.scope = VolumeScope::System;
+        assert!(reset_section(&mut c, "group-volume"));
+        assert_eq!(
+            c.volume.scope,
+            VolumeScope::CurrentPlayer,
+            "恢复默认也必须回到当前播放器"
+        );
     }
 
     /// **v2.2.0**：名单条目别名（只影响显示）。
