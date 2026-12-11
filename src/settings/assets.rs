@@ -1732,6 +1732,48 @@ mod tests {
         }
     }
 
+    /// **本轮**：读取顺序从布尔开关改成两档分段控件。
+    ///
+    /// 视觉上必须同时看到「缓存歌词优先 / 本地歌词优先」两个选项；
+    /// 内部仍写回 `lyrics.local_first`，所以旧配置和歌词线程都不用迁移。
+    #[test]
+    fn lyrics_read_order_is_two_option_seg() {
+        let at = INDEX_HTML
+            .find("class=\"seg\" data-seg=\"lyrics-read-order\"")
+            .expect("缺少歌词读取顺序分段控件");
+        let rest = &INDEX_HTML[at..];
+        let end = rest
+            .find("</div></div>")
+            .expect("歌词读取顺序分段控件没有闭合")
+            + "</div></div>".len();
+        let seg = &rest[..end];
+        assert_eq!(seg.matches("data-value=").count(), 2, "必须恰好两档");
+        assert!(seg.contains("data-value=\"cache\""), "缺缓存档");
+        assert!(seg.contains("data-value=\"local\""), "缺本地档");
+        assert!(seg.contains("缓存歌词优先"), "缺中文缓存档标签");
+        assert!(seg.contains("本地歌词优先"), "缺中文本地档标签");
+        assert!(
+            !INDEX_HTML.contains("id=\"lyrics-local-first\""),
+            "旧布尔开关必须删除，不能和新分段控件并存"
+        );
+        assert!(
+            !INDEX_HTML.contains("\"lyrics.local_first\":"),
+            "旧 i18n 词条应删除，避免出现两份说法"
+        );
+
+        for text in [
+            "setSegValue(\"lyrics-read-order\", c.lyrics.local_first ? \"local\" : \"cache\")",
+            "set(\"lyrics.local_first\", local)",
+            "document.querySelectorAll('[data-seg=\"lyrics-read-order\"] button')",
+            "\"lyrics.read_order\": \"歌词读取顺序\"",
+            "\"lyrics.read_order.cache\": \"缓存歌词优先\"",
+            "\"lyrics.read_order.local\": \"本地歌词优先\"",
+            "\"lyrics.read_order\": \"Lyric lookup order\"",
+        ] {
+            assert!(INDEX_HTML.contains(text), "读取顺序接线/文案缺失：{text}");
+        }
+    }
+
     /// **v1.21.0 验收回修**：缓存占用改成普通说明文字（不再像小标题）；
     /// 歌词「默认目录」并入 `.path`，三处路径共用同一套字体。
     #[test]

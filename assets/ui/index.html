@@ -480,6 +480,8 @@ select:focus, input[type="text"]:focus { border-color: var(--accent); }
   box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(0,0,0,.08);
 }
 .seg button:focus-visible { outline-offset: -2px; }
+/* 两档都是六字中文，收紧内边距，避免在右列里挤成两行 */
+.seg[data-seg="lyrics-read-order"] button { padding: 0 8px; font-size: 12px; }
 
 /* 两行式字段：标签/说明/输入或路径在左，操作按钮在右 */
 .field-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -940,9 +942,12 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-writeback"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row" data-dep="lyrics">
-          <div><div class="label" data-i18n="lyrics.local_first">本地歌词文件优先</div>
-            <div class="desc" data-i18n="lyrics.local_first.desc">开：手工改的 .lrc 立即生效；代价是每次切歌多扫描一次目录。</div></div>
-          <div class="right"><label class="switch"><input type="checkbox" id="lyrics-local-first"><span class="track"></span><span class="knob"></span></label></div>
+          <div><div class="label" data-i18n="lyrics.read_order">歌词读取顺序</div>
+            <div class="desc" data-i18n="lyrics.read_order.desc">缓存优先：先读内存/磁盘缓存；本地优先：先按下方歌词目录顺序查找。</div></div>
+          <div class="right"><div class="seg" data-seg="lyrics-read-order" role="radiogroup" data-i18n-aria="lyrics.read_order">
+            <button type="button" role="radio" aria-checked="true" data-value="cache" data-i18n="lyrics.read_order.cache">缓存歌词优先</button>
+            <button type="button" role="radio" aria-checked="false" data-value="local" data-i18n="lyrics.read_order.local">本地歌词优先</button>
+          </div></div>
         </div>
         </div>
       </div>
@@ -1327,7 +1332,7 @@ const I18N = {
     "appearance.bg.translucent": "半透明", "appearance.bg.transparent": "透明",
     "appearance.monitor": "显示显示器",
     "appearance.monitor.primary": "主显示器",
-    "lyrics.sub": "优先使用已缓存的歌词，其次本地 .lrc 与在线歌词；顺序可在下方切换。",
+    "lyrics.sub": "缓存歌词与本地 .lrc 的先后可在下方切换；在线歌词只在前两者都没有时使用。",
     "lyrics.enabled": "显示歌词",
     "lyrics.group.display": "歌词显示",
     "lyrics.sweep": "卡拉OK式歌词",
@@ -1336,7 +1341,8 @@ const I18N = {
     "storage.browse": "更改", "storage.reset": "恢复默认", "storage.pending": "重启后生效",
     "lyrics.online": "在线歌词", "lyrics.online.desc": "lrclib 与网易云音乐并发查询，谁先返回可用结果用谁；8 秒内必有结论。",
     "lyrics.writeback": "自动下载歌词", "lyrics.writeback.desc": "只新建、不覆盖已有文件；保存到下方「歌词目录」的下载目录：{path}。",
-    "lyrics.local_first": "本地歌词文件优先", "lyrics.local_first.desc": "开：手工改的 .lrc 立即生效；代价是每次切歌多扫描一次目录。",
+    "lyrics.read_order": "歌词读取顺序", "lyrics.read_order.desc": "缓存优先：先读内存/磁盘缓存；本地优先：先按下方歌词目录顺序查找。",
+    "lyrics.read_order.cache": "缓存歌词优先", "lyrics.read_order.local": "本地歌词优先",
     "lyrics.cache": "歌词磁盘缓存", "lyrics.cache.path": "缓存位置", "lyrics.cache.open.hint": "点击打开文件夹",
     "lyrics.cache.clear": "清空缓存",
     "lyrics.cache.clear.confirm": "清空歌词缓存？已缓存的歌词和「查不到」的记录都会删除，之后播放会重新联网查找。你自己保存的 .lrc 文件不受影响。",
@@ -1475,7 +1481,7 @@ const I18N = {
     "appearance.bg.translucent": "Translucent", "appearance.bg.transparent": "Transparent",
     "appearance.monitor": "Monitor",
     "appearance.monitor.primary": "Primary",
-    "lyrics.sub": "Cached lyrics first, then local .lrc files and online sources; the order is adjustable below.",
+    "lyrics.sub": "Choose whether cached lyrics or local .lrc files come first; online lyrics are used only when neither is available.",
     "lyrics.enabled": "Show lyrics",
     "lyrics.group.display": "Lyrics display",
     "lyrics.sweep": "Karaoke-style lyrics",
@@ -1484,7 +1490,8 @@ const I18N = {
     "storage.browse": "Change", "storage.reset": "Reset", "storage.pending": "applies after restart",
     "lyrics.online": "Online lyrics", "lyrics.online.desc": "Queries lrclib and NetEase Cloud Music in parallel; the first usable result wins, with an 8-second cap.",
     "lyrics.writeback": "Auto-download lyrics", "lyrics.writeback.desc": "New files only — never overwrites; saved to the Download folder under Lyric folders: {path}.",
-    "lyrics.local_first": "Prefer local lyric files", "lyrics.local_first.desc": "On: manual .lrc edits apply immediately; the cost is one extra folder scan per track change.",
+    "lyrics.read_order": "Lyric lookup order", "lyrics.read_order.desc": "Cache first: memory/disk before lyric folders. Local first: lyric folders before the cache; folder order is the list below.",
+    "lyrics.read_order.cache": "Cache-first", "lyrics.read_order.local": "Local-first",
     "lyrics.cache": "Lyric disk cache", "lyrics.cache.path": "Cache folder", "lyrics.cache.open.hint": "Click to open the folder",
     "lyrics.cache.clear": "Clear cache",
     "lyrics.cache.clear.confirm": "Clear the lyric cache? Cached lyrics and \"not found\" records will be deleted; playback will look them up online again. Your own .lrc files are not affected.",
@@ -2495,7 +2502,7 @@ function render() {
   document.getElementById("lyrics-scroll").checked = c.lyrics.scroll;
   document.getElementById("lyrics-online").checked = c.lyrics.online_enabled;
   document.getElementById("lyrics-writeback").checked = c.lyrics.write_back;
-  document.getElementById("lyrics-local-first").checked = c.lyrics.local_first;
+  setSegValue("lyrics-read-order", c.lyrics.local_first ? "local" : "cache");
   renderDirs(state.lyricsDirs);
   syncLyricsDeps();   // v1.1.22：目录列表刚重建，置灰态要重新贴一遍
   // v1.8.0：语言切换也会走到这里 —— 只重排文字，**不重新统计**（缓存占用来自 cacheStats 变量）
@@ -2732,9 +2739,12 @@ function syncLyricsDeps() {
     el.classList.toggle("dimmed", !on);
   });
 
-  ["lyrics-sweep", "lyrics-scroll", "lyrics-online", "lyrics-writeback", "lyrics-local-first"].forEach((id) => {
+  ["lyrics-sweep", "lyrics-scroll", "lyrics-online", "lyrics-writeback"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.disabled = !on;
+  });
+  document.querySelectorAll('[data-seg="lyrics-read-order"] button').forEach((b) => {
+    b.disabled = !on;
   });
 
   const add = document.getElementById("dir-add");
@@ -2998,6 +3008,18 @@ function bindSeg(id, path, kind) {
   });
 })();
 
+/* 歌词读取顺序：两档映射到现有 `lyrics.local_first` 布尔值。
+   cache = false（先内存/磁盘缓存），local = true（先按目录顺序找本地文件）。
+   保留旧配置字段，升级不需要迁移。 */
+(function () {
+  const root = document.querySelector('.seg[data-seg="lyrics-read-order"]');
+  segNav(root, "button[data-value]", (btn) => {
+    const local = btn.dataset.value === "local";
+    setSegValue("lyrics-read-order", local ? "local" : "cache");
+    set("lyrics.local_first", local);
+  });
+})();
+
 bindSeg("bg-mode", "appearance.background_mode", "str");
 bindSeg("bg-idle-mode", "appearance.idle_mode", "str");
 bind("bg-hover-alpha", "appearance.hover_alpha", "int");
@@ -3015,7 +3037,7 @@ bind("lyrics-sweep", "lyrics.karaoke_sweep", "bool");
 bind("lyrics-scroll", "lyrics.scroll", "bool");
 bind("lyrics-online", "lyrics.online_enabled", "bool");
 bind("lyrics-writeback", "lyrics.write_back", "bool");
-bind("lyrics-local-first", "lyrics.local_first", "bool");
+// 歌词读取顺序走上面的两档分段控件，不再用开关。
 // v1.1.22：主开关一动就立刻刷新置灰态，不等 Rust 回推 state（回推后 render() 还会再刷一次）
 document.getElementById("lyrics-enabled").addEventListener("change", syncLyricsDeps);
 bind("wheel-enabled", "volume.wheel_enabled", "bool");
