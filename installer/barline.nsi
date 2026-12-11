@@ -98,6 +98,11 @@ Section "Install"
     File "..\target\release\barline.exe"
     WriteUninstaller "$INSTDIR\uninstall.exe"
 
+    ; v2.0.0（G3）：自动更新把安装包下载到 `$INSTDIR\temp`，装完尽力清掉。
+    ; 正在运行的 setup.exe 自身删不掉（文件被占用），剩下的由新版本**启动时**清理。
+    ; `temp` 是本程序保留目录，用户不该往里放东西。
+    RMDir /r "$INSTDIR\temp"
+
     CreateDirectory "$SMPROGRAMS\${PRODUCT}"
     CreateShortcut "$SMPROGRAMS\${PRODUCT}\${PRODUCT}.lnk" "$INSTDIR\barline.exe"
     CreateShortcut "$SMPROGRAMS\${PRODUCT}\卸载 ${PRODUCT}.lnk" "$INSTDIR\uninstall.exe"

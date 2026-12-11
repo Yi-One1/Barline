@@ -104,6 +104,16 @@ fn main() {
             .unwrap_or_else(|| String::from("(未打开)"))
     );
 
+    // ---- 1.5 更新包清理（v2.0.0 / G3）----
+    // 自动更新装完那一刻删不掉自己（安装包正在运行），所以放在启动期清：
+    // `<exe 同级>\temp` 下所有 `barline-update-*` 目录，删不掉的下次再试。
+    let (stale_removed, stale_failed) = update::cleanup_stale();
+    if stale_failed > 0 {
+        log_warn!(
+            "更新包清理：{stale_removed} 个已删，{stale_failed} 个仍被占用（下次启动再试）"
+        );
+    }
+
     // ---- 2. DPI 感知（必须在创建任何窗口之前）----
     let dpi_ok = platform::dpi::set_process_dpi_aware();
     log_info!(

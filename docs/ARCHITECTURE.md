@@ -2984,6 +2984,14 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **卸载**：`installer/barline.nsi` 的询问从「保留 data？」改成「保留配置与数据？」，探测 `$INSTDIR\config.json` 存在即两样一起问；选「否」删 `data\`、`config.json`、`.tmp`、`config.bad.*.json`、`.migrated-*.bak`；两条分支汇到同一个 `keep_all` 出口。
 - **测试**：`config_root_falls_back_without_exe` / `_when_exe_missing` / `config_root_fresh_user_uses_exe_dir` / `config_root_prefers_existing_new_config` / `config_root_migrates_legacy_config_and_keeps_backup`（内容一字不差 + 留 `.bak` + 无 `.tmp` 残留）/ `config_root_migration_is_idempotent` / `config_root_preview_skips_migration` / `config_path_follows_config_root`；`installer_script_contract` 增加 4 条卸载断言（含 BOM）。
 
+### 13.18 v2.0.0（G3）：更新包改放 exe 同级 temp 并自动清理
+
+- **动机**：v1.x 把安装包下到 `%TEMP%`（C 盘），且**从不清理**——实测累积 9 个版本、约 5 MB。
+- **新位置**：`update::temp_root()` = `<exe 同级>\temp`（`dir_is_writable` 探测，不可写回退 `%TEMP%`）；单版本目录 `update_dir(version)` = `<temp_root>\barline-update-<版本>`。目录名带版本，使「同版本重试」能整目录删重建，不同版本互不干扰。
+- **清理**：`update::cleanup_stale()` 在 `main` 启动期调用（`init_config_root` 之后、banner 之前），删 `<temp_root>` 下所有 `barline-update-*` **目录**。三条纪律：只删目录且必须匹配前缀（同名普通文件不碰）；删不掉只记 DEBUG 下次再试；根目录不存在就直接返回、不建目录。
+- **为什么不能装完立刻删**：安装包正在运行，Windows 不允许删除正在执行的 exe。实际效果是「装完，下次启动就没了」；NSIS 侧另加 `RMDir /r "$INSTDIR\temp"` 尽力清一次，失败无害。
+- **测试**：`update_temp_root_is_exe_temp_or_system_temp`、`update_dir_is_named_by_version`（含不同版本互不覆盖）、`cleanup_removes_only_our_dirs`（两个前缀目录删除 + 非前缀目录保留 + 同前缀**文件**保留）、`cleanup_ignores_missing_root`（不建目录）；`installer_script_contract` 增加 `RMDir /r "$INSTDIR\temp"` 断言。
+
 ---
 
 ## 14. 横切关注点

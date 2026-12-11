@@ -15,6 +15,7 @@ mod download;
 mod sha256;
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::Deserialize;
 use windows::core::w;
@@ -75,6 +76,77 @@ pub fn asset_name(version: &str) -> String {
 
 pub fn sha_name(version: &str) -> String {
     format!("{}.sha256", asset_name(version))
+}
+
+/// 更新包临时根：`<exe 同级>\temp`（v2.0.0 / G3），exe 目录不可写时回退系统 TEMP。
+///
+/// 为什么不用 `%TEMP%`：那是 C 盘，用户要求「尽量绿色」。放在程序自己的目录下，
+/// 装完、下次启动就能一并清掉，也不会和别的程序抢名字。
+pub fn temp_root() -> PathBuf {
+    static ROOT: OnceLock<PathBuf> = OnceLock::new();
+    ROOT.get_or_init(|| {
+        if let Some(exe) = crate::platform::exe_dir() {
+            let dir = exe.join("temp");
+            if crate::platform::dir_is_writable(&dir) {
+                return dir;
+            }
+        }
+        crate::log_debug!("exe 目录不可写，更新包回退系统 TEMP");
+        std::env::temp_dir()
+    })
+    .clone()
+}
+
+/// 单个版本的更新包目录：`<temp_root>\barline-update-<版本>`。
+///
+/// 目录名带版本，是为了让「同版本重试」能安全地整个删掉重建，
+/// 而「不同版本」互不干扰（旧版本由 [`cleanup_stale`] 清）。
+pub fn update_dir(version: &str) -> PathBuf {
+    temp_root().join(format!("{STALE_PREFIX}{version}"))
+}
+
+/// 更新包目录的统一前缀。清理时**只认这个前缀的目录**，别的一概不碰。
+const STALE_PREFIX: &str = "barline-update-";
+
+/// 启动期清理：删掉更新临时根下所有 `barline-update-*` **目录**。
+///
+/// 返回 `(删掉的目录数, 失败的目录数)`。三条纪律：
+/// 1. **只删目录**，且必须匹配前缀——根目录里如果有别的文件 / 目录，一个都不碰；
+/// 2. 删不掉不算错（典型：安装包正在运行、文件被占用），留给下次启动；
+/// 3. 根目录不存在就直接返回，不顺手把它建出来。
+pub fn cleanup_stale() -> (u32, u32) {
+    cleanup_stale_in(&temp_root())
+}
+
+/// [`cleanup_stale`] 的可测内核（根目录可注入）。
+fn cleanup_stale_in(root: &Path) -> (u32, u32) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return (0, 0);
+    };
+    let mut removed = 0u32;
+    let mut failed = 0u32;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if !name.starts_with(STALE_PREFIX) {
+            continue;
+        }
+        // 只删目录：同名的普通文件不归我们管
+        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        if !is_dir {
+            continue;
+        }
+        match std::fs::remove_dir_all(entry.path()) {
+            Ok(()) => removed += 1,
+            Err(e) => {
+                failed += 1;
+                crate::log_debug!("清理更新包失败（{name}）：{e}");
+            }
+        }
+    }
+    if removed > 0 {
+        crate::log_info!("已清理 {removed} 个旧更新包目录（{root:?}）");
+    }
+    (removed, failed)
 }
 
 /// 当前 exe 是否位于安装目录。
@@ -221,7 +293,7 @@ pub fn prepare(
     req: &InstallUpdateRequest,
     on_stage: impl Fn(Stage),
 ) -> Result<PathBuf, String> {
-    let dir = std::env::temp_dir().join(format!("barline-update-{}", req.version));
+    let dir = update_dir(&req.version);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("无法创建更新临时目录（{e}）"))?;
@@ -398,5 +470,72 @@ mod tests {
         assert!(!is_installed_at(&installed_exe, None));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // ------------------------------------------- v2.0.0 G3：更新包放 exe 同级 temp
+
+    /// 更新包临时根只能是 `<exe 同级>\temp`，不可写才回退系统 TEMP。
+    #[test]
+    fn update_temp_root_is_exe_temp_or_system_temp() {
+        let root = temp_root();
+        assert!(root.is_absolute(), "必须是绝对路径：{}", root.display());
+        let from_exe = crate::platform::exe_dir().map(|e| e.join("temp"));
+        assert!(
+            Some(&root) == from_exe.as_ref() || root == std::env::temp_dir(),
+            "更新临时根只能是 <exe>\\temp 或系统 TEMP，实际 {}",
+            root.display()
+        );
+    }
+
+    /// 单版本目录名带版本、挂在临时根下。
+    #[test]
+    fn update_dir_is_named_by_version() {
+        let dir = update_dir("1.24.0");
+        assert_eq!(
+            dir.file_name().and_then(|n| n.to_str()),
+            Some("barline-update-1.24.0"),
+            "目录名必须带版本：{}",
+            dir.display()
+        );
+        assert_eq!(dir.parent(), Some(temp_root().as_path()));
+        // 不同版本互不覆盖（同版本重试才会整目录删重建）
+        assert_ne!(update_dir("1.24.0"), update_dir("1.25.0"));
+    }
+
+    /// 清理只删「带前缀的目录」：别的目录、以及同名普通文件都不许碰。
+    #[test]
+    fn cleanup_removes_only_our_dirs() {
+        let root = std::env::temp_dir().join(format!("barline_updclean_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+
+        let old1 = root.join("barline-update-1.20.0");
+        let old2 = root.join("barline-update-1.21.0");
+        std::fs::create_dir_all(&old1).unwrap();
+        std::fs::create_dir_all(&old2).unwrap();
+        std::fs::write(old1.join("Barline_v1.20.0_setup.exe"), b"x").unwrap();
+        let other = root.join("user-folder");
+        std::fs::create_dir_all(&other).unwrap();
+        // 同前缀但是普通文件：不归我们管
+        let decoy = root.join("barline-update-9.9.9");
+        std::fs::write(&decoy, b"not a dir").unwrap();
+
+        let (removed, failed) = cleanup_stale_in(&root);
+        assert_eq!((removed, failed), (2, 0), "两个带前缀的目录都应删掉");
+        assert!(!old1.exists());
+        assert!(!old2.exists());
+        assert!(other.exists(), "非前缀目录不许碰");
+        assert!(decoy.exists(), "同前缀的普通文件不许删");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// 根目录不存在：返回 (0,0)，不报错、也不顺手把目录建出来。
+    #[test]
+    fn cleanup_ignores_missing_root() {
+        let root = std::env::temp_dir().join(format!("barline_updclean_missing_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(cleanup_stale_in(&root), (0, 0));
+        assert!(!root.exists(), "清理不许创建目录");
     }
 }

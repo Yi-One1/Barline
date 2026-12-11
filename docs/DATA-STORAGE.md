@@ -65,7 +65,7 @@
 | 7 | 设置页浏览器数据 | `<数据目录>\WebView2\EBWebView\` | Chromium 用户数据目录 | 不设上限（本机 283 文件 / **32.0 MB**） | 下次打开设置页重建，丢页面缓存与 Cookie，**不丢业务设置** |
 | 8 | 用户本地歌词 | `<歌词目录>\*.lrc`（可再加多个目录） | 标准 / 增强 LRC 文本 | 用户自己管 | 该歌回落到在线查询 |
 | 9 | 在线歌词落盘 | `<local_dirs[0]>\Barline\<歌名 - 歌手>.lrc` | **只写行级 LRC**（`[ti:]/[ar:]/[al:]` + 时间轴） | **只新建、绝不覆盖**；名字超 120 码元或路径超 259 码元直接放弃 | 无影响，只是下次还得联网 |
-| 10 | 自动更新安装包 | `%TEMP%\barline-update-<版本>\Barline_v<版本>_setup.exe` | NSIS 安装包（约 0.6 MB） | **装完不自动删**；同版本重试会先清该目录 | 无影响，白占 TEMP |
+| 10 | 自动更新安装包 | `<exe 同级>\temp\barline-update-<版本>\Barline_v<版本>_setup.exe`（不可写回退 `%TEMP%`） | NSIS 安装包（约 0.6 MB） | **启动期自动清理**（`update::cleanup_stale`，只删带 `barline-update-` 前缀的目录）；同版本重试会先清该目录 | 无影响，白占磁盘 |
 | 11 | 程序本体 | `<安装目录>\barline.exe` + `uninstall.exe` | PE 可执行 | — | 程序没了 |
 
 > 第 5、6 项文件名是 `fnv1a64(key)` 的哈希，**不含歌名**——避免非法字符、路径超长、编码问题。想人肉对应某首歌，只能看 JSON 里的 `title` / `artist` 字段。
@@ -170,7 +170,7 @@
 | `…\data\WebView2\EBWebView\` | 设置页浏览器数据 | **283 个文件 / 32.0 MB** ← 最大头 |
 | `…\lyrics\` | 用户歌词 | **空**（当前 `local_dirs` 指向 `E:\30_Media\Music\LX Music`） |
 | `%LOCALAPPDATA%\Barline\` | 旧配置根 | `config.json` 1,118 B + `barline.log` **10.4 KB（见问题 1）**；v2.0.0 G2 起配置已迁到 `<exe 同级>`，此处只剩 `.migrated-*.bak` 与旧日志残片 |
-| `%TEMP%\barline*` | 更新包 + 单测残留 | 约 **6.0 MB**（39 个 `barline-update-*`，其中 9 个是真实更新包） |
+| `%TEMP%\barline*` | 更新包 + 单测残留 | 约 **6.0 MB**（39 个 `barline-update-*`，其中 9 个是真实更新包）。v2.0.0 G3 起新更新包改放 `<exe>\temp`，这里的存量可整批删除 |
 | 注册表 | Run / InstallDir / Uninstall | 三项齐全，自启已开 |
 | 快捷方式 | 开始菜单 | 存在；桌面快捷方式**没有** |
 
@@ -189,12 +189,12 @@
 - **修法（已落地）**：`log::initial_path()` = `default_data_dir()/barline.log`，**第一条日志直接写数据目录**（默认数据目录不需要读配置就能算出来）；`relocate` 改用 `log::move_logs`，目标已存在时**追加合并后删源**。
 - **残留**：`%LOCALAPPDATA%\Barline\barline.log` 这份历史文件不会再增长，可手动删（程序不再写它）。
 
-### 问题 2：自动更新的安装包从不清理
+### 问题 2：自动更新的安装包从不清理 ✅ **v2.0.0 G3 已修**
 
 - **现象**：`%TEMP%` 里躺着 9 个版本的 `barline-update-*` 目录，每个含一份约 0.6 MB 的 `setup.exe`。
 - **成因**：`update::prepare` 只清理**同版本**目录，装完不删；换版本就再建一个。
-- **影响**：每个大版本约 0.6 MB，累积无上限。
-- **修法（若要做）**：安装成功后删目录，或启动时清理除当前版本外的旧目录。属 PATCH。
+- **修法（已落地）**：下载目录改到 `<exe 同级>\temp`（不可写回退 `%TEMP%`）；新增 `update::cleanup_stale()` 在**启动期**清掉所有 `barline-update-*` 目录；NSIS 安装时也 `RMDir /r "$INSTDIR\temp"` 尽力清一次。
+- **为什么不能"装完立刻删"**：安装包正在运行，Windows 不允许删除正在执行的 exe。所以实际效果是「装完，下次启动就没了」。
 
 ### 问题 3：`lyrics\` 目录是空的，落盘实际写到了别处
 
@@ -223,7 +223,7 @@
 设置页浏览器数据    <数据目录>\WebView2\EBWebView\       可删，32MB 大头
 用户歌词            <歌词目录>\*.lrc                      用户资产，别动
 在线歌词落盘        <local_dirs[0]>\Barline\*.lrc         只新建不覆盖
-更新安装包          %TEMP%\barline-update-<版本>\         可删
+更新安装包          <exe 同级>\temp\barline-update-<版本>\  可删，启动期自动清
 自启                HKCU\...\CurrentVersion\Run\Barline
 安装标记            HKCU\Software\Barline\InstallDir
 卸载信息            HKCU\...\Uninstall\Barline

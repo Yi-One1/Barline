@@ -313,6 +313,11 @@ mod tests {
             nsi.contains(r#"Delete "$INSTDIR\config.bad.*.json""#),
             "损坏备份也要清掉"
         );
+        // v2.0.0（G3）：更新包落在 $INSTDIR\temp，安装时尽力清掉旧包。
+        assert!(
+            nsi.contains(r#"RMDir /r "$INSTDIR\temp""#),
+            "安装时必须尝试清理旧更新包目录"
+        );
         // NSIS 3 需要 UTF-8 BOM 才能正确读中文。
         let raw = include_bytes!("../../installer/barline.nsi");
         assert!(raw.starts_with(&[0xEF, 0xBB, 0xBF]), "barline.nsi 缺少 UTF-8 BOM");

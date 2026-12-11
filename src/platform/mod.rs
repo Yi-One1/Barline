@@ -75,7 +75,7 @@ pub fn exe_dir() -> Option<PathBuf> {
 /// 为什么不看 `readonly` 属性：Windows 的目录只读位只描述文件属性，
 /// 真正的拦住写入的是 ACL（Program Files 老式权限、只读 U 盘、受限共享盘），
 /// 只有真写一次才能得到答案。探针文件用完立刻删除，不留痕迹。
-fn dir_is_writable(dir: &Path) -> bool {
+pub fn dir_is_writable(dir: &Path) -> bool {
     let parent = dir.parent().unwrap_or(dir);
     let probe = parent.join(".barline-probe");
     match fs::OpenOptions::new()

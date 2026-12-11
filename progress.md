@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / 历史报告）。
-> **最后更新**：2026-12-11 · 当前 **v1.23.0**（v2.0.0 进行中：G1–G2 已完成）· 测试 **825 个（824 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-11 · 当前 **v1.23.0**（v2.0.0 进行中：G1–G3 已完成）· 测试 **829 个（828 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | 栈 | Rust stable (MSVC，当前 1.100.1) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | 远端 `git@github.com:Yi-One1/Barline.git` · 分支 **main** |
 | 当前版本 | **v1.23.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（6 处版本字段）+ `installer/barline.nsi`（3 处），必须同步） |
-| 质量 | 测试 **825 个**（824 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 · release exe ≈ 1.29 MB |
+| 质量 | 测试 **829 个**（828 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 · release exe ≈ 1.29 MB |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → 仅 `target\nsis\曲栏Barline_v<版本>_setup.exe`（**不再生成 `.sha256`**）；便携版由 `target\release\barline.exe` 改名复制；发布包放 `dist\` |
@@ -33,7 +33,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | --- | --- | --- |
 | G1 | 日志从第一条起直接写 `<数据目录>\barline.log`，配置根不再产生日志残片；`log::relocate` 改为「目标已存在则追加合并」（修掉 v1.x 每次启动往 C 盘追加十几行、永不搬迁的老 bug） | ✅ 已完成待验收 |
 | G2 | 配置根改到 `<exe 同级>\config.json`（不可写回退 `%LOCALAPPDATA%\Barline`），老配置静默迁移 + 卸载时与 data 一起问保留 | ✅ 已完成待验收 |
-| G3 | 更新包改到 `<exe 同级>\temp\barline-update-<版本>\`，启动期清理旧目录 + 安装器尽力删 | ⏳ 待办 |
+| G3 | 更新包改到 `<exe 同级>\temp\barline-update-<版本>\`，启动期清理旧目录 + 安装器尽力删 | ✅ 已完成待验收 |
 | G4 | 歌词目录分两类（`local` 只读 / `download` 唯一落盘），配置结构升级 + 老数据迁移 + 列表 UI | ⏳ 待办 |
 | G5 | 列表拖拽排序（Pointer Events + `setPointerCapture`，参考 PointHub），顺序 = 搜索优先级 | ⏳ 待办 |
 
