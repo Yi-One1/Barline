@@ -1,6 +1,6 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
-> 最后更新：2026-12-11 ｜ 当前分支：`main` ｜ 当前版本：**v2.1.0**
+> 最后更新：2026-12-11 ｜ 当前分支：`main` ｜ 当前版本：**v2.2.0**
 > 新对话先读本文件，再执行 `git status` / `git log --oneline -8` 核对现场；文档内容与源码冲突时，以源码、测试和 `git` 记录为准。
 
 ## 0. 项目速览
@@ -17,48 +17,50 @@
 
 ## 1. 当前状态
 
-### 1.1 v2.1.0：歌词页收尾（2026-12-11）
+### 1.1 v2.2.0：音量页、未知播放器与名单别名（2026-12-11）
 
-本轮把最初 6 项歌词需求拆成 4 组完成，均已通过用户验收：
+本轮按用户需求拆成 6 组完成，均已通过用户验收：
 
 | 组 | 内容 | 关键改动 |
 | --- | --- | --- |
-| G1 | 歌词页文案校正 | 「逐字扫光」→「卡拉OK式歌词」；在线歌词小字改为「lrclib 与网易云音乐并发查询，谁先返回可用结果用谁；8 秒内必有结论」；「歌词保存到本地」→「自动下载歌词」，小字动态显示真实下载路径。 |
-| G2 | 读取顺序两档 | 原「本地歌词文件优先」布尔开关改为「歌词读取顺序」二选一：**缓存歌词优先 / 本地歌词优先**；内部仍是 `lyrics.local_first` bool，默认缓存优先。用户正式配置为 `local_first=true`，升级后保留本地优先。 |
-| G3 | 歌词目录索引缓存 | `src/lyric/locate.rs` 增加按目录根缓存的 `IndexCache`：缓存「归一化文件名→路径」和各层目录 mtime；命中时校验 `path.is_file()`；目录 mtime 未变时未命中也不重扫；只改文件内容仍每次读最新。索引只在内存，不落盘。 |
-| G4 | 负缓存与文档 | 在 README、ARCHITECTURE、DATA-STORAGE、PRD 中补齐负缓存、索引缓存、两档读取顺序说明；补充对应测试。 |
+| G1 | 「当前播放器」会话音量恢复 | 会话匹配改为直接 `ctrl.cast::<ISimpleAudioVolume>()`，不再绕 `GetSessionIdentifier` 的 GUID；拆掉 Config / 桥接层对 `current_player` 的强制归一回退；音量页「调节范围」改为两档分段控件。 |
+| G2 | 移除「提示停留」设置项 | 固定 **1.5 秒**（`ui::interaction::VOLUME_HUD_MS`）；删除页面行、配置字段 `volume.hud_ms`、桥接分支；旧 `config.json` 带该键时按未知字段忽略。 |
+| G3 | 音量提示与进度条分离 | HUD 改为右上角独立小胶囊（喇叭图标 + 百分比，64×16 DIP）；进度条**永远**只画歌曲进度，不再被音量状态借用。`TextFormats` 增加图标字体格式（Fluent Icons / MDL2 回退）。 |
+| G4 | 未知播放器自动识别 | 四级回退：名单/进程名 → 窗口 `System.AppUserModel.ID` 反查（`media/appid.rs`，缓存 30s）→ 全进程 AUMID 扫描 / 会话标识比对 → **唯一出声兜底**（`GetPeakValue ≥ 0.003`，仅播放中、且只有一个进程在响）。 |
+| G5 | 名单条目别名 | 新增 `media.aliases`（进程名 → 自定义名）；单击名单/检测行里的名字原地编辑，Enter/失焦保存、Esc 取消，**不新增按钮**；别名只影响显示，40 字 / 200 条上限，恢复默认清空。 |
+| G6 | 音量默认范围 | 新装与「恢复默认设置」默认「当前播放器」；已有配置保留原值。 |
 
-**关键语义**：
+**关键语义（排障先看这里）**
 
-- **缓存歌词优先**：内存 LRU → 磁盘缓存 → 歌词目录。
-- **本地歌词优先**：歌词目录（严格按设置页列表顺序）→ 内存 LRU → 磁盘缓存。
-- 两条路之后都是负缓存 → lrclib 与网易云音乐并发查询；8 秒硬截止，换歌即抢占。
-- 负缓存是「查不到」的 24 小时备忘录，不是歌词；超时不写负缓存，新增本地 `.lrc` 仍优先命中。
-- `lyrics.dirs` 顺序即搜索优先级；`local_first` 只管「本地文件层 vs 缓存层」，和目录之间谁先谁后是两件事。
-- 落盘唯一收口 `maybe_write_back`，目标只认 `kind = download` 的那一项；用户本地目录只读，绝不写入。
+- 音量范围两档：`system` / `current_player`；默认 `current_player`（新装 / 恢复默认）。
+- 当前播放器找不到可接管会话时：**不动作、不弹 HUD、不动系统音量**。
+- 音量 HUD 固定 1.5s；连续滚轮重置计时；HUD 不再影响进度条高度、填充与拖动圆点。
+- 未知播放器识别失败时，日志会列出候选：`进程名(pid,peak=...,aumid=...)`；多条候选同时出声时拒绝猜测。
+- **显示名（品牌名）仍只来自静态表**：Windows 不提供 AUMID→品牌接口，LX Music 的版本信息也只有 `lx-music-desktop`。表外应用显示「未知播放器」，但音量链路照常工作。
+- 别名只影响设置页显示，不参与筛选，也不改变小组件上的品牌名。
 
-### 1.2 v2.0.0 基线（已发布）
+### 1.2 v2.1.0 基线（已发布）
 
-- tag `v2.0.0` → `93f4860`；Release：`https://github.com/Yi-One1/Barline/releases/tag/v2.0.0`。
-- 主要变更：配置根搬到 exe 同级、更新包改放 `<exe>\temp`、配置格式 2→3、歌词目录分「本地只读 / 下载唯一」、拖拽排序、日志绿色化。
-- v2.0.0 真实迁移已完成：旧配置已复制到安装目录，旧文件保留为 `config.json.migrated-<时间戳>.bak`；旧歌词已搬到下载目录；C 盘旧 `barline.log` 已按授权删除。
+- tag `v2.1.0` → `49da654`；Release：`https://github.com/Yi-One1/Barline/releases/tag/v2.1.0`。
+- 主要变更：歌词页两档读取顺序、歌词目录索引缓存、负缓存说明与文案校正。
+- v2.0.0 真实迁移已完成：旧配置已复制到安装目录，旧文件保留为 `config.json.migrated-<时间戳>.bak`；旧歌词已搬到下载目录。
 - 不建议降级到 v1.23.0 或更早：旧版本读不懂 `version=3` 的 `dirs`，会表现为歌词目录丢失。
 
 ### 1.3 历史版本（只记结论）
 
 v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1.14.0–v1.14.2 是图标功能中间构建物，不是有效发布包；v1.0.0、v1.1.0–v1.1.9 已不在磁盘。
 
-### 1.4 v2.1.0 发布资产
+### 1.4 v2.2.0 发布资产
 
 | 资产 | 字节 | SHA-256 |
 | --- | ---: | --- |
-| `Barline-v2.1.0-setup.exe`（主安装包） | 617,770 | `14E59803D4149C7714900C399A0C2490DD6AAB0079A99809561F46BA0EB3FA8F` |
-| `Barline-v2.1.0-portable.exe`（便携版） | 1,393,152 | `5E9A83052932CA30B12780C9736FFACF04DCC87EFB7EA12CA4C77A99B6D3EFB5` |
-| `Barline_v2.1.0_setup.exe`（旧版兼容别名，与主安装包同字节） | 617,770 | 同上 |
+| `Barline-v2.2.0-setup.exe`（主安装包） | 待打包回填 | 待打包回填 |
+| `Barline-v2.2.0-portable.exe`（便携版） | 待打包回填 | 待打包回填 |
+| `Barline_v2.2.0_setup.exe`（旧版兼容别名，与主安装包同字节） | 待打包回填 | 同上 |
 
-- 本地 `dist\` 对应中文名：`曲栏Barline-v2.1.0-setup.exe` / `曲栏Barline-v2.1.0-portable.exe`；兼容别名是 ASCII 名。
+- 本地 `dist\` 对应中文名：`曲栏Barline-v2.2.0-setup.exe` / `曲栏Barline-v2.2.0-portable.exe`；兼容别名是 ASCII 名。
 - 新客户端只认连字符主资产；v2.0.0 及更早安装版靠下划线别名自动更新。
-- 发布 URL：`https://github.com/Yi-One1/Barline/releases/tag/v2.1.0`；tag `v2.1.0` 指向发布提交 `49da654`，资产名与 digest 已核对（GitHub 将中文前缀过滤为上述英文名）。
+- 发布 URL：`https://github.com/Yi-One1/Barline/releases/tag/v2.2.0`；tag 指向版本提交（发布后回填短哈希）。
 
 ## 2. 关键决策
 
@@ -77,7 +79,7 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 1. **布局**：高度恒定 48px（= 2+22+22+2）；信息区宽 = max(紧凑总宽, 160px)，上限 340px；`limits::TRAILING_RESERVE = 20.0`。
 2. **存储**：
    - `platform::data_dir()` 是唯一数据路径入口。
-   - 配置根 = `<exe 同级>`（`platform::config_root()`，不可写回退 `%LOCALAPPDATA%\Barline`）。`config.json` / `.tmp` / `.bad.*` / `.migrated-*.bak` 都在这里，不随数据目录迁移。
+   - 配置根 = `<exe 同级>`（`platform::config_root()`，不可写回退 `%LOCALAPPDATA%\Barline`）。`config.json` / `.tmp` / `.bad.*` / `.migrated-*.bak` 都在这里。
    - 日志第一条就写数据目录；只有用户自定义数据目录时才由 `log::relocate` 搬一次，目标已存在则追加合并。
    - 写盘一律 tmp + 原子 rename。
    - 更新包在 `<exe 同级>\temp\barline-update-<版本>\`，启动期 `update::cleanup_stale()` 清理。
@@ -93,15 +95,23 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 12. **自动更新安全**：只接受本仓库 Release 资产、文件名精确匹配、版本必须更高；校验优先 digest，缺失才回退 `.sha256`；校验失败删半成品并拒绝执行。
 13. **关闭窗口**：唯一分流点 `App::on_settings_close_request`；`hide` 只销毁设置窗，`quit` 关窗后退出；二次确认只在切换设置时弹一次。
 14. **预览隔离**：`BARLINE_PREVIEW=1` 时跳过配置迁移与自启对齐，避免预览版动正式配置。
+15. **音量 HUD**：固定 1.5s；独立胶囊（图标 + 百分比）；**进度条永远只表示歌曲进度**，音量状态不改其高度 / 填充 / 拖动圆点。
+16. **当前播放器识别**：四级回退（名单/进程名 → 窗口 AUMID → 全进程 AUMID / 会话标识 → 唯一出声）；第四级必须「SMTC 播放中 + 唯一进程出声」，多进程同时出声拒绝猜测。
+17. **显示名**：品牌名只来自 `player_map` 静态表；表外应用显示「未知播放器」，不得用窗口标题 / 版本信息瞎猜。
+18. **名单别名**：`media.aliases` 键 = 归一化进程名（小写含 `.exe`），值 ≤ 40 字；只影响设置页显示，不参与筛选；恢复默认清空，`app_names` 不清。
+19. **音量默认范围**：新装 / 恢复默认 = `current_player`；已有配置保留原值。
 
 ### 2.3 已废弃 / 别重犯
 
 - 不把在线歌词查询放回主循环同步执行。
 - 不叠第三个抗抖器；不右缘渐隐、不阴影描边兜底、不自动降级快捷键；`ui_scale` 已删除。
-- 不写回已删除的 `config.window`、`accent_source`、`accent_custom`、`LyricsConfig.mode`、`general.widget_hidden`、`lyrics.local_dirs`（v2.0.0 改为只读兼容字段 `legacy_local_dirs`）。
+- 不写回已删除的 `config.window`、`accent_source`、`accent_custom`、`LyricsConfig.mode`、`general.widget_hidden`、`lyrics.local_dirs`（v2.0.0 改为只读兼容字段 `legacy_local_dirs`）、`volume.hud_ms`（v2.2.0 删除）。
 - 不把 `<exe 同级>\lyrics` 当默认歌词目录：v2.0.0 起彻底废弃，不读不写不主动删。
 - 菜单不用系统原生 `TrackPopupMenuEx`，不自建 `PeekMessage` 模态循环；动画在自己的消息处理里同步逐帧跑完；滚轮低级钩子必须独立线程。
 - 打包不再生成 `.sha256`；发布主资产是 `-setup.exe` 与 `-portable.exe`。
+- 不把音量 HUD 改回「复用整条进度条」。
+- 不把「唯一出声」做成无条件接管：没有播放中 / 多进程出声时一律不猜。
+- 不为未知播放器做品牌名自动猜测（Windows 无接口；猜错比「未知播放器」更糟）。
 
 ### 2.4 版本与发布
 
@@ -112,9 +122,9 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 - **MAJOR**：不兼容变更（配置格式不兼容、数据目录布局变更、已验收交互契约改变、最低系统要求提升）。
 - 预发布与构建元数据本项目不使用，发布即正式版。
 
-**v2.1.0 判定**：新增两档读取顺序设置、索引缓存与负缓存说明，配置格式不变、无破坏性变更 → **MINOR**。
+**v2.2.0 判定**：新增当前播放器会话音量、自动识别、名单别名与新配置字段，旧配置可平滑读取，无破坏性变更 → **MINOR**。
 
-**发布资产命名（v2.1.0 起）**：
+**发布资产命名（v2.1.0 起，v2.2.0 沿用）**：
 
 - 本地 `dist\` 主资产：`曲栏Barline-v<版本>-setup.exe` / `曲栏Barline-v<版本>-portable.exe`。
 - GitHub Release 主资产：`Barline-v<版本>-setup.exe` / `Barline-v<版本>-portable.exe`（中文前缀被过滤）。
@@ -125,23 +135,21 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 
 ### 3.1 本次收尾
 
-- [x] 全量 `-Task test` + `-Task clippy` 最终复跑：**850 passed / 0 failed / 1 ignored**，clippy 0 警告。
-- [x] 文档精简、隐私脱敏、历史文档归档策略确认。
-- [x] 仓库体检后推送 `main`（文档提交 + v2.1.0 提交）。
-- [x] v2.1.0 建 tag、发 GitHub Release；已核对资产名与 digest。
-- [x] 已按用户授权删除 A4（`%TEMP%` 测试残留）、A5（旧清理清单）、C（C 盘迁移备份）。
-- [x] README 已按主流项目首页重排，并加入任务栏小组件与设置页截图；两张旧截图转为正式配图保留。
-- [ ] A1（`target\`）、A2（`dist\` 旧二进制）仍待授权；当前未删除。
+- [x] 全量 `-Task test` + `-Task clippy`：**864 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- [x] 文档整理：progress / README / PRD / ARCHITECTURE / DATA-STORAGE 同步 v2.2.0。
+- [ ] 仓库体检后推送 `main`。
+- [ ] 升版本 v2.2.0、打包、放 `dist\`、建 tag、发 GitHub Release。
+- [ ] 清理清单待用户授权（见 §3.2 的 A1/A2 与 C 盘残留）。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
-1. **签名更新清单**：`latest.json` + Ed25519/minisign 签名，客户端内置公钥验签；比 GitHub digest 多一层独立信任根。本次不做，留作后续独立版本。
+1. **签名更新清单**：`latest.json` + Ed25519/minisign 签名，客户端内置公钥验签；比 GitHub digest 多一层独立信任根。
 2. **G7 遗留 P3 · D2**：完全没有 AUMID 的会话仍在枚举阶段被丢弃；是否显示灰态行属产品口径，待定。
 3. **卡顿续查**：`tick.probe` 每秒 `SHAppBarMessage` 偶发 24ms，缺真机证据不盲改。
 4. **持续「报时长不报位置」播放器守卫**：连续 N 次 `(0,D)` 视为不报位置；当前日志 0 命中。
 5. **配置导出 / 导入**：`config.json` 是唯一需要备份的文件，可做 MINOR 新功能。
-6. **会话音量**：枚举/匹配环节失败，暂时禁用；入口 `src/media/wasapi.rs::session_simple_volume`。
-7. **汽水音乐托盘态封面激活**：CEF 隐藏后输入管线挂起，搁置；入口 `src/media/launch.rs::tray_click_activate`。
+6. **汽水音乐托盘态封面激活**：CEF 隐藏后输入管线挂起，搁置；入口 `src/media/launch.rs::tray_click_activate`。
+7. **表外播放器显示进程名**：目前显示「未知播放器」；可改成显示 `xxx.exe`（更易辨认，但不是品牌名），待用户决定。
 
 ### 3.3 已裁决不再议
 
@@ -149,10 +157,11 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 - G8-① 三条已知限制、G8-⑤ 判据不再改。
 - 不做自动隐藏任务栏 ≤100ms 同步、竖排任务栏旋转、多显示器同时显示、歌词手动偏移校准、备用歌词源（P2）。
 - 副任务栏首期只接管主任务栏，其余用 popup 模式兜底。
+- 不做未知播放器的品牌名自动猜测（Windows 无接口）。
 
 ## 4. 测试与验收
 
-- 单测覆盖纯逻辑：布局、主题/亮度状态机、歌词清洗与择优、配置迁移、SMTC 分层节奏/退避/锚点、perf 阈值、全屏判定、限流器、抓屏统计、心跳门控、更新校验、菜单几何与动画契约、歌词目录归一化/迁移/索引缓存。
+- 单测覆盖纯逻辑：布局、主题/亮度状态机、歌词清洗与择优、配置迁移、SMTC 分层节奏/退避/锚点、perf 阈值、全屏判定、限流器、抓屏统计、心跳门控、更新校验、菜单几何与动画契约、歌词目录归一化/迁移/索引缓存、音量范围/别名归一化、未知播放器识别判据（AUMID 字符串、唯一出声选择）。
 - 渲染像素、真实热键、卡顿体感必须用户真机看；截图需先征得同意。
 - 每组交付前自己跑 `-Task test` / `-Task clippy` 并读汇总，不信自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时正常跳过。
@@ -166,9 +175,11 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 - **配置根**：默认 `<exe 同级>\config.json`；exe 目录不可写才回退 `%LOCALAPPDATA%\Barline`。
 - **旧配置**：迁移后旧文件改名 `config.json.migrated-<时间戳>.bak`，保留作回滚，不自动删。
 - **构建**：PowerShell 7 跑 `build.ps1`；若报 `NativeCommandError`，手工注入 MSVC 环境。
+- **构建中断**：关机 / 强杀可能留下损坏 PDB（`LNK1285`）；删掉报错指向的 `target\release\build\barline\...\out\*.pdb` 再编译即可。
 - **推送**：HTTPS 代理可能 502，优先 SSH。
 - **文件编码**：`.bat` 必须 CRLF 无 BOM；`.nsi` 必须 UTF-8 BOM（NSIS 3 读中文要求）；两者有字节级测试锁住。
 - **预览目录**：`target\release\` 可能残留验收配置/歌词靶子；预览版与正式版共用源码、不同配置根，任何迁移在预览下必须短路。
+- **未知播放器识别**：失败时日志 `会话音量：没有匹配的音频会话（…候选=[进程名(pid,peak=…,aumid=…)]）`。LX Music 案例：AUMID `cn.toside.music.desktop`、进程 `lx-music-desktop.exe`、窗口无 AUMID、进程 AUMID 接口返回无身份，最终靠「唯一出声」接管；品牌名另靠静态表。
 
 ## 6. 文档地图
 
