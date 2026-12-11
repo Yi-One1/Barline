@@ -1686,7 +1686,7 @@ impl App {
         LyricRequest {
             track_id: self.state.playing.track_id,
             track: self.state.playing.track.clone().unwrap_or_default(),
-            local_dirs: self.config.lyrics.local_dirs.clone(),
+            dirs: self.config.lyrics.dirs.clone(),
             online_enabled: self.config.lyrics.online_enabled,
             write_back: self.config.lyrics.write_back,
             // v1.8.0：查询顺序随请求带上（每首歌重建一次请求 → 改动即时生效、无需重启）
@@ -2204,8 +2204,11 @@ impl App {
             .strip_prefix("openLyricsDir:")
             .and_then(|s| s.parse::<usize>().ok())
         {
-            if let Some(dir) = self.config.lyrics.local_dirs.get(idx) {
-                let w = to_wide(dir);
+            if let Some(entry) = self.config.lyrics.dirs.get(idx) {
+                let dir = entry.resolved();
+                // 目录可能还没建（下载目录首次使用前），先建出来再打开
+                let _ = std::fs::create_dir_all(&dir);
+                let w = to_wide(&dir.to_string_lossy());
                 // SAFETY: w 以 NUL 结尾且在本调用期间存活。
                 unsafe {
                     windows::Win32::UI::Shell::ShellExecuteW(
@@ -2220,10 +2223,12 @@ impl App {
             }
             return;
         }
-        // v1.19.0（需求 9）：打开本地歌词默认目录（`<exe 同级>\lyrics`）。
-        // 它不属于 `config.lyrics.local_dirs`，所以不走上面的 openLyricsDir:<idx>。
+        // v1.19.0（需求 9）/ v2.0.0：打开**下载目录**（`<数据目录>\lyrics`）。
+        // 设置页现在把下载目录画进列表（点路径走 `openLyricsDir:<idx>`），
+        // 这条专用动作留给「关于页 / 旧页面残留」——保留了也无害，行为一致。
         if action == "openLyricsDefaultDir" {
-            let dir = crate::platform::lyrics_dir();
+            let dir = crate::platform::download_dir();
+            let _ = std::fs::create_dir_all(&dir);
             let w = to_wide(&dir.to_string_lossy());
             // SAFETY: w 以 NUL 结尾且在本调用期间存活。
             unsafe {
@@ -2236,7 +2241,7 @@ impl App {
                     windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
                 );
             }
-            crate::log_info!("设置页：打开本地歌词默认目录 {}", dir.display());
+            crate::log_info!("设置页：打开歌词下载目录 {}", dir.display());
             return;
         }
         match action {
@@ -2405,11 +2410,18 @@ impl App {
                 match crate::platform::pick_folder(parent, pick_t) {
                     Some(p) => {
                         let s = p.to_string_lossy().to_string();
-                        if self.config.lyrics.local_dirs.iter().any(|d| d == &s) {
+                        if self
+                            .config
+                            .lyrics
+                            .dirs
+                            .iter()
+                            .any(|d| d.path.eq_ignore_ascii_case(&s))
+                        {
                             let toast = crate::settings::bridge::toast_json("info", dup);
                             self.settings.push(&toast);
                         } else {
-                            self.config.lyrics.local_dirs.push(s);
+                            // 新增的一律是「本地歌词目录」（只读）；下载目录唯一且不在此处添加
+                            self.config.lyrics.dirs.push(crate::config::LyricDir::local(s));
                             if let Err(e) = self.config.save() {
                                 crate::log_err!("保存歌词目录失败：{e}");
                             }
@@ -2684,12 +2696,18 @@ impl App {
         (migrate, delete)
     }
 
-    /// 歌词目录逐行「更改…」：选新目录 → 弹窗问「迁移 .lrc？删除原 .lrc？」
+    /// 歌词目录逐行「更改…」：选新目录 → 问「迁移 .lrc？删除原 .lrc？」
     /// → **立即执行**（用户自己的文件，无句柄占用）→ 更新配置项。
+    ///
+    /// v2.0.0：**下载目录不问「删除原文件夹」**——那个目录是程序自己的产物，
+    /// 里面除了下载的 `.lrc` 不该有别的东西；问「删整个文件夹」等于给它一个
+    /// 误删用户文件的机会。
     fn relocate_lyrics_dir(&mut self, idx: usize) {
-        let Some(old) = self.config.lyrics.local_dirs.get(idx).cloned() else {
+        let Some(entry) = self.config.lyrics.dirs.get(idx).cloned() else {
             return;
         };
+        let is_download = entry.kind == crate::config::LyricDirKind::Download;
+        let old = entry.resolved().to_string_lossy().to_string();
         let parent = self.settings.hwnd().unwrap_or(self.msg_hwnd);
         let (pick_t, dup, q_migrate, q_delete, done) = match self.lang {
             Lang::Zh => (
@@ -2710,39 +2728,54 @@ impl App {
         match crate::platform::pick_folder(parent, pick_t) {
             Some(p) => {
                 let new = p.to_string_lossy().to_string();
-                if new == old
-                    || self
-                        .config
-                        .lyrics
-                        .local_dirs
-                        .iter()
-                        .any(|d| d == &new)
-                {
+                let duplicated = self
+                    .config
+                    .lyrics
+                    .dirs
+                    .iter()
+                    .enumerate()
+                    .any(|(i, d)| i != idx && d.resolved().to_string_lossy().eq_ignore_ascii_case(&new));
+                if new.eq_ignore_ascii_case(&old) || duplicated {
                     let toast = crate::settings::bridge::toast_json("info", dup);
                     self.settings.push(&toast);
                     return;
                 }
-                let (migrate, delete) = self.ask_migrate_delete(pick_t, q_migrate, q_delete);
                 let old_path = std::path::PathBuf::from(&old);
-                if migrate {
-                    match crate::storage::move_lrc_files(&old_path, &p) {
-                        Ok(n) if n > 0 => crate::log_info!(
-                            "歌词目录迁移：{} → {}（{n} 个 .lrc）",
-                            old,
-                            new
-                        ),
-                        Ok(_) => crate::log_info!("歌词目录迁移：原目录没有 .lrc 文件"),
-                        Err(e) => crate::log_err!("歌词目录迁移失败：{e}"),
+                if is_download {
+                    // 下载目录：只问「搬 .lrc」，不问删目录
+                    if crate::platform::confirm_dialog(parent, pick_t, q_migrate) {
+                        match crate::storage::move_lrc_files(&old_path, &p) {
+                            Ok(n) if n > 0 => crate::log_info!(
+                                "下载目录迁移：{} → {}（{n} 个 .lrc）",
+                                old,
+                                new
+                            ),
+                            Ok(_) => crate::log_info!("下载目录迁移：原目录没有 .lrc 文件"),
+                            Err(e) => crate::log_err!("下载目录迁移失败：{e}"),
+                        }
+                    }
+                } else {
+                    let (migrate, delete) = self.ask_migrate_delete(pick_t, q_migrate, q_delete);
+                    if migrate {
+                        match crate::storage::move_lrc_files(&old_path, &p) {
+                            Ok(n) if n > 0 => crate::log_info!(
+                                "歌词目录迁移：{} → {}（{n} 个 .lrc）",
+                                old,
+                                new
+                            ),
+                            Ok(_) => crate::log_info!("歌词目录迁移：原目录没有 .lrc 文件"),
+                            Err(e) => crate::log_err!("歌词目录迁移失败：{e}"),
+                        }
+                    }
+                    if delete {
+                        // 用户明确选择：原目录整个文件夹删干净
+                        match std::fs::remove_dir_all(&old_path) {
+                            Ok(()) => crate::log_info!("歌词原目录已删除：{old}"),
+                            Err(e) => crate::log_err!("歌词原目录删除失败：{e}"),
+                        }
                     }
                 }
-                if delete {
-                    // 用户明确选择：原目录整个文件夹删干净
-                    match std::fs::remove_dir_all(&old_path) {
-                        Ok(()) => crate::log_info!("歌词原目录已删除：{old}"),
-                        Err(e) => crate::log_err!("歌词原目录删除失败：{e}"),
-                    }
-                }
-                self.config.lyrics.local_dirs[idx] = new;
+                self.config.lyrics.dirs[idx].path = new;
                 if let Err(e) = self.config.save() {
                     crate::log_err!("保存歌词目录失败：{e}");
                 }

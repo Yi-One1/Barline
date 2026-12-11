@@ -4,10 +4,8 @@
 //! 替代方案：在一组歌词目录里按文件名匹配曲目。
 //!
 //! 搜索顺序（第一个命中即返回）：
-//! 1. `config.lyrics.local_dirs`（用户自己加的目录）
-//! 2. 本地歌词默认目录 `<exe 同级>\lyrics`（v1.19.0 需求 9：贴着 exe，
-//!    不随数据目录走；exe 目录不可写时由 [`crate::platform::lyrics_dir`]
-//!    退化为 `<数据目录>\lyrics`）
+//! `config.lyrics.dirs` 的**列表顺序**（v2.0.0：本地目录与下载目录混排，
+//! 顺序即优先级，G5 起可拖动调整）。空路径的下载目录解析为 `<数据目录>\lyrics`。
 //!
 //! v1.19.0 起**不再搜索** `%USERPROFILE%\Music`（用户裁决：默认目录里去掉它），
 //! 高层词库目录由用户自己在设置页添加。
@@ -95,32 +93,30 @@ pub fn candidates(track: &Track) -> Vec<String> {
     out
 }
 
-/// 目录清单：用户目录 → 本地歌词默认目录。
+/// 目录清单：**按配置里的顺序**（v2.0.0 起两类目录混排，顺序即优先级）。
 ///
-/// 默认目录由 [`crate::platform::lyrics_dir`] 决定（v1.19.0 起是 `<exe 同级>\lyrics`），
-/// 与用户自己加的目录重复时只留一份（顺序仍是「用户目录优先」）。
-pub fn search_dirs(user_dirs: &[String]) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = Vec::with_capacity(user_dirs.len() + 1);
-    for d in user_dirs {
-        let p = PathBuf::from(d);
-        if p.is_dir() && !out.contains(&p) {
-            out.push(p);
+/// - 只收「存在且是目录」的项，解析后的绝对路径（空路径的下载目录 → `<数据目录>\lyrics`）；
+/// - 去重（同一路径只留第一次出现的）；
+/// - 不再隐式追加任何默认目录——`<exe>\lyrics` 已废弃（用户 2026-12-11 裁决）。
+pub fn search_dirs(dirs: &[crate::config::LyricDir]) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = Vec::with_capacity(dirs.len());
+    for d in dirs {
+        let p = d.resolved();
+        if p.as_os_str().is_empty() || !p.is_dir() || out.contains(&p) {
+            continue;
         }
-    }
-    let default = crate::platform::lyrics_dir();
-    if default.is_dir() && !out.contains(&default) {
-        out.push(default);
+        out.push(p);
     }
     out
 }
 
 /// 在目录里查曲目对应的 `.lrc`。命中返回第一个。
-pub fn find(track: &Track, user_dirs: &[String]) -> Option<LocalHit> {
+pub fn find(track: &Track, dirs: &[crate::config::LyricDir]) -> Option<LocalHit> {
     let cands = candidates(track);
     if cands.is_empty() {
         return None;
     }
-    for dir in search_dirs(user_dirs) {
+    for dir in search_dirs(dirs) {
         if let Some(hit) = find_in(&dir, &cands) {
             return Some(hit);
         }
@@ -312,7 +308,7 @@ mod tests {
         let _ = std::fs::write(&a, "[00:01.00]x");
         let _ = std::fs::write(&b, "[00:01.00]y");
 
-        let dirs = vec![dir.to_string_lossy().to_string()];
+        let dirs = vec![crate::config::LyricDir::local(dir.to_string_lossy().to_string())];
         let hit = find(&track("晴天", "周杰伦"), &dirs);
         assert!(hit.is_some(), "artist - title 未命中");
         assert!(hit.map(|h| h.path.ends_with("周杰伦 - 晴天.lrc")).unwrap_or(false));
@@ -334,42 +330,50 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         let p = dir.join("Hello World.lrc");
         let _ = std::fs::write(&p, "[00:01.00]x");
-        let dirs = vec![dir.to_string_lossy().to_string()];
+        let dirs = vec![crate::config::LyricDir::local(dir.to_string_lossy().to_string())];
         assert!(find(&track("hello world", ""), &dirs).is_some());
         let _ = std::fs::remove_file(&p);
         let _ = std::fs::remove_dir(&dir);
     }
 
-    /// v1.19.0（需求 9）：默认搜索目录里**不再有** `%USERPROFILE%\Music`，
-    /// 且用户目录仍排在最前。
+    /// v2.0.0：搜索顺序 = 配置顺序；不存在的目录跳过；重复路径只留一份。
+    ///
+    /// 这条锁的是「顺序即优先级」——G5 的拖拽排序改的就是这个数组。
     #[test]
-    fn search_dirs_has_no_music_folder_and_keeps_user_first() {
-        let dir = std::env::temp_dir().join("barline_locate_search");
-        let _ = std::fs::create_dir_all(&dir);
-        let dirs = search_dirs(&[dir.to_string_lossy().to_string()]);
-        assert_eq!(dirs.first(), Some(&dir), "用户目录必须排第一");
-        assert!(
-            !dirs.iter().any(|p| p
-                .file_name()
-                .map(|n| n.to_string_lossy().eq_ignore_ascii_case("music"))
-                .unwrap_or(false)),
-            "默认搜索里不许再有 Music：{dirs:?}"
+    fn search_dirs_follows_config_order_and_skips_missing() {
+        let a = std::env::temp_dir().join("barline_locate_order_a");
+        let b = std::env::temp_dir().join("barline_locate_order_b");
+        let _ = std::fs::remove_dir_all(&a);
+        let _ = std::fs::remove_dir_all(&b);
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+
+        let list = vec![
+            crate::config::LyricDir::local(b.to_string_lossy().to_string()),
+            crate::config::LyricDir::local(a.join("nope").to_string_lossy().to_string()),
+            crate::config::LyricDir::local(a.to_string_lossy().to_string()),
+            crate::config::LyricDir::local(b.to_string_lossy().to_string()),
+        ];
+        let dirs = search_dirs(&list);
+        assert_eq!(
+            dirs,
+            vec![b.clone(), a.clone()],
+            "顺序按配置、缺失跳过、重复去掉"
         );
-        let _ = std::fs::remove_dir_all(&dir);
+
+        let _ = std::fs::remove_dir_all(&a);
+        let _ = std::fs::remove_dir_all(&b);
     }
 
-    /// 默认歌词目录由 `platform::lyrics_dir()` 决定；用户手动添加同一路径时不重复。
+    /// v2.0.0：默认下载目录（空路径）解析到 `<数据目录>\lyrics`，不写死盘符。
     #[test]
-    fn search_dirs_dedupes_the_default_lyrics_dir() {
-        let default = crate::platform::lyrics_dir();
-        if !default.is_dir() {
-            return; // 建不出来（极端只读环境）时跳过，不制造假红
-        }
-        let dirs = search_dirs(&[default.to_string_lossy().to_string()]);
+    fn default_download_dir_resolves_under_data_dir() {
+        let d = crate::config::LyricDir::download_default();
+        assert_eq!(d.resolved(), crate::platform::download_dir());
         assert_eq!(
-            dirs.iter().filter(|p| **p == default).count(),
-            1,
-            "同一目录只出现一次：{dirs:?}"
+            d.resolved().file_name().map(|n| n.to_string_lossy().to_string()),
+            Some(String::from("lyrics")),
+            "下载目录必须叫 lyrics"
         );
     }
 

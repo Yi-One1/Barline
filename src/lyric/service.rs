@@ -18,10 +18,11 @@
 //!
 //! 两条顺序**只有一份逻辑**：`query_fast_path` 里用 [`Step`] 数组表达顺序。
 //!
-//! ## 落盘（v1.7.0 / G5；v1.8.0 扩到三条路径）
+//! ## 落盘（v1.7.0 / G5；v1.8.0 扩到三条路径；v2.0.0 改目标）
 //!
 //! 只要拿到歌词且来源 ≠ 本地文件，就在 `emit(LyricReady)` **之后**落一份到
-//! `local_dirs[0]/Barline/`。判定收口在 [`Worker::maybe_write_back`] 一处，
+//! **下载目录**（`lyrics.dirs` 里 `kind = download` 的那一项，默认 `<数据目录>\lyrics`）。
+//! **用户自己的歌词目录永远不会被写入**。判定收口在 [`Worker::maybe_write_back`] 一处，
 //! `query_fast_path` 的三个命中分支与 `on_online` 都只调它。
 //!
 //! ## G1 提速：主循环为什么不再自己做网络查询
@@ -269,7 +270,7 @@ fn run_online_job(tx: Sender<Msg>, job: OnlineJob) {
     ]);
     let query = LyricQuery {
         track: &job.req.track,
-        local_dirs: &job.req.local_dirs,
+        dirs: &job.req.dirs,
         online_enabled: job.req.online_enabled,
     };
     let result = chain.query_parallel(&query, ONLINE_DEADLINE_MS);
@@ -412,7 +413,7 @@ impl<O: EventOut> Worker<O> {
                     // 真正的 IO 在 `LocalProvider::fetch` 里）
                     let lq = LyricQuery {
                         track: &req.track,
-                        local_dirs: &req.local_dirs,
+                        dirs: &req.dirs,
                         online_enabled: req.online_enabled,
                     };
                     match LocalProvider.fetch(&lq) {
@@ -602,7 +603,13 @@ impl<O: EventOut> Worker<O> {
         }
         self.wrote.insert(key);
 
-        match writeback::save(&req.track, &req.local_dirs, l.as_ref()) {
+        // v2.0.0：落盘目标 = 配置里 `kind = download` 的那一项（用户目录永不写入）
+        let download = req
+            .dirs
+            .iter()
+            .find(|d| d.kind == crate::config::LyricDirKind::Download)
+            .map(|d| d.resolved());
+        match writeback::save(&req.track, download.as_deref(), l.as_ref()) {
             Outcome::Written(p) => crate::log_info!("歌词已落盘：{}", p.display()),
             Outcome::Skipped(s) => crate::log_debug!("歌词不落盘：{s:?}"),
             Outcome::Failed(e) => crate::log_warn!("歌词落盘失败：{e}"),
@@ -653,7 +660,7 @@ pub fn query_once(
     }
     let q = LyricQuery {
         track: &req.track,
-        local_dirs: &req.local_dirs,
+        dirs: &req.dirs,
         online_enabled: req.online_enabled,
     };
     let chain = ProviderChain::with(vec![
@@ -739,7 +746,7 @@ mod tests {
                 .unwrap_or_else(|e| e.into_inner())
                 .clone();
             if let Some(dir) = dir {
-                let n = match std::fs::read_dir(dir.join("Barline")) {
+                let n = match std::fs::read_dir(dir) {
                     Ok(rd) => rd.count(),
                     Err(_) => 0,
                 };
@@ -780,6 +787,25 @@ mod tests {
         request_with_id(7, title, artist, dirs, online)
     }
 
+    /// 测试用目录表：**第一项当下载目录**（落盘目标），其余当本地目录。
+    ///
+    /// 这样既保留「落盘写到第一个目录」的老测试口径，又符合 v2.0.0
+    /// 「下载目录唯一、用户目录只读」的模型。
+    fn test_dirs(paths: Vec<String>) -> Vec<crate::config::LyricDir> {
+        paths
+            .into_iter()
+            .enumerate()
+            .map(|(i, path)| crate::config::LyricDir {
+                path,
+                kind: if i == 0 {
+                    crate::config::LyricDirKind::Download
+                } else {
+                    crate::config::LyricDirKind::Local
+                },
+            })
+            .collect()
+    }
+
     fn request_with_id(
         id: TrackId,
         title: &str,
@@ -795,7 +821,7 @@ mod tests {
                 album: String::new(),
                 duration_ms: 180_000,
             },
-            local_dirs: dirs,
+            dirs: test_dirs(dirs),
             online_enabled: online,
             // v1.7.0：默认关闭，既有测试绝不写盘（污染用户目录）；
             // 需要验落盘的测试自己把这一位改成 true
@@ -1114,7 +1140,7 @@ mod tests {
 
     /// `Barline` 子目录里的文件名（不存在时返回空表）。
     fn written_files(dir: &std::path::Path) -> Vec<String> {
-        match std::fs::read_dir(dir.join("Barline")) {
+        match std::fs::read_dir(dir) {
             Ok(rd) => rd
                 .flatten()
                 .map(|e| e.file_name().to_string_lossy().to_string())
@@ -1183,7 +1209,7 @@ mod tests {
 
         assert_eq!(col.ready(), 1, "歌词照常显示");
         assert!(written_files(&dir).is_empty(), "关了开关就不许写盘");
-        assert!(!dir.join("Barline").exists(), "连目录都不许建");
+        assert_eq!(std::fs::read_dir(&dir).expect("目录可读").count(), 0, "连文件都不许写");
         assert!(w.wrote.is_empty(), "不落盘就不记账");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1297,7 +1323,8 @@ mod tests {
         assert_eq!(written_files(&dir).len(), 1, "在线命中应落盘 1 个");
 
         // ② 用户清空落盘目录（缓存保留）
-        let _ = std::fs::remove_dir_all(dir.join("Barline"));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
         // 同会话的 `wrote` 去重账本也要清（等价于「换一次运行」）——
         // `WRITE_BACK_DEDUP_CAP` 只是省 syscall，真正的幂等由 create_new 保证
         w.wrote.clear();
@@ -1339,20 +1366,30 @@ mod tests {
         w.on_request(req.clone());
         assert_eq!(col.ready(), 1);
         assert!(written_files(&dir).is_empty(), "source=local 的磁盘命中不许落盘");
-        assert!(!dir.join("Barline").exists(), "连目录都不许建");
+        assert_eq!(std::fs::read_dir(&dir).expect("目录可读").count(), 0, "连文件都不许写");
         assert!(w.wrote.is_empty(), "早退连账都不记");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// 造一份「本地 .lrc + 缓存里已有另一份」的场景，返回（曲目请求模板, 本地目录）。
     fn local_vs_cache_fixture(tag: &str) -> (LyricRequest, std::path::PathBuf) {
+        // v2.0.0：本地目录（放用户的 .lrc）与下载目录（落盘目标）必须分开——
+        // 老夹具把两者当成一个目录，等于「本地命中」与「落盘」共用同一处。
         let dir = write_dir(tag);
-        let req = request_with_id(7, "顺序测试曲ω", "顺序测试歌手ω", write_dirs(&dir), true);
+        let local = write_dir(&format!("{tag}_local"));
         std::fs::write(
-            dir.join("顺序测试曲ω.lrc"),
+            local.join("顺序测试曲ω.lrc"),
             "[00:00.00]AAA\n[00:02.00]AAA2",
         )
         .expect("写本地 .lrc");
+        let mut req = request_with_id(7, "顺序测试曲ω", "顺序测试歌手ω", write_dirs(&dir), true);
+        req.dirs = vec![
+            crate::config::LyricDir::local(local.to_string_lossy().to_string()),
+            crate::config::LyricDir {
+                path: dir.to_string_lossy().to_string(),
+                kind: crate::config::LyricDirKind::Download,
+            },
+        ];
         (req, dir)
     }
 
@@ -1451,7 +1488,7 @@ mod tests {
                 written_files(&dir).is_empty(),
                 "local_first={local_first} 时本地命中不许落盘"
             );
-            assert!(!dir.join("Barline").exists(), "连目录都不许建");
+            assert_eq!(std::fs::read_dir(&dir).expect("目录可读").count(), 0, "连文件都不许写");
             let _ = std::fs::remove_dir_all(&dir);
         }
     }
@@ -1500,7 +1537,7 @@ mod tests {
         ));
         assert_eq!(col3.ready(), 1, "歌词照常显示");
         assert!(written_files(&dir3).is_empty(), "在线命中也受 write_back 约束");
-        assert!(!dir3.join("Barline").exists(), "关掉开关时连目录都不许建");
+        assert_eq!(std::fs::read_dir(&dir3).expect("目录可读").count(), 0, "关掉开关时连文件都不许写");
         assert!(w3.wrote.is_empty(), "不落盘就不记账");
 
         for d in [&dir, &dir2, &dir3] {

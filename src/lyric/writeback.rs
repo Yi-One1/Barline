@@ -33,8 +33,6 @@ use crate::lyric::locate;
 use crate::lyric::Lyrics;
 use crate::media::Track;
 
-/// 落盘子目录名（固定写在「第一个本地歌词目录」下面）。
-const SUB_DIR: &str = "Barline";
 /// 文件名主干长度上限（UTF-16 码元）。超了直接放弃——不是截断，
 /// 截断出来的名字和查找侧的候选名对不上，写下去也是废文件。
 const MAX_STEM_UTF16: usize = 120;
@@ -59,7 +57,7 @@ pub struct Target {
 /// （`#![deny(warnings)]` 之下，`dbg!`/日志都会读它，不会有"从未构造"的变体）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Skip {
-    /// `local_dirs` 空 / 首项 trim 后空 / 非绝对路径 / 不是目录
+    /// 没有下载目录（`write_back` 关 / 配置缺项）/ 目标不是绝对路径
     NoDir,
     /// `locate::candidates` 为空（标题空）
     NoName,
@@ -86,22 +84,20 @@ pub enum Outcome {
     Failed(String),
 }
 
-/// 解析落盘目录：`local_dirs` 的**第一项**下的 `Barline` 子目录。
+/// 解析落盘目录：**下载目录本身**（v2.0.0 起独立，不再套 `Barline\` 子目录）。
 ///
-/// 返回 `None` 的情形（一个目录都不许建）：
-/// - `local_dirs` 空 / 首项 trim 后空；
-/// - 首项不是绝对路径（相对路径的「当前目录」取决于工作目录，不可靠）；
-/// - 首项不存在或不是目录（用户删了 / 写错了——不替他造一个）。
-pub fn resolve_target_dir(local_dirs: &[String]) -> Option<PathBuf> {
-    let first = local_dirs.first()?.trim();
-    if first.is_empty() {
+/// 返回 `None` 的情形：
+/// - 调用方没给（`write_back` 关掉 / 配置里没有下载目录）；
+/// - 不是绝对路径（相对路径的「当前目录」取决于工作目录，不可靠）。
+///
+/// **不检查目录是否存在**：下载目录由 `storage::init_from_config` 在启动时建好；
+/// 真要写的时候 `save` 里还有一次 `create_dir_all` 兜底。这里不替用户目录造路径。
+pub fn resolve_target_dir(download: Option<&Path>) -> Option<PathBuf> {
+    let dir = download?;
+    if !dir.is_absolute() {
         return None;
     }
-    let dir = Path::new(first);
-    if !dir.is_absolute() || !dir.is_dir() {
-        return None;
-    }
-    Some(dir.join(SUB_DIR))
+    Some(dir.to_path_buf())
 }
 
 /// 落盘文件名主干：`{歌名} - {歌手}`（保留原始大小写 / 全角），无歌手时退化为 `{歌名}`。
@@ -281,20 +277,24 @@ pub fn render_lrc(track: &Track, lyrics: &Lyrics) -> String {
 /// 落盘。返回 [`Outcome`]：**这个函数永远不 panic、不返回 `Err`**，
 /// 失败只是 `Failed(String)`，由调用方记日志后继续。
 ///
+/// `download` = 已解析的**下载目录**（v2.0.0 起由调用方从 `lyrics.dirs` 里挑出
+/// `kind = download` 那一项；`None` = 没有可写目标）。用户自己的歌词目录
+/// **永远不会出现在这里**——那是「只读」的另一类。
+///
 /// 执行顺序即断言点：
 /// 1. 空歌词直接跳过（连目录都不解析）；
 /// 2. 先渲染（纯内存，无副作用）；
 /// 3. 解析目标（目录 / 文件名 / 路径长度）；
-/// 4. 到这一步才 `create_dir_all` ——「`local_dirs` 为空不建目录」靠这个顺序保证；
+/// 4. 到这一步才 `create_dir_all` ——「没有下载目录就不建目录」靠这个顺序保证；
 /// 5. `create_new` 打开（原子「不存在才创建」）；
 /// 6. 写入 + flush，失败则删掉自己刚建的那个文件。
-pub fn save(track: &Track, local_dirs: &[String], lyrics: &Lyrics) -> Outcome {
+pub fn save(track: &Track, download: Option<&Path>, lyrics: &Lyrics) -> Outcome {
     if lyrics.lines.is_empty() {
         return Outcome::Skipped(Skip::Empty);
     }
     let content = render_lrc(track, lyrics);
 
-    let target = match resolve_target(track, local_dirs) {
+    let target = match resolve_target(track, download) {
         Ok(t) => t,
         Err(skip) => return Outcome::Skipped(skip),
     };
@@ -336,8 +336,8 @@ pub fn save(track: &Track, local_dirs: &[String], lyrics: &Lyrics) -> Outcome {
 }
 
 /// 解析完整落盘目标（目录 + 文件名），并把「路径超长」也算进来。
-fn resolve_target(track: &Track, local_dirs: &[String]) -> Result<Target, Skip> {
-    let dir = resolve_target_dir(local_dirs).ok_or(Skip::NoDir)?;
+fn resolve_target(track: &Track, download: Option<&Path>) -> Result<Target, Skip> {
+    let dir = resolve_target_dir(download).ok_or(Skip::NoDir)?;
     let file = build_file_name(track)?;
     Ok(Target { dir, file })
 }
@@ -387,8 +387,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    fn dirs_of(dir: &Path) -> Vec<String> {
-        vec![dir.to_string_lossy().to_string()]
+    fn dirs_of(dir: &Path) -> Vec<crate::config::LyricDir> {
+        vec![crate::config::LyricDir::local(
+            dir.to_string_lossy().to_string(),
+        )]
     }
 
     // ------------------------------------------------ 文件名（W1–W5）
@@ -463,7 +465,7 @@ mod tests {
                 format!("{}.lrc", locate::candidates(&t)[0]),
                 "文件名主干必须**逐字**等于 candidates()[0]，不得裁剪"
             );
-            let out = save(&t, &dirs, &lyrics());
+            let out = save(&t, Some(dir.as_path()), &lyrics());
             assert!(
                 matches!(out, Outcome::Written(_)),
                 "{title} 应该落盘成功，实际 {:?}",
@@ -481,26 +483,25 @@ mod tests {
 
     // ------------------------------------------------ 目录解析（W6）
 
-    /// W6：目录解析的四条拒绝路径 + 一条通过路径。
+    /// W6：目录解析的拒绝路径 + 通过路径（v2.0.0：目标是**下载目录本身**）。
+    ///
+    /// 旧版是「取 `local_dirs[0]` 再拼 `Barline\`」；现在下载目录独立，
+    /// 用户自己的目录根本不会走到这里。
     #[test]
     fn w6_resolve_target_dir_rules() {
-        assert_eq!(resolve_target_dir(&[]), None, "空清单不落盘");
-        assert_eq!(resolve_target_dir(&[String::from("   ")]), None, "空白项不落盘");
+        assert_eq!(resolve_target_dir(None), None, "没有下载目录就不落盘");
         assert_eq!(
-            resolve_target_dir(&[String::from("sub")]),
+            resolve_target_dir(Some(Path::new("sub"))),
             None,
             "相对路径不可靠，拒绝"
         );
-        let missing = std::env::temp_dir().join("barline_writeback_no_such_dir_α");
-        let _ = std::fs::remove_dir_all(&missing);
-        assert_eq!(
-            resolve_target_dir(&[missing.to_string_lossy().to_string()]),
-            None,
-            "不存在的目录不许替他造"
-        );
 
         let dir = tmp("w6");
-        assert_eq!(resolve_target_dir(&dirs_of(&dir)), Some(dir.join("Barline")));
+        assert_eq!(
+            resolve_target_dir(Some(dir.as_path())),
+            Some(dir.clone()),
+            "落盘目标就是下载目录本身，不再套 Barline 子目录"
+        );
         clean(&dir);
     }
 
@@ -600,18 +601,17 @@ mod tests {
     #[test]
     fn w11_second_save_is_skipped_and_bytes_unchanged() {
         let dir = tmp("w11");
-        let dirs = dirs_of(&dir);
         let t = track("测试曲目δ", "无名歌手δ");
         let l = lyrics();
 
-        let path = match save(&t, &dirs, &l) {
+        let path = match save(&t, Some(dir.as_path()), &l) {
             Outcome::Written(p) => p,
             other => panic!("首次应写入成功，实际 {:?}", describe(&other)),
         };
         assert!(path.exists(), "写成功后文件必须存在");
         let before = std::fs::read(&path).expect("读回");
 
-        let second = save(&t, &dirs, &l);
+        let second = save(&t, Some(dir.as_path()), &l);
         assert!(
             matches!(second, Outcome::Skipped(Skip::Exists)),
             "第二次必须按 Exists 跳过，实际 {:?}",
@@ -627,13 +627,11 @@ mod tests {
     fn w12_existing_user_file_is_never_overwritten() {
         let dir = tmp("w12");
         let t = track("测试曲目ε", "无名歌手ε");
-        let sub = dir.join(SUB_DIR);
-        std::fs::create_dir_all(&sub).expect("建子目录");
         let name = build_file_name(&t).expect("应有文件名");
-        let path = sub.join(&name);
+        let path = dir.join(&name);
         std::fs::write(&path, "USER").expect("预置用户文件");
 
-        let out = save(&t, &dirs_of(&dir), &lyrics());
+        let out = save(&t, Some(dir.as_path()), &lyrics());
         assert!(
             matches!(out, Outcome::Skipped(Skip::Exists)),
             "已存在必须跳过，实际 {:?}",
@@ -647,31 +645,26 @@ mod tests {
         clean(&dir);
     }
 
-    /// W13：`local_dirs` 为空 → 跳过，且**目标目录一个字节都不许动**。
+    /// W13：没有下载目录（`write_back` 关 / 配置缺项）→ 跳过，且目录一个字节都不许动。
     ///
-    /// **v1.8.1（G6 / D-3）修掉一条恒真断言**：原写法是
-    /// `assert!(!dir.join(SUB_DIR).exists())`，但 `save` 拿到的第二个参数是空切片，
-    /// 它根本不可能知道 `dir` 存在 —— 那条断言改坏 `save` 也永远为真。
-    /// 现在把 `dir` 预置一个**哨兵文件**，再断言「目录里仍然只有哨兵」：
-    /// 只要 `save` 在空清单路径上碰了任何目录（哪怕将来改成「兜底用临时目录」），
-    /// 条目数就会变 → 断言立刻红。
+    /// 把 `dir` 预置一个**哨兵文件**，再断言「目录里仍然只有哨兵」：
+    /// 只要 `save` 在 `None` 路径上碰了任何目录，条目数就会变 → 断言立刻红。
     #[test]
-    fn w13_empty_local_dirs_writes_nothing_and_creates_no_dir() {
+    fn w13_no_download_dir_writes_nothing() {
         let dir = tmp("w13");
         let sentinel = dir.join("sentinel.txt");
         std::fs::write(&sentinel, "KEEP").expect("预置哨兵文件");
-        let out = save(&track("测试曲目ζ", "无名歌手ζ"), &[], &lyrics());
+        let out = save(&track("测试曲目ζ", "无名歌手ζ"), None, &lyrics());
         assert!(
             matches!(out, Outcome::Skipped(Skip::NoDir)),
-            "空清单必须按键 NoDir 跳过，实际 {:?}",
+            "没有下载目录必须按键 NoDir 跳过，实际 {:?}",
             describe(&out)
         );
         assert_eq!(
             std::fs::read_dir(&dir).expect("目录应可读").count(),
             1,
-            "空清单下 save 不得创建任何东西（目录里应仍只有哨兵文件）"
+            "空目标下 save 不得创建任何东西（目录里应仍只有哨兵文件）"
         );
-        assert!(!dir.join(SUB_DIR).exists(), "不该创建 Barline 子目录");
         assert_eq!(
             std::fs::read_to_string(&sentinel).expect("哨兵文件必须还在"),
             "KEEP",
@@ -691,7 +684,7 @@ mod tests {
         let dir = tmp("w14");
         let out = save(
             &track("测试曲目η", "无名歌手η"),
-            &dirs_of(&dir),
+            Some(dir.as_path()),
             &Lyrics::default(),
         );
         assert!(
@@ -699,10 +692,10 @@ mod tests {
             "空歌词必须按键 Empty 跳过，实际 {:?}",
             describe(&out)
         );
-        let sub = dir.join(SUB_DIR);
-        assert!(
-            !sub.exists(),
-            "空歌词不该建 Barline 目录：`save` 必须在解析目标目录之前就早退"
+        assert_eq!(
+            std::fs::read_dir(&dir).expect("目录应可读").count(),
+            0,
+            "空歌词不该写任何文件：`save` 必须在解析目标目录之前就早退"
         );
         clean(&dir);
     }
@@ -716,7 +709,7 @@ mod tests {
         let dir = tmp("w15");
         let t = track("测试曲目θ", "无名歌手θ");
         let dirs = dirs_of(&dir);
-        let path = match save(&t, &dirs, &lyrics()) {
+        let path = match save(&t, Some(dir.as_path()), &lyrics()) {
             Outcome::Written(p) => p,
             other => panic!("应写入成功，实际 {:?}", describe(&other)),
         };
@@ -892,7 +885,7 @@ mod tests {
             let dir = tmp(&format!("w21_{i}"));
             let dirs = dirs_of(&dir);
             let t = track(title, artist);
-            let path = match save(&t, &dirs, &lyrics()) {
+            let path = match save(&t, Some(dir.as_path()), &lyrics()) {
                 Outcome::Written(p) => p,
                 other => panic!("{title:?} 应写入成功，实际 {:?}", describe(&other)),
             };
@@ -906,7 +899,7 @@ mod tests {
         let dir = tmp("w21_max");
         let dirs = dirs_of(&dir);
         let t = track(&"a".repeat(120), "");
-        let path = match save(&t, &dirs, &lyrics()) {
+        let path = match save(&t, Some(dir.as_path()), &lyrics()) {
             Outcome::Written(p) => p,
             other => panic!("120 码元应写入成功，实际 {:?}", describe(&other)),
         };
@@ -935,7 +928,7 @@ mod tests {
         );
         assert_eq!(build_file_name(&t).as_deref(), Ok("晴天.lrc"));
 
-        let path = match save(&t, &dirs, &lyrics()) {
+        let path = match save(&t, Some(dir.as_path()), &lyrics()) {
             Outcome::Written(p) => p,
             other => panic!("回退后应写入成功，实际 {:?}", describe(&other)),
         };
@@ -965,21 +958,17 @@ mod tests {
             "回退路径同样要过校验：n(\"a b\") 不在候选里，必须 Skip"
         );
         let dir = tmp("w26");
-        let out = save(&t, &dirs_of(&dir), &lyrics());
+        let out = save(&t, Some(dir.as_path()), &lyrics());
         assert!(
             matches!(out, Outcome::Skipped(Skip::Unsearchable)),
             "实际 {:?}",
             describe(&out)
         );
-        let files = match std::fs::read_dir(dir.join(SUB_DIR)) {
+        let files = match std::fs::read_dir(&dir) {
             Ok(rd) => rd.count(),
             Err(_) => 0,
         };
         assert_eq!(files, 0, "宁可跳过，也不写一个永远命中不了的死文件");
-        assert!(
-            !dir.join(SUB_DIR).exists(),
-            "跳过时连目录都不许建（惰性建目录的唯一来源是 create_dir_all）"
-        );
         clean(&dir);
     }
 
@@ -991,7 +980,7 @@ mod tests {
         let dir = tmp("w23");
         let dirs = dirs_of(&dir);
         let t = track("A／B", "");
-        let path = match save(&t, &dirs, &lyrics()) {
+        let path = match save(&t, Some(dir.as_path()), &lyrics()) {
             Outcome::Written(p) => p,
             other => panic!("应写入成功，实际 {:?}", describe(&other)),
         };
@@ -1010,9 +999,7 @@ mod tests {
     #[test]
     fn w24_old_style_name_still_hits() {
         let dir = tmp("w24");
-        let sub = dir.join(SUB_DIR);
-        std::fs::create_dir_all(&sub).expect("建子目录");
-        let old = sub.join("周杰伦 - 晴天.lrc");
+        let old = dir.join("周杰伦 - 晴天.lrc");
         std::fs::write(&old, "[00:01.00]旧式文件名").expect("预置旧式文件");
         let hit = locate::find(&track("晴天", "周杰伦"), &dirs_of(&dir))
             .expect("v1.7.0 写下的旧式文件名必须仍能命中（candidates[0] 口径未变）");
@@ -1029,19 +1016,19 @@ mod tests {
     #[test]
     fn w25_no_dead_file_when_invariant_breaks() {
         let dir = tmp("w25");
-        let dirs = dirs_of(&dir);
-        let out = save(&track("a\u{2}b", "Y"), &dirs, &lyrics());
+        let out = save(&track("a\u{2}b", "Y"), Some(dir.as_path()), &lyrics());
         assert!(
             matches!(out, Outcome::Skipped(Skip::Unsearchable)),
             "实际 {:?}",
             describe(&out)
         );
-        assert!(
-            !dir.join(SUB_DIR).exists(),
-            "跳过时连目录都不许建（惰性建目录的唯一来源是 create_dir_all）"
+        assert_eq!(
+            std::fs::read_dir(&dir).expect("目录应可读").count(),
+            0,
+            "跳过时一个文件都不许写（惰性建目录的唯一来源是 create_dir_all）"
         );
         // 反向确认：同一目录下能写的歌照样能写（证明不是本次调用把目录锁住了）
-        let ok = save(&track("正常曲目 ω", "正常歌手 ω"), &dirs, &lyrics());
+        let ok = save(&track("正常曲目 ω", "正常歌手 ω"), Some(dir.as_path()), &lyrics());
         assert!(matches!(ok, Outcome::Written(_)), "实际 {:?}", describe(&ok));
         clean(&dir);
     }

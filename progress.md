@@ -1,7 +1,7 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
 > **用途**：新开对话 / 接手者的唯一入口。只读这一份即可恢复上下文；细节再查 `docs/`（PRD / ARCHITECTURE / 历史报告）。
-> **最后更新**：2026-12-11 · 当前 **v1.23.0**（v2.0.0 进行中：G1–G3 已完成）· 测试 **829 个（828 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
+> **最后更新**：2026-12-11 · 当前 **v1.23.0**（v2.0.0 进行中：G1–G4 已完成）· 测试 **837 个（836 passed + 1 ignored）** · `clippy -D warnings` 0 警告。
 
 ---
 
@@ -14,7 +14,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | 栈 | Rust stable (MSVC，当前 1.100.1) + `windows` 0.62.2 + Direct2D / DWM / SMTC + WebView2 |
 | 仓库 | 远端 `git@github.com:Yi-One1/Barline.git` · 分支 **main** |
 | 当前版本 | **v1.23.0**（`Cargo.toml` + `Cargo.lock` + `assets/barline.rc`（6 处版本字段）+ `installer/barline.nsi`（3 处），必须同步） |
-| 质量 | 测试 **829 个**（828 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 · release exe ≈ 1.29 MB |
+| 质量 | 测试 **837 个**（836 passed + 1 ignored 联网用例）· `clippy -D warnings` 0 警告 · release exe ≈ 1.29 MB |
 | 构建 | `pwsh -NoProfile -File scripts\build.ps1 -Task check\|clippy\|test\|build\|package`（**禁止裸 cargo**） |
 | 自测 | 根目录 `1. 一键启动预览.bat`（增量构建 + release 预览 + 实时日志；关闭 cmd 即退出） |
 | 打包 | `-Task package` → 仅 `target\nsis\曲栏Barline_v<版本>_setup.exe`（**不再生成 `.sha256`**）；便携版由 `target\release\barline.exe` 改名复制；发布包放 `dist\` |
@@ -34,7 +34,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 | G1 | 日志从第一条起直接写 `<数据目录>\barline.log`，配置根不再产生日志残片；`log::relocate` 改为「目标已存在则追加合并」（修掉 v1.x 每次启动往 C 盘追加十几行、永不搬迁的老 bug） | ✅ 已完成待验收 |
 | G2 | 配置根改到 `<exe 同级>\config.json`（不可写回退 `%LOCALAPPDATA%\Barline`），老配置静默迁移 + 卸载时与 data 一起问保留 | ✅ 已完成待验收 |
 | G3 | 更新包改到 `<exe 同级>\temp\barline-update-<版本>\`，启动期清理旧目录 + 安装器尽力删 | ✅ 已完成待验收 |
-| G4 | 歌词目录分两类（`local` 只读 / `download` 唯一落盘），配置结构升级 + 老数据迁移 + 列表 UI | ⏳ 待办 |
+| G4 | 歌词目录分两类（`local` 只读 / `download` 唯一落盘），配置结构升级 + 老数据迁移 + 列表 UI | ✅ 已完成待验收 |
 | G5 | 列表拖拽排序（Pointer Events + `setPointerCapture`，参考 PointHub），顺序 = 搜索优先级 | ⏳ 待办 |
 
 ### 1.1 当前版本 v1.23.0（G1–G4，全部验收）
@@ -93,7 +93,7 @@ Windows 任务栏「媒体小组件」：**Rust + Direct2D 逐像素透明窗口
 6. **SMTC 轮询**：**禁止改回全量轮询**。分层常量：快 500ms（状态）/ 中 1000ms（时间线）/ 慢 2000ms（元数据 + controls）/ 网易云 `(0,0)`×3 退避 5000ms。主通道是事件：会话级三种 `*Changed` → 回调只置 `AtomicBool` 脏位 → 60ms 下限 forced 全量读。
 7. **位置锚点 `position_at`**：三规则（`smtc.rs::anchor_of`）——本轮读了时间线 → 用读取时刻；没读但 `track_id` 变了 → 用检测时刻；其余 → 沿用上一份锚点。绝不许退回陈旧 `timeline_at`。
 8. **歌词钟连续性**：`timeline_at` 的唯一语义是「`parts.position_ms` 是什么时候采到的」，**写位置必同写时刻、不写位置不许刷时刻**；`LyricClockMemory` 按 `(aumid, track_id)` 记忆（TTL 30min / CAP 16）；`Reset` 前先查记忆；`restorable()` 只放行「离开时 Paused」。
-9. **歌词层序与落盘**：`lyrics.local_first` 默认 false；`false → [Mem, Disk, Local]`、`true → [Local, Mem, Disk]`；落盘唯一收口 `maybe_write_back`；落盘名 `歌名 - 歌手.lrc`（保留原始大小写，只新建不覆盖）。
+9. **歌词层序与落盘**：`lyrics.local_first` 默认 false；`false → [Mem, Disk, Local]`、`true → [Local, Mem, Disk]`；**目录顺序 = `lyrics.dirs` 数组顺序**（v2.0.0，两类混排，G5 可拖动）；落盘唯一收口 `maybe_write_back`，**目标只认 `kind = download` 那一项**（用户目录只读，绝不写入）；落盘名 `歌名 - 歌手.lrc`（保留原始大小写，只新建不覆盖）。
 10. **媒体筛选**：判定三级回退「缓存 → 静态表 → AUMID 末段」纯内存；枚举只许「进入分区」+「手点刷新」；`execute()` 入口拦播控且不发假成功；`apply_blacklist` 是唯一写入入口；`media.mode = Blacklist | Whitelist`，**黑名单空表放行全部、白名单空表一个都不接管**（v1.22.0 起）。
 11. **快捷键**：`HOTKEYS_VERSION=2`，默认 `Ctrl+Alt+P / ← / → / L / M`（共 5 组，`ToggleWidget` 已删）。
 12. **单实例**：互斥体 `Local\Barline.SingleInstance.v1`。
@@ -234,7 +234,7 @@ tag 指错时只能 `git tag -f` + `git push --force origin refs/tags/<tag>` 修
 - 渲染像素、真实热键、卡顿体感必须**用户真机看**；截图需先征得用户同意。
 - 每组交付前主理人自己跑 `check` / `clippy` / `test` 并读测试汇总，不信工程师自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时属正常跳过。
-- 当前 **825 个测试**（824 passed + 1 ignored；v1.22.0 发布时 803，v1.23.0 新增 8 条，v2.0.0 G1 新增 6 条、G2 新增 8 条：配置根回退/缺 exe/新建/复用/迁移/幂等/预览跳过 7 条 + 配置路径契约 1 条）。
+- 当前 **837 个测试**（836 passed + 1 ignored；v1.22.0 发布时 803，v1.23.0 新增 8 条，v2.0.0 G1 +6、G2 +8、G3 +4、G4 +12：歌词目录迁移/归一化/序列化 5 条、搜索顺序与默认下载目录 2 条、落盘目标 1 条、legacy 落盘搬迁 3 条、bridge 删除/重置 2 条，另改写若干既有用例）。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 
 ### 4.5 v1.21.0 自动更新在仓库改名后失效（已诊断，不补兼容代码）

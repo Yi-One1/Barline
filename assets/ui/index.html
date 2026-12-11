@@ -563,6 +563,22 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 }
 .list .empty { color: var(--text-2); font-size: 12px; }
 
+/* v2.0.0：歌词目录行——拖拽手柄 + 类型标签。
+   手柄做成 8px 宽的低对比字形，只在悬停时提亮；G5 会给它接指针拖拽。 */
+.list .item .drag-handle {
+  flex: none; cursor: grab; user-select: none;
+  color: var(--text-2); opacity: .45; letter-spacing: -1px;
+  font-size: 11px; line-height: 1; padding: 0 2px;
+}
+.list .item .drag-handle:hover { opacity: .9; }
+.list .item .dir-tag {
+  flex: none; padding: 1px 6px; border-radius: 999px; line-height: 16px;
+  font-size: 10.5px; font-weight: 600; white-space: nowrap;
+  font-family: inherit;
+}
+.list .item .dir-tag-local { color: var(--text-2); background: color-mix(in srgb, var(--text-2) 14%, transparent); }
+.list .item .dir-tag-download { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 13%, transparent); }
+
 .link { color: var(--accent-text); cursor: pointer; text-decoration: none; }
 .link:hover { text-decoration: underline; }
 /* v1.21.0：三处路径（数据目录 / 缓存位置 / 歌词默认目录）都走 .path，
@@ -900,20 +916,13 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
       </div>
       <div class="group" data-dep="lyrics">
         <div class="group-head">
-          <h2 class="group-title" data-i18n="lyrics.dirs" data-i18n-title="lyrics.dirs.desc">本地歌词目录</h2>
+          <h2 class="group-title" data-i18n="lyrics.dirs" data-i18n-title="lyrics.dirs.desc">歌词目录</h2>
           <div class="group-actions"><button class="btn compact" id="dir-add" data-i18n="lyrics.dirs.add">添加</button></div>
         </div>
         <div class="card" id="lyrics-dirs-card">
-          <!-- v1.19.0（需求 9）：默认目录固定 `<exe 同级>\lyrics`，不可删；
-               路径由 Rust 下发（JS 不拼路径），点击打开 -->
-          <div class="row" data-dep="lyrics">
-            <div class="field-main">
-              <div class="label" data-i18n="lyrics.defaultdir">默认目录</div>
-              <!-- v1.21.0：与「数据目录 / 缓存位置」同一套 .path（等宽、省略、悬停看全路径） -->
-              <button type="button" class="path" id="lyrics-default-dir" title="">—</button>
-              <div class="desc" data-i18n="lyrics.defaultdir.desc">始终参与搜索，无需添加；点路径打开文件夹。</div>
-            </div>
-          </div>
+          <!-- v2.0.0：两类目录混排，顺序 = 搜索优先级。
+               「本地」只读（程序绝不写入）；「下载」唯一，放本软件下载的歌词。
+               路径与类型全部由 Rust 下发（state.lyricsDirs），JS 不拼路径。 -->
           <div class="list" id="dirs"></div>
         </div>
       </div>
@@ -1303,8 +1312,10 @@ const I18N = {
     "lyrics.cache.scanning": "统计中…",
     "lyrics.cache.desc": "可安全删除；不影响配置文件与本地 .lrc。",
     "lyrics.cache.detail": "命中的歌词按歌曲缓存在这里，命中就不再联网。单条 30 天过期，总量超过 5 MB 时自动删最旧的。这个文件夹可以安全删除——删掉后下次播放会重新查找并缓存；配置文件与已经保存到本地歌词目录的 .lrc 都不受影响。",
-    "lyrics.dirs": "本地歌词目录", "lyrics.dirs.add": "添加", "lyrics.dirs.change": "更改", "lyrics.dirs.desc": "扫描这些目录里的 .lrc 文件（含子目录）；点击路径可打开目录。", "lyrics.dirs.empty": "还没有添加目录",
-    "lyrics.defaultdir": "默认目录", "lyrics.defaultdir.desc": "始终参与搜索，无需添加；点路径打开文件夹。",
+    "lyrics.dirs": "歌词目录", "lyrics.dirs.add": "添加", "lyrics.dirs.change": "更改", "lyrics.dirs.desc": "顺序即搜索优先级：本地目录只读，下载目录存本软件下载的歌词。点击路径可打开目录。", "lyrics.dirs.empty": "还没有添加目录",
+    "lyrics.dirs.local": "本地", "lyrics.dirs.local.desc": "你自己的歌词目录，程序只读取，绝不写入",
+    "lyrics.dirs.download": "下载", "lyrics.dirs.download.desc": "本软件下载的歌词存放处（全局唯一）",
+    "lyrics.dirs.reset": "恢复默认", "lyrics.dirs.drag": "按住拖动可调整顺序（即将可用）",
     "nav.blacklist": "媒体筛选",
     "filter.sub": "一次只用一种筛选方式：选哪一档，就只有那一份名单参与判定。另一份会原样保留，切回来还在。",
     "filter.mode": "筛选方式",
@@ -1449,8 +1460,10 @@ const I18N = {
     "lyrics.cache.scanning": "Counting…",
     "lyrics.cache.desc": "Safe to delete; config and local .lrc files are unaffected.",
     "lyrics.cache.detail": "Matched lyrics are cached here per track, so a hit needs no network. Entries expire after 30 days, and the oldest are pruned beyond 5 MB. This folder is safe to delete — the next play simply looks up and caches again; your config and the .lrc files saved into your local lyric folder are unaffected.",
-    "lyrics.dirs": "Local lyric folders", "lyrics.dirs.add": "Add", "lyrics.dirs.change": "Change", "lyrics.dirs.desc": "Scan these folders for .lrc files (recursively); click a path to open it.", "lyrics.dirs.empty": "No folders yet",
-    "lyrics.defaultdir": "Default folder", "lyrics.defaultdir.desc": "Always searched; no need to add. Click the path to open it.",
+    "lyrics.dirs": "Lyric folders", "lyrics.dirs.add": "Add", "lyrics.dirs.change": "Change", "lyrics.dirs.desc": "Order is search priority: local folders are read-only, the download folder stores lyrics fetched by the app. Click a path to open it.", "lyrics.dirs.empty": "No folders yet",
+    "lyrics.dirs.local": "Local", "lyrics.dirs.local.desc": "Your own lyric folder. Read-only: the app never writes here",
+    "lyrics.dirs.download": "Download", "lyrics.dirs.download.desc": "Where the app saves fetched lyrics (exactly one)",
+    "lyrics.dirs.reset": "Reset", "lyrics.dirs.drag": "Hold and drag to reorder (coming soon)",
     "nav.blacklist": "Media filter",
     "filter.sub": "One filter at a time: whichever side is selected is the only list that counts. The other list is kept as-is and comes back when you switch.",
     "filter.mode": "Filter mode",
@@ -2440,7 +2453,7 @@ function render() {
   document.getElementById("lyrics-online").checked = c.lyrics.online_enabled;
   document.getElementById("lyrics-writeback").checked = c.lyrics.write_back;
   document.getElementById("lyrics-local-first").checked = c.lyrics.local_first;
-  renderDirs(c.lyrics.local_dirs);
+  renderDirs(state.lyricsDirs);
   syncLyricsDeps();   // v1.1.22：目录列表刚重建，置灰态要重新贴一遍
   // v1.8.0：语言切换也会走到这里 —— 只重排文字，**不重新统计**（缓存占用来自 cacheStats 变量）
   renderCacheStats();
@@ -2480,12 +2493,6 @@ function render() {
     ? `${effective}（${t("storage.pending")}：${configured}）`
     : effective;
   el.title = el.textContent; // G3：单行省略后，悬停看全路径（与缓存位置同口径）
-  // v1.19.0（需求 9）：本地歌词默认目录（`<exe 同级>\lyrics`），路径由 Rust 下发
-  const defLyrics = document.getElementById("lyrics-default-dir");
-  if (defLyrics) {
-    defLyrics.textContent = state.lyricsDir || "—";
-    defLyrics.title = state.lyricsDir || "";
-  }
 
   // 关于 / 标题栏 / 左栏品牌区：版本号三处同源
   document.getElementById("titlebar-version").textContent = "v" + state.version;
@@ -2509,6 +2516,9 @@ function render() {
   applySearch();
 }
 
+/* 歌词目录列表（v2.0.0）：两类混排，顺序即搜索优先级。
+   每行 = 拖拽手柄（G5 接线）+ 路径 + 类型标签 + 更改 + 删除（下载项不可删）。
+   `dirs` 是 Rust 下发的 `state.lyricsDirs`：[{index, path, kind, custom}] */
 function renderDirs(dirs) {
   const box = document.getElementById("dirs");
   box.innerHTML = "";
@@ -2519,25 +2529,56 @@ function renderDirs(dirs) {
     box.appendChild(d);
     return;
   }
-  dirs.forEach((dir, idx) => {
+  dirs.forEach((d, idx) => {
+    const isDownload = d.kind === "download";
     const row = document.createElement("div");
     row.className = "item";
+    row.dataset.dirIndex = String(idx);
+    row.dataset.dirKind = d.kind;
+
+    // 拖拽手柄：G5 接线，这里先占位（disabled 提示"排序即将可用"会误导，故不置灰）
+    const handle = document.createElement("span");
+    handle.className = "drag-handle";
+    handle.textContent = "⋮⋮";
+    handle.title = t("lyrics.dirs.drag");
+    handle.setAttribute("aria-hidden", "true");
+
     const span = document.createElement("span");
     span.className = "link";
-    span.textContent = dir;
+    span.textContent = d.path;
+    span.title = d.path;
     // 点击路径 → 资源管理器打开该目录
     span.addEventListener("click", () => post({ type: "action", payload: "openLyricsDir:" + idx }));
-    const btn = document.createElement("button");
-    btn.className = "btn danger";
-    btn.textContent = "×";
-    btn.addEventListener("click", () => set("lyrics.local_dirs_remove", dir));
+
+    const tag = document.createElement("span");
+    tag.className = "dir-tag " + (isDownload ? "dir-tag-download" : "dir-tag-local");
+    tag.textContent = t(isDownload ? "lyrics.dirs.download" : "lyrics.dirs.local");
+    tag.title = t(isDownload ? "lyrics.dirs.download.desc" : "lyrics.dirs.local.desc");
+
     const change = document.createElement("button");
     change.className = "btn";
     change.textContent = t("lyrics.dirs.change");
     change.addEventListener("click", () => post({ type: "action", payload: "browseLyricsDir:" + idx }));
+
+    row.appendChild(handle);
     row.appendChild(span);
-    row.appendChild(btn);
+    row.appendChild(tag);
     row.appendChild(change);
+
+    // 下载目录：可以「恢复默认」（清空自定义路径 → 重新跟随数据目录），但不能删
+    if (isDownload && d.custom) {
+      const reset = document.createElement("button");
+      reset.className = "btn";
+      reset.textContent = t("lyrics.dirs.reset");
+      reset.addEventListener("click", () => set("lyrics.download_reset", true));
+      row.appendChild(reset);
+    } else if (!isDownload) {
+      const del = document.createElement("button");
+      del.className = "btn danger";
+      del.textContent = "×";
+      del.addEventListener("click", () => set("lyrics.dirs_remove", d.path));
+      row.appendChild(del);
+    }
     box.appendChild(row);
   });
 }
@@ -2861,7 +2902,7 @@ bind("start-minimized", "general.start_minimized", "bool");
 bindSeg("double-click", "general.double_click", "str");
 
 document.getElementById("dir-add").addEventListener("click", () => post({ type: "action", payload: "addLyricsDirBrowse" }));
-document.getElementById("lyrics-default-dir").addEventListener("click", () => post({ type: "action", payload: "openLyricsDefaultDir" }));
+
 
 document.getElementById("storage-dir").addEventListener("click", () => post({ type: "action", payload: "openLogDir" }));
 document.getElementById("storage-browse").addEventListener("click", () => post({ type: "action", payload: "browseStorageDir" }));

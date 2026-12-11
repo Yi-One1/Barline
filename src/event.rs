@@ -299,8 +299,9 @@ pub enum MediaCommand {
 pub struct LyricRequest {
     pub track_id: TrackId,
     pub track: Track,
-    /// 已知的本地歌词目录（来自 Config）
-    pub local_dirs: Vec<String>,
+    /// 歌词目录（来自 Config，v2.0.0 起两类混排，**顺序 = 搜索优先级**）。
+    /// 落盘只认其中 `kind = download` 的那一项。
+    pub dirs: Vec<crate::config::LyricDir>,
     pub online_enabled: bool,
     /// 在线歌词落盘开关（v1.7.0）。歌词线程看不到 Config，开关随请求带过去。
     pub write_back: bool,

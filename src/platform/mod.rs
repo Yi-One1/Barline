@@ -117,25 +117,16 @@ pub fn default_data_dir() -> PathBuf {
         .clone()
 }
 
-static LYRICS_DIR: OnceLock<PathBuf> = OnceLock::new();
-
-/// 本地歌词默认目录（v1.19.0 / 需求 9）：`<exe 同级>\lyrics`。
+/// 歌词**下载**目录（v2.0.0）：`<数据目录>\lyrics`。
 ///
-/// 它**不跟着数据目录走**（用户裁决）：数据目录只管缓存 / 日志 / WebView2，
-/// 歌词目录是用户放 `.lrc` 的地方，始终贴着自己的 exe。
-/// exe 目录不可写时退化为 `<数据目录>\lyrics`，保证至少有一个可写位置。
-pub fn lyrics_dir() -> PathBuf {
-    LYRICS_DIR
-        .get_or_init(|| {
-            if let Some(exe) = exe_dir() {
-                let dir = exe.join("lyrics");
-                if dir_is_writable(&dir) {
-                    return dir;
-                }
-            }
-            data_dir().join("lyrics")
-        })
-        .clone()
+/// 只放**本软件下载的歌词**（`lyrics.write_back` 落盘目标）。用户自己的歌词目录
+/// 一律不进这里，也不许程序往里写——那是 `lyrics.dirs` 里 `kind = local` 的项。
+///
+/// 与 v1.19–v1.23 的 `<exe 同级>\lyrics` 的区别：那个位置**已废弃**
+/// （用户 2026-12-11 裁决「从列表里彻底移除」），不再参与搜索、也不再被创建。
+/// 默认路径留空时由 `LyricDir::resolved` 落到这里，用户改数据目录时自动跟随。
+pub fn download_dir() -> PathBuf {
+    data_dir().join("lyrics")
 }
 
 static CONFIG_ROOT: OnceLock<PathBuf> = OnceLock::new();
@@ -497,25 +488,24 @@ mod tests {
         );
     }
 
-    /// v1.19.0（需求 9）：歌词默认目录以 `lyrics` 结尾，且与数据目录解耦
-    /// （正常情况下是 `<exe 同级>\lyrics`）。
+    /// v2.0.0（G4）：歌词**下载**目录在数据目录下，且不叫「本地歌词目录」了
+    /// （用户目录由 `config.lyrics.dirs` 里 `kind = local` 的项决定）。
     #[test]
-    fn lyrics_dir_ends_with_lyrics() {
-        let lyrics = lyrics_dir();
-        assert!(lyrics.is_absolute(), "歌词目录必须是绝对路径");
+    fn download_dir_lives_under_data_dir() {
+        let dir = download_dir();
+        assert!(dir.is_absolute(), "下载目录必须是绝对路径");
         assert_eq!(
-            lyrics.file_name().map(|n| n.to_string_lossy().to_string()),
+            dir.file_name().map(|n| n.to_string_lossy().to_string()),
             Some(String::from("lyrics")),
-            "歌词目录必须叫 lyrics：{}",
-            lyrics.display()
+            "下载目录必须叫 lyrics：{}",
+            dir.display()
         );
-        if let Some(exe) = exe_dir() {
-            assert!(
-                lyrics == exe.join("lyrics") || lyrics == data_dir().join("lyrics"),
-                "歌词目录只能是 <exe>\\lyrics 或 <数据目录>\\lyrics，实际 {}",
-                lyrics.display()
-            );
-        }
+        assert_eq!(
+            dir.parent(),
+            Some(data_dir().as_path()),
+            "下载目录必须直接挂在数据目录下：{}",
+            dir.display()
+        );
     }
 
     // ---------------------------------------------- v2.0.0 G2：配置根搬到 exe 同级

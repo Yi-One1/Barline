@@ -157,6 +157,63 @@ pub struct UiConfig {
     pub accent: UiAccent,
 }
 
+/// 歌词目录类型（v2.0.0）。
+///
+/// 两类目录的**权限完全不同**，这是本轮的核心约束：
+/// - [`LyricDirKind::Local`]：用户自己的歌词目录，程序**只读**——绝不写入、
+///   绝不落盘、绝不删改（历史版本曾把下载的歌词写进这里，v2.0.0 已迁移走）；
+/// - [`LyricDirKind::Download`]：本软件下载的歌词落盘处，**全局唯一**。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricDirKind {
+    /// 用户自己的目录：只读
+    #[default]
+    Local,
+    /// 本软件下载的歌词落盘处：唯一
+    Download,
+}
+
+/// 一条歌词目录（v2.0.0）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LyricDir {
+    /// 绝对路径；**空串 = 默认位置**（只对 `Download` 有意义）：
+    /// 解析为 `<数据目录>\lyrics`，这样用户改数据目录时下载目录自动跟着走，
+    /// 也不会把某个盘符写死进配置。
+    #[serde(default)]
+    pub path: String,
+    #[serde(default)]
+    pub kind: LyricDirKind,
+}
+
+impl LyricDir {
+    /// 用户本地目录。
+    pub fn local(path: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            kind: LyricDirKind::Local,
+        }
+    }
+
+    /// 默认下载目录（空路径 = 跟随数据目录）。
+    pub fn download_default() -> Self {
+        Self {
+            path: String::new(),
+            kind: LyricDirKind::Download,
+        }
+    }
+
+    /// 解析成绝对路径。空路径的下载目录 → [`crate::platform::download_dir`]。
+    ///
+    /// 注意：**只有下载目录允许空路径**；本地目录的空路径在归一化阶段就被丢掉了。
+    pub fn resolved(&self) -> PathBuf {
+        let raw = self.path.trim();
+        if self.kind == LyricDirKind::Download && raw.is_empty() {
+            return crate::platform::download_dir();
+        }
+        PathBuf::from(raw)
+    }
+}
+
 /// 歌词。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -168,10 +225,10 @@ pub struct LyricsConfig {
     /// 关闭时行首截断（超宽部分不显示）。旧配置缺省即 true（#[serde(default)] 兜底）。
     pub scroll: bool,
     pub online_enabled: bool,
-    /// 本地歌词搜索目录（绝对路径）。空数组表示只用默认目录。
-    pub local_dirs: Vec<String>,
-    /// 在线歌词落盘（v1.7.0）：命中在线歌词后保存到第一个本地歌词目录的 Barline 子目录。
-    /// 只新建、绝不覆盖已有文件。默认开。
+    /// 歌词目录（v2.0.0）：**顺序 = 搜索优先级**（v2.0.0 G5 起可拖动排序）。
+    /// 归一化保证：至少一个 `download`、且只有一个。
+    pub dirs: Vec<LyricDir>,
+    /// 在线歌词落盘（v1.7.0）：命中在线歌词后保存到**下载目录**。只新建、绝不覆盖。默认开。
     pub write_back: bool,
     /// 歌词查询顺序（v1.8.0）：
     /// - `false`（默认）= 磁盘缓存优先 → `内存 → 磁盘缓存 → 本地 → 负缓存 → 在线`
@@ -179,8 +236,99 @@ pub struct LyricsConfig {
     /// - `true` = 本地歌词文件优先 → `本地 → 内存 → 磁盘缓存 → 负缓存 → 在线`
     ///   （手改 `.lrc` **立刻**生效，含正在播放的那一首；代价是每次切歌多一次目录遍历）。
     ///
+    /// 它管的是「本地文件层 vs 缓存层」的先后，与 `dirs` 的目录间顺序是两件事。
     /// 缺省走容器级 `#[serde(default)]` 兜底 → 旧 `config.json` 删掉该行落到 `false`。
     pub local_first: bool,
+    /// **v1.x 兼容字段**：只在反序列化时接收 `local_dirs`，迁移后不再写出。
+    /// 别在新代码里用它——搜索/落盘一律走 [`Self::dirs`]。
+    #[serde(rename = "local_dirs", default, skip_serializing)]
+    pub legacy_local_dirs: Vec<String>,
+    /// v2.0.0 一次性迁移标记：老版本写进 `local_dirs[0]\Barline` 的歌词是否已搬走。
+    /// 迁移只在 `storage::init_from_config` 里做一次，靠它保证不会二次搬运用户文件。
+    pub legacy_writeback_migrated: bool,
+}
+
+impl LyricsConfig {
+    /// 下载目录（归一化后必然存在）。
+    pub fn download(&self) -> Option<&LyricDir> {
+        self.dirs.iter().find(|d| d.kind == LyricDirKind::Download)
+    }
+
+    /// 搜索顺序（解析后的绝对路径，按列表顺序）。
+    ///
+    /// **不做存在性过滤**——那是 `locate` 的职责（它要按「目录不存在就跳过」处理）。
+    pub fn search_paths(&self) -> Vec<PathBuf> {
+        self.dirs.iter().map(LyricDir::resolved).collect()
+    }
+
+    /// v2.0.0：把 v1.x 的 `local_dirs` 升成双类型 `dirs`。返回是否改动（调用方要落盘）。
+    ///
+    /// 迁移规则：老条目按原顺序变成本地目录，**插在下载目录之前**
+    /// （用户手放的 `.lrc` 优先于程序下载的，与 v1.x「用户目录 → 默认目录」一致）。
+    ///
+    /// 注意 `dirs` 的容器级 `#[serde(default)]`：旧 JSON 没有 `dirs` 时它已经被填成
+    /// 「一条默认下载目录」，所以这里不能简单 `push` 到末尾，否则顺序会反。
+    pub fn migrate_dirs(&mut self) -> bool {
+        let mut changed = false;
+        if !self.legacy_local_dirs.is_empty() {
+            let legacy = std::mem::take(&mut self.legacy_local_dirs);
+            let mut locals: Vec<LyricDir> = Vec::with_capacity(legacy.len());
+            for raw in legacy {
+                let p = raw.trim().to_string();
+                if p.is_empty()
+                    || self.dirs.iter().any(|d| d.path.eq_ignore_ascii_case(&p))
+                    || locals.iter().any(|d| d.path.eq_ignore_ascii_case(&p))
+                {
+                    continue;
+                }
+                locals.push(LyricDir::local(p));
+            }
+            let at = self
+                .dirs
+                .iter()
+                .position(|d| d.kind == LyricDirKind::Download)
+                .unwrap_or(self.dirs.len());
+            self.dirs.splice(at..at, locals);
+            changed = true;
+        }
+        changed | self.normalize_dirs()
+    }
+
+    /// 归一化：丢空路径、去重、保证「有且只有一个下载目录」。幂等。
+    ///
+    /// 手改 json 也安全：多余的下载目录**降级为本地目录**（不丢路径，只是程序
+    /// 不再往里写）；一个都没有就补一个默认的。
+    pub fn normalize_dirs(&mut self) -> bool {
+        let before = self.dirs.clone();
+        let mut out: Vec<LyricDir> = Vec::with_capacity(self.dirs.len() + 1);
+        let mut has_download = false;
+        for d in std::mem::take(&mut self.dirs) {
+            let path = d.path.trim().to_string();
+            // 本地目录的空路径没有意义；下载目录的空路径 = 默认位置
+            if path.is_empty() && d.kind != LyricDirKind::Download {
+                continue;
+            }
+            if out.iter().any(|x| x.path.eq_ignore_ascii_case(&path)) {
+                continue;
+            }
+            if d.kind == LyricDirKind::Download {
+                if has_download {
+                    out.push(LyricDir::local(path));
+                    continue;
+                }
+                has_download = true;
+            }
+            out.push(LyricDir {
+                path,
+                kind: d.kind,
+            });
+        }
+        if !has_download {
+            out.push(LyricDir::download_default());
+        }
+        self.dirs = out;
+        self.dirs != before
+    }
 }
 
 /// 音量。
@@ -488,6 +636,28 @@ impl Config {
                         crate::log_warn!("迁移后的配置保存失败：{e}");
                     }
                 }
+                // v2.0.0（G4）：`lyrics.local_dirs` → 双类型 `lyrics.dirs`，并把 schema 版本推到当前。
+                // 幂等：第二次启动 `migrate_dirs` 返回 false，不再落盘。
+                let dirs_migrated = cfg.lyrics.migrate_dirs();
+                if dirs_migrated || cfg.version < crate::config::defaults::CURRENT_VERSION {
+                    cfg.version = crate::config::defaults::CURRENT_VERSION;
+                    crate::log_info!(
+                        "歌词目录已升级为双类型：本地 {} 个 + 下载目录 {}，配置版本 → {}",
+                        cfg.lyrics
+                            .dirs
+                            .iter()
+                            .filter(|d| d.kind == LyricDirKind::Local)
+                            .count(),
+                        cfg.lyrics
+                            .download()
+                            .map(|d| d.resolved().display().to_string())
+                            .unwrap_or_default(),
+                        cfg.version
+                    );
+                    if let Err(e) = cfg.save() {
+                        crate::log_warn!("歌词目录迁移后的配置保存失败：{e}");
+                    }
+                }
                 // v1.21.0（G2）：老配置没有 `media.enabled` 时，按「有名单就视为已启用」
                 // 一次性回填。判据必须看**原始 JSON 字段是否存在**——只看名单非空的话，
                 // 用户主动关掉开关后每次启动都会被重新打开。
@@ -613,6 +783,116 @@ mod tests {
             "配置路径必须挂在配置根下：{}",
             p.display()
         );
+    }
+
+    // ------------------------------------------------ v2.0.0：歌词目录双类型
+
+    /// v1.x 的 `local_dirs` → `dirs`：按原顺序变成本地目录，下载目录追加在末尾。
+    ///
+    /// 顺序不能反：用户手放的 `.lrc` 必须优先于程序下载的（与 v1.x
+    /// 「用户目录 → 默认目录」一致）。
+    #[test]
+    fn legacy_local_dirs_migrate_to_local_then_download() {
+        let raw = br#"{"version":1,"lyrics":{"local_dirs":["D:\\a","E:\\b"]}}"#;
+        let mut cfg: Config = serde_json::from_slice(raw).expect("旧配置必须能读");
+        // 容器级 serde(default)：旧 JSON 没有 `dirs`，已经被填成一条默认下载目录
+        assert_eq!(
+            cfg.lyrics.dirs,
+            vec![LyricDir::download_default()],
+            "缺 dirs 字段时按默认（一条下载目录）"
+        );
+
+        assert!(cfg.lyrics.migrate_dirs(), "有老字段时必须报告改动");
+        assert_eq!(
+            cfg.lyrics.dirs,
+            vec![
+                LyricDir::local("D:\\a"),
+                LyricDir::local("E:\\b"),
+                LyricDir::download_default(),
+            ],
+            "老目录按原顺序在前，下载目录追加在末尾"
+        );
+        assert!(cfg.lyrics.legacy_local_dirs.is_empty(), "迁移后老字段要清空");
+        assert!(!cfg.lyrics.migrate_dirs(), "第二次必须幂等（返回 false，不重复落盘）");
+    }
+
+    /// 归一化：去重、丢空路径、多余下载目录降级为本地、缺下载目录自动补。
+    #[test]
+    fn normalize_dirs_keeps_exactly_one_download() {
+        let mut c = LyricsConfig {
+            dirs: vec![
+                LyricDir {
+                    path: "D:\\dup".into(),
+                    kind: LyricDirKind::Local,
+                },
+                LyricDir {
+                    path: "D:\\dup".into(),
+                    kind: LyricDirKind::Local,
+                },
+                LyricDir {
+                    path: "   ".into(),
+                    kind: LyricDirKind::Local,
+                },
+                LyricDir {
+                    path: "E:\\dl1".into(),
+                    kind: LyricDirKind::Download,
+                },
+                LyricDir {
+                    path: "F:\\dl2".into(),
+                    kind: LyricDirKind::Download,
+                },
+            ],
+            ..Default::default()
+        };
+        assert!(c.normalize_dirs());
+        assert_eq!(
+            c.dirs.iter().filter(|d| d.kind == LyricDirKind::Download).count(),
+            1,
+            "下载目录必须唯一"
+        );
+        assert_eq!(c.dirs[0], LyricDir::local("D:\\dup"), "重复项只留一条");
+        assert_eq!(
+            c.dirs.last(),
+            Some(&LyricDir::local("F:\\dl2")),
+            "多余的下载目录降级为本地（不丢路径）"
+        );
+        assert!(!c.normalize_dirs(), "归一化必须幂等");
+    }
+
+    /// 一个下载目录都没有时，归一化必须补一个默认的（否则落盘会静默失效）。
+    #[test]
+    fn normalize_adds_missing_download_dir() {
+        let mut c = LyricsConfig {
+            dirs: vec![LyricDir::local("D:\\only")],
+            ..Default::default()
+        };
+        assert!(c.normalize_dirs());
+        assert_eq!(
+            c.dirs.last(),
+            Some(&LyricDir::download_default()),
+            "缺下载目录必须补默认项"
+        );
+    }
+
+    /// 序列化不再写出 `local_dirs`（只写新结构），避免两份真相并存。
+    #[test]
+    fn serialization_drops_legacy_local_dirs_field() {
+        let cfg = Config::default();
+        let s = serde_json::to_string(&cfg).expect("序列化");
+        assert!(s.contains("\"dirs\""), "必须写出新字段 dirs");
+        assert!(
+            !s.contains("\"local_dirs\""),
+            "老字段不许再写回磁盘：{s}"
+        );
+    }
+
+    /// 默认下载目录路径留空 = 跟随数据目录，不把盘符写死进配置。
+    #[test]
+    fn default_download_dir_path_is_empty() {
+        let cfg = Config::default();
+        let dl = cfg.lyrics.download().expect("默认必须有下载目录");
+        assert!(dl.path.is_empty(), "默认项必须是空路径（跟随数据目录）");
+        assert_eq!(dl.resolved(), crate::platform::download_dir());
     }
 
     #[test]

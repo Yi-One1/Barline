@@ -358,7 +358,7 @@ mod tests {
         };
         let q = LyricQuery {
             track: &t,
-            local_dirs: &[],
+            dirs: &[],
             online_enabled: false,
         };
         assert!(matches!(off.fetch(&q), Err(ProviderError::Disabled)));

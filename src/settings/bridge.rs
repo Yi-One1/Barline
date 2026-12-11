@@ -106,9 +106,22 @@ fn state_json_with_section_impl(
         "atDefaults": sections_at_defaults(cfg),
         // v1.1.5：当前生效的数据目录（storage.data_dir 为空时 = 默认根目录）
         "dataDir": crate::platform::data_dir().to_string_lossy(),
-        // v1.19.0（需求 9）：本地歌词默认目录（`<exe 同级>\lyrics`），
-        // 与数据目录解耦；设置页只显示与打开，不给改（用户目录走 local_dirs）
-        "lyricsDir": crate::platform::lyrics_dir().to_string_lossy(),
+        // v2.0.0：歌词目录（两类混排，顺序 = 搜索优先级）。
+        // `path` 是**解析后的实际路径**（下载目录空路径 → `<数据目录>\lyrics`），
+        // 前端直接显示，不自己拼路径；`custom=false` 表示下载目录还在跟随数据目录。
+        "lyricsDirs": cfg.lyrics.dirs.iter().enumerate().map(|(i, d)| {
+            json!({
+                "index": i,
+                "path": d.resolved().to_string_lossy(),
+                "kind": match d.kind {
+                    crate::config::LyricDirKind::Local => "local",
+                    crate::config::LyricDirKind::Download => "download",
+                },
+                "custom": !d.path.trim().is_empty(),
+            })
+        }).collect::<Vec<_>>(),
+        // 下载目录（当前生效的绝对路径），给「恢复默认」按钮与关于页用
+        "downloadDir": crate::platform::download_dir().to_string_lossy(),
         // v1.16.0（G6）：是否安装版（决定「立即更新」还是「打开发布页」）
         "installed": crate::update::is_installed(),
         // v1.21.0（G1）：进程名 → 品牌显示名。设置页名单行只显示「网易云音乐」
@@ -417,11 +430,34 @@ pub fn apply_set(cfg: &mut Config, path: &str, value: &Value) -> bool {
             cfg.lyrics.local_first = v;
             true
         }
-        "lyrics.local_dirs_remove" => {
+        // v2.0.0：按路径删一条**本地**目录。下载目录唯一，前端禁用删除按钮，
+        // 这里再兜一层——即使被伪造消息打进来也不会把下载目录删掉。
+        "lyrics.dirs_remove" => {
             let Some(s) = value.as_str() else { return false };
-            let before = cfg.lyrics.local_dirs.len();
-            cfg.lyrics.local_dirs.retain(|d| d != s);
-            cfg.lyrics.local_dirs.len() != before
+            let before = cfg.lyrics.dirs.len();
+            cfg.lyrics.dirs.retain(|d| {
+                !(d.kind == crate::config::LyricDirKind::Local
+                    && d.resolved().to_string_lossy().eq_ignore_ascii_case(s))
+            });
+            if cfg.lyrics.dirs.len() == before {
+                return false;
+            }
+            // 归一化兜底：万一删到只剩本地项（手改 json 才可能），补回下载目录
+            cfg.lyrics.normalize_dirs();
+            true
+        }
+        // 下载目录「恢复默认」：清空路径 → 重新跟随数据目录（`<数据目录>\lyrics`）
+        "lyrics.download_reset" => {
+            let Some(d) = cfg.lyrics.dirs.iter_mut().find(|d| {
+                d.kind == crate::config::LyricDirKind::Download
+            }) else {
+                return false;
+            };
+            if d.path.trim().is_empty() {
+                return false;
+            }
+            d.path.clear();
+            true
         }
         // ---------------- 音量 ----------------
         "volume.wheel_enabled" => {
@@ -795,7 +831,7 @@ mod tests {
         c.ui.theme = UiTheme::Dark;
         c.ui.accent = UiAccent::Purple;
         c.lyrics.enabled = true;
-        c.lyrics.local_dirs.push("D:\\lrc".into());
+        c.lyrics.dirs.push(crate::config::LyricDir::local("D:\\lrc"));
         c.volume.step = 0.1;
         c.media.mode = FilterMode::Whitelist;
         c.media.blacklist = vec!["a.exe".into()];
@@ -811,12 +847,12 @@ mod tests {
         assert!(reset_section(&mut c, "group-appearance"));
         assert_eq!(c.appearance, Config::default().appearance);
         assert_eq!(c.ui, Config::default().ui);
-        assert_eq!(c.lyrics.local_dirs.len(), 1, "其它节不能动");
+        assert_eq!(c.lyrics.dirs.len(), 2, "其它节不能动（默认下载目录 + 刚加的一条）");
 
         // 歌词：目录清空
         assert!(reset_section(&mut c, "group-lyrics"));
         assert_eq!(c.lyrics, Config::default().lyrics);
-        assert!(c.lyrics.local_dirs.is_empty());
+        assert_eq!(c.lyrics.dirs, Config::default().lyrics.dirs, "歌词目录回到默认（只剩下载目录）");
 
         // 媒体筛选：两份名单都清空，实测缓存保留
         assert!(reset_section(&mut c, "group-blacklist"));
@@ -1230,28 +1266,74 @@ mod tests {
         assert!(!apply_set(&mut c, "hotkeys.prev", &json!({"modifiers": 3})));
     }
 
-    /// v1.8.1（G6）：`lyrics.local_dirs_add` 白名单分支删除——「添加目录」实际走
-    /// `addLyricsDirBrowse` 动作（`app.rs` 里直接 push），从不发这条 set。
-    /// 现在只剩「删除」这一侧，并且**必须仍然拒绝**旧页面残留的 add 请求。
+    /// v2.0.0：按路径删**本地**目录；旧键 `lyrics.local_dirs_*` 已下线，必须走兜底。
     #[test]
-    fn local_dirs_remove_and_add_path_is_gone() {
+    fn dirs_remove_only_touches_local_entries() {
         let mut c = Config::default();
-        c.lyrics.local_dirs = vec!["D:/lyrics".to_string()];
+        c.lyrics
+            .dirs
+            .push(crate::config::LyricDir::local("D:/lyrics"));
         assert!(
             !apply_set(&mut c, "lyrics.local_dirs_add", &json!("E:/other")),
             "已删除的 add 路径必须走兜底并返回 false（忽略，不报错）"
         );
-        assert_eq!(
-            c.lyrics.local_dirs,
-            vec!["D:/lyrics".to_string()],
-            "add 请求不得改动目录列表"
+        assert!(
+            !apply_set(&mut c, "lyrics.local_dirs_remove", &json!("D:/lyrics")),
+            "旧键必须走兜底：它匹配不到任何分支"
         );
         assert!(apply_set(
             &mut c,
-            "lyrics.local_dirs_remove",
+            "lyrics.dirs_remove",
             &json!("D:/lyrics")
         ));
-        assert!(c.lyrics.local_dirs.is_empty());
+        assert_eq!(
+            c.lyrics.dirs,
+            Config::default().lyrics.dirs,
+            "删完只剩默认下载目录"
+        );
+    }
+
+    /// 下载目录**删不掉**：按路径删除只对 `kind = local` 生效。
+    #[test]
+    fn download_dir_cannot_be_removed() {
+        let mut c = Config::default();
+        let dl = c
+            .lyrics
+            .download()
+            .expect("默认必须有下载目录")
+            .resolved();
+        assert!(
+            !apply_set(
+                &mut c,
+                "lyrics.dirs_remove",
+                &json!(dl.to_string_lossy())
+            ),
+            "下载目录不许被删"
+        );
+        assert!(c.lyrics.download().is_some(), "下载目录必须还在");
+    }
+
+    /// 「恢复默认」把下载目录的自定义路径清空 → 重新跟随数据目录。
+    #[test]
+    fn download_dir_reset_clears_custom_path() {
+        let mut c = Config::default();
+        {
+            let d = c
+                .lyrics
+                .dirs
+                .iter_mut()
+                .find(|d| d.kind == crate::config::LyricDirKind::Download)
+                .unwrap();
+            d.path = "E:\\my-lyrics".into();
+        }
+        assert!(apply_set(&mut c, "lyrics.download_reset", &json!(true)));
+        assert_eq!(
+            c.lyrics.download().unwrap().resolved(),
+            crate::platform::download_dir(),
+            "重置后必须回到 <数据目录>\\lyrics"
+        );
+        // 已经是默认值时再点一次不算改动（不落盘、不刷界面）
+        assert!(!apply_set(&mut c, "lyrics.download_reset", &json!(true)));
     }
 
     #[test]
@@ -1264,14 +1346,29 @@ mod tests {
         assert_eq!(v["payload"]["conflicts"][0]["action"], "prev");
         assert_eq!(v["payload"]["config"]["lyrics"]["enabled"], true);
         assert!(v["payload"]["dataDir"].as_str().map(|d| !d.is_empty()).unwrap_or(false));
-        // v1.19.0（需求 9）：歌词默认目录也随 state 下发（不可为空）
+        // v2.0.0：歌词目录列表随 state 下发（解析后的绝对路径 + 类型）
+        let dirs = v["payload"]["lyricsDirs"]
+            .as_array()
+            .expect("lyricsDirs 必须是数组");
+        assert!(!dirs.is_empty(), "至少要有下载目录");
         assert!(
-            v["payload"]["lyricsDir"]
+            dirs.iter().any(|d| d["kind"] == "download"),
+            "列表里必须有且有一个下载目录"
+        );
+        assert!(
+            dirs.iter().all(|d| d["path"]
                 .as_str()
-                .map(|d| !d.is_empty() && d.ends_with("lyrics"))
+                .map(|p| !p.is_empty())
+                .unwrap_or(false)),
+            "路径必须是解析后的非空绝对路径"
+        );
+        assert!(
+            v["payload"]["downloadDir"]
+                .as_str()
+                .map(|d| d.ends_with("lyrics"))
                 .unwrap_or(false),
-            "lyricsDir 应指向某个 lyrics 目录：{}",
-            v["payload"]["lyricsDir"]
+            "downloadDir 应指向某个 lyrics 目录：{}",
+            v["payload"]["downloadDir"]
         );
         assert!(v["payload"]["installed"].is_boolean());
     }

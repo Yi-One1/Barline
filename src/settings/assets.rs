@@ -804,27 +804,43 @@ mod tests {
         );
     }
 
+    /// v2.0.0：歌词目录列表由 Rust 下发的 `state.lyricsDirs` 渲染，前端不拼路径。
     #[test]
-    fn lyrics_default_dir_row_is_wired() {
+    fn lyrics_dirs_list_is_wired_to_state() {
         assert!(
-            INDEX_HTML.contains("class=\"path\" id=\"lyrics-default-dir\""),
-            "缺默认歌词目录的路径文本（动态填充，不许带 data-i18n）"
+            INDEX_HTML.contains("renderDirs(state.lyricsDirs)"),
+            "列表必须读 Rust 下发的 lyricsDirs"
         );
         assert!(
-            !tag_of(INDEX_HTML, "lyrics-default-dir").contains("data-i18n"),
-            "路径文本必须由 state.lyricsDir 填充，不能是静态 i18n 文案"
+            INDEX_HTML.contains("state.lyricsDirs"),
+            "前端没有读取 Rust 下发的 lyricsDirs"
         );
         assert!(
-            INDEX_HTML.contains("state.lyricsDir"),
-            "前端没有读取 Rust 下发的 lyricsDir"
+            INDEX_HTML.contains("\"openLyricsDir:\""),
+            "缺打开目录的动作绑定"
         );
         assert!(
-            INDEX_HTML.contains("\"openLyricsDefaultDir\""),
-            "缺打开默认歌词目录的动作绑定"
+            INDEX_HTML.contains("\"browseLyricsDir:\""),
+            "缺更改目录的动作绑定"
         );
         assert!(
-            INDEX_HTML.contains("data-i18n=\"lyrics.defaultdir\""),
-            "缺默认目录的标题文案"
+            INDEX_HTML.contains("\"lyrics.dirs_remove\""),
+            "缺删除本地目录的 set 键"
+        );
+        assert!(
+            INDEX_HTML.contains("\"lyrics.download_reset\""),
+            "缺下载目录「恢复默认」的 set 键"
+        );
+        // 两类标签都必须有，否则用户分不清哪个目录会被程序写入
+        assert!(INDEX_HTML.contains("lyrics.dirs.local"), "缺「本地」标签文案");
+        assert!(
+            INDEX_HTML.contains("lyrics.dirs.download"),
+            "缺「下载」标签文案"
+        );
+        // 旧的单行「默认目录」已并入列表，不许再出现
+        assert!(
+            !INDEX_HTML.contains("lyrics-default-dir"),
+            "旧默认目录行必须删除（下载目录已在列表里）"
         );
     }
 
@@ -1589,13 +1605,6 @@ mod tests {
             "不许再用 13.5px / 字重 500 的标签样式：{usage}"
         );
 
-        let def = tag_of(INDEX_HTML, "lyrics-default-dir");
-        assert!(def.starts_with("<button"), "歌词默认目录必须是按钮元素：{def}");
-        assert!(
-            def.contains("class=\"path\""),
-            "歌词默认目录必须用 .path：{def}"
-        );
-
         // 比例字体的路径元素与它的专属 CSS 规则一起退场
         assert!(!INDEX_HTML.contains("desc link"), "旧的 desc link 路径已全部删除");
         assert!(
@@ -1603,8 +1612,8 @@ mod tests {
             "旧的比例字体路径 CSS 规则要一并删，别留死代码"
         );
 
-        // 三处路径单一出处：都必须是 .path
-        for id in ["storage-dir", "lyrics-cache-dir", "lyrics-default-dir"] {
+        // 两处固定路径单一出处：都必须是 .path（v2.0.0 起歌词目录走列表里的 .link）
+        for id in ["storage-dir", "lyrics-cache-dir"] {
             assert!(
                 tag_of(INDEX_HTML, id).contains("class=\"path\""),
                 "{id} 必须用 .path 保持同一套字体"

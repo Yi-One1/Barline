@@ -8,8 +8,9 @@
 //!   `%LOCALAPPDATA%\Barline`）下的已知缓存目录**净搬**到新数据目录——
 //!   用户明确选了「删除原文件」时旧数据一律删除，否则旧数据原样保留
 //!   （宁可两份，不可丢失）；
-//! - 默认歌词目录（`<exe 同级>\lyrics`）与数据目录解耦，旧位置的 `lyrics`
-//!   由 [`migrate_lyrics_dir`] 单独搬过去。
+//! - 下载目录（`<数据目录>\lyrics`）**跟着数据目录走**，不需要单独搬；
+//!   老版本写进 `<本地歌词目录>\Barline\` 的歌词由
+//!   [`migrate_legacy_writeback`] 一次性搬到下载目录。
 //!
 //! 边界（用户约定）：
 //! - `config.json`（及其 `.bad` 备份）**不随数据目录迁移**：v2.0.0 起配置根是
@@ -25,12 +26,9 @@ use std::path::{Path, PathBuf};
 /// 需要随数据目录迁移的**子目录**（相对根目录）。
 ///
 /// - `lyrics-cache`：歌词磁盘缓存（`lyric::service`）
+/// - `lyrics`：**下载目录**（v2.0.0 起改到数据目录下，因此跟着数据目录一起搬）
 /// - `WebView2`：设置页 WebView2 用户数据（`settings::webview`）
-///
-/// v1.19.0（需求 9）起 `lyrics` **不在这个表里**：本地歌词默认目录固定在
-/// `<exe 同级>\lyrics`，与数据目录解耦，改数据目录时由
-/// [`migrate_lyrics_dir`] 单独搬到歌词目录。
-pub const MIGRATE_DIRS: &[&str] = &["lyrics-cache", "WebView2"];
+pub const MIGRATE_DIRS: &[&str] = &["lyrics-cache", "lyrics", "WebView2"];
 
 /// 启动入口：按配置初始化全局数据目录，按用户在设置页选择的选项执行
 /// 迁移 / 删除（弹窗选项在改目录时写入 pending_*，这里执行后复位）。
@@ -45,12 +43,13 @@ pub fn init_from_config(config: &mut crate::config::Config) {
     let default_root = crate::platform::barline_dir();
     // 新默认数据目录：v1.19.0 起是 `<exe 同级>\data`（不可写时回退配置根）。
     let default_data = crate::platform::default_data_dir();
-    let lyrics_root = crate::platform::lyrics_dir();
     // 上次实际生效目录：active_data_dir 优先（支持自定义 A → B 切换），否则默认根
     let old_root = resolve_custom_dir(&config.storage.active_data_dir, &default_root)
         .unwrap_or_else(|| default_root.clone());
     let new_root = data_dir_from_config(&config.storage.data_dir, &default_data);
     crate::platform::set_data_dir(new_root.clone());
+    // 下载目录依赖 data_dir()，必须在 set_data_dir 之后算
+    let lyrics_root = crate::platform::download_dir();
     let mut dirty = false;
     if old_root != new_root {
         let migrate = config.storage.pending_migrate;
@@ -75,9 +74,6 @@ pub fn init_from_config(config: &mut crate::config::Config) {
         );
         if migrate || silent {
             for line in migrate_dirs(&old_root, &new_root) {
-                crate::log_info!("迁移：{line}");
-            }
-            for line in migrate_lyrics_dir(&old_root, &lyrics_root) {
                 crate::log_info!("迁移：{line}");
             }
             // 日志最后搬：迁移期间旧日志仍在写（记录迁移过程本身）
@@ -118,17 +114,22 @@ pub fn init_from_config(config: &mut crate::config::Config) {
         config.storage.active_data_dir = active;
         dirty = true;
     }
-    if dirty {
-        if let Err(e) = config.save() {
-            crate::log_warn!("记录存储状态失败（不影响本次使用）：{e}");
-        }
-    }
-    // v1.19.0：目录不存在就建出来——设置页「数据目录 / 缓存位置 / 默认歌词目录」
+    // v1.19.0：目录不存在就建出来——设置页「数据目录 / 缓存位置 / 下载目录」
     // 不该显示一个不存在的路径。**必须在迁移之后**：`move_item` 见到已存在的
     // 目标目录会按「两份都保留」跳过，先建目录等于把迁移废掉。
     for dir in [&new_root, &lyrics_root] {
         if let Err(e) = fs::create_dir_all(dir) {
             crate::log_warn!("创建目录失败（{}）：{e}", dir.display());
+        }
+    }
+    // v2.0.0（G4）：老版本写进 `<本地目录>\Barline\` 的歌词搬到下载目录（只做一次）。
+    for line in migrate_legacy_writeback(config, &lyrics_root) {
+        crate::log_info!("歌词落盘迁移：{line}");
+        dirty = true;
+    }
+    if dirty {
+        if let Err(e) = config.save() {
+            crate::log_warn!("记录存储状态失败（不影响本次使用）：{e}");
         }
     }
     // v1.1.17 修复、v2.0.0 收口：无条件对齐日志路径。
@@ -139,25 +140,48 @@ pub fn init_from_config(config: &mut crate::config::Config) {
     crate::log::relocate(&new_root);
 }
 
-/// 把旧数据目录里的 `lyrics` 搬到歌词目录（v1.19.0 需求 9）。
+/// v2.0.0（G4）：把老版本写进 `<本地歌词目录>\Barline\` 的歌词搬到下载目录。
 ///
-/// 本地歌词默认目录固定在 `<exe 同级>\lyrics`，不再随数据目录走；老版本的
-/// `%LOCALAPPDATA%\Barline\lyrics`（以及用户自定义数据目录下的 `lyrics`）
-/// 必须搬过去，否则用户攒下的 `.lrc` 会「凭空消失」。
+/// 背景：v1.7.0–v1.23 的落盘目标是 `local_dirs[0]\Barline\`，等于往**用户自己的
+/// 目录**里写文件，与「本地目录只读」直接冲突。v2.0.0 起下载目录独立，这批历史
+/// 文件必须搬走，否则用户目录里永远留着一坨程序产物。
 ///
-/// 语义与 [`migrate_dirs`] 一致：**净搬**、目标已存在则跳过（两份都保留）、
-/// 失败只回报不中断。`old_root` 就是歌词目录时直接返回空（没有可搬的）。
-pub fn migrate_lyrics_dir(old_root: &Path, lyrics_root: &Path) -> Vec<String> {
+/// 三条纪律：
+/// 1. **只搬 `.lrc`**，同目录的其它文件原样不动（`move_lrc_files` 的既有语义）；
+/// 2. 目标已有同名文件 → 保留目标、源不动（`move_item` 的「两份都保留」），不覆盖；
+/// 3. 只在 `legacy_writeback_migrated == false` 时执行一次——否则用户后来自己
+///    建的同名 `Barline` 目录也会被搬走。
+fn migrate_legacy_writeback(
+    config: &mut crate::config::Config,
+    target: &Path,
+) -> Vec<String> {
     let mut out = Vec::new();
-    let src = old_root.join("lyrics");
-    if !src.is_dir() || src == lyrics_root {
+    if config.lyrics.legacy_writeback_migrated {
         return out;
     }
-    match move_item(&src, lyrics_root) {
-        Ok(true) => out.push(format!("lyrics: 已迁移至 {}", lyrics_root.display())),
-        Ok(false) => out.push(String::from("lyrics: 目标已存在，跳过（两份都保留）")),
-        Err(e) => out.push(format!("lyrics: 迁移失败（{e}），已保留原目录")),
+    for d in config.lyrics.dirs.clone() {
+        if d.kind != crate::config::LyricDirKind::Local {
+            continue;
+        }
+        let base = PathBuf::from(d.path.trim());
+        if base.as_os_str().is_empty() {
+            continue;
+        }
+        let src = base.join("Barline");
+        if !src.is_dir() {
+            continue;
+        }
+        match move_lrc_files(&src, target) {
+            Ok(0) => {}
+            Ok(n) => out.push(format!("{} → {}（{n} 个 .lrc）", src.display(), target.display())),
+            Err(e) => out.push(format!("{}: 搬迁失败（{e}），已保留原目录", src.display())),
+        }
+        // 搬空的目录删掉；还有东西（非 .lrc 或搬运失败）就留着
+        if fs::remove_dir(&src).is_ok() {
+            out.push(format!("{}: 空目录已删除", src.display()));
+        }
     }
+    config.lyrics.legacy_writeback_migrated = true;
     out
 }
 
@@ -394,34 +418,81 @@ mod tests {
         let _ = fs::remove_dir_all(&new);
     }
 
-    /// v1.19.0（需求 9）：`lyrics` 不再随数据目录走，单独搬到 exe 同级的歌词目录。
+    /// v2.0.0（G4）：老版本写进 `<本地目录>\Barline\` 的歌词搬到下载目录，只搬 `.lrc`。
     #[test]
-    fn migrate_lyrics_dir_moves_to_the_lyrics_root() {
-        let old = tmp("lyr_old");
-        // 目标目录尚未存在（`tmp` 建出来的只是父目录）——迁移应自己把目标建出来
-        let base = tmp("lyr_new");
-        let lyrics = base.join("lyrics");
-        let src = old.join("lyrics");
+    fn legacy_writeback_moves_lrc_to_download_dir() {
+        let base = tmp("wb_old");
+        let target = tmp("wb_new");
+        let local = base.join("Music");
+        let src = local.join("Barline");
         fs::create_dir_all(&src).unwrap();
-        fs::write(src.join("歌.lrc"), "[00:01]x").unwrap();
+        fs::write(src.join("歌 - 手.lrc"), "[00:01]x").unwrap();
+        fs::write(src.join("说明.txt"), "not lyrics").unwrap();
 
-        let report = migrate_lyrics_dir(&old, &lyrics);
-        assert!(report.iter().any(|l| l.contains("已迁移")), "{report:?}");
-        assert!(lyrics.join("歌.lrc").exists());
-        assert!(!src.exists(), "净搬后旧歌词目录不该还在");
-        let _ = fs::remove_dir_all(&old);
+        let mut cfg = crate::config::Config::default();
+        cfg.lyrics.dirs = vec![crate::config::LyricDir::local(
+            local.to_string_lossy().to_string(),
+        )];
+
+        let report = migrate_legacy_writeback(&mut cfg, &target);
+        assert!(!report.is_empty(), "应回报搬迁结果：{report:?}");
+        assert!(
+            target.join("歌 - 手.lrc").exists(),
+            "歌词必须落到下载目录"
+        );
+        assert!(
+            src.join("说明.txt").exists(),
+            "非 .lrc 文件不许动"
+        );
+        assert!(src.exists(), "目录里还有非 .lrc，目录本身保留");
+        assert!(cfg.lyrics.legacy_writeback_migrated, "迁移后必须置标记");
         let _ = fs::remove_dir_all(&base);
+        let _ = fs::remove_dir_all(&target);
     }
 
-    /// 歌词目录已经是当前默认目录（老用户没改过）→ 无可搬，返回空。
+    /// 迁移只做一次：标记置真后再调用，不许再动用户目录（哪怕他后来自己建了同名目录）。
     #[test]
-    fn migrate_lyrics_dir_noop_when_target_is_itself() {
-        let root = tmp("lyr_same");
-        let dir = root.join("lyrics");
-        fs::create_dir_all(&dir).unwrap();
-        assert!(migrate_lyrics_dir(&root, &dir).is_empty());
-        assert!(dir.exists());
-        let _ = fs::remove_dir_all(&root);
+    fn legacy_writeback_runs_only_once() {
+        let base = tmp("wb_once");
+        let target = tmp("wb_once_new");
+        let local = base.join("Music");
+        let src = local.join("Barline");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("a.lrc"), "[00:01]a").unwrap();
+
+        let mut cfg = crate::config::Config::default();
+        cfg.lyrics.dirs = vec![crate::config::LyricDir::local(
+            local.to_string_lossy().to_string(),
+        )];
+        migrate_legacy_writeback(&mut cfg, &target);
+        assert!(!src.exists(), "首次迁移应把空目录删掉");
+
+        // 用户后来自己又建了一个同名目录
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("b.lrc"), "[00:01]b").unwrap();
+        let report = migrate_legacy_writeback(&mut cfg, &target);
+        assert!(report.is_empty(), "第二次不许再搬：{report:?}");
+        assert!(src.join("b.lrc").exists(), "用户的文件必须留在原处");
+        let _ = fs::remove_dir_all(&base);
+        let _ = fs::remove_dir_all(&target);
+    }
+
+    /// 没有 `<本地目录>\Barline` 时什么都不做，但仍要置标记（避免每次启动重扫）。
+    #[test]
+    fn legacy_writeback_marks_done_when_nothing_to_move() {
+        let base = tmp("wb_none");
+        let target = tmp("wb_none_new");
+        let local = base.join("Music");
+        fs::create_dir_all(&local).unwrap();
+
+        let mut cfg = crate::config::Config::default();
+        cfg.lyrics.dirs = vec![crate::config::LyricDir::local(
+            local.to_string_lossy().to_string(),
+        )];
+        assert!(migrate_legacy_writeback(&mut cfg, &target).is_empty());
+        assert!(cfg.lyrics.legacy_writeback_migrated);
+        let _ = fs::remove_dir_all(&base);
+        let _ = fs::remove_dir_all(&target);
     }
 
     #[test]

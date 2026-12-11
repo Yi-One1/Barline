@@ -300,7 +300,11 @@ pub mod limits {
 /// v1.9.0（G7）：1 → 2 —— `media` 分组一次引入 `blacklist` + `app_names` 两个字段，
 /// 提一次版本足够（版本号表达 schema 代数，不是字段计数）。纯标记，零迁移分支，
 /// 为未来迁移留闸门。回滚注意：老版本读 version=2 的配置会把 `media` 整组丢掉。
-pub const CURRENT_VERSION: u32 = 2;
+///
+/// v2.0.0（G4）：2 → 3 —— `lyrics.local_dirs` 换成双类型的 `lyrics.dirs`。
+/// **降级注意**：v1.23 及更早读 version=3 的配置会读不到 `local_dirs`（字段改名），
+/// 表现为「用户歌词目录全丢」，但不会崩；`config.json.migrated-*.bak` 可回溯。
+pub const CURRENT_VERSION: u32 = 3;
 
 /// 热键修饰位（与 `MOD_*` 一致）。
 pub mod mods {
@@ -378,11 +382,15 @@ impl Default for LyricsConfig {
             // v1.1.2：长歌词滚动（跑马灯），默认开
             scroll: true,
             online_enabled: true,
-            local_dirs: Vec::new(),
+            // v2.0.0：默认只有一条「下载目录」，路径留空 = 跟随数据目录
+            // （`<数据目录>\lyrics`）。不预置 `<exe>\lyrics`——那个位置已废弃。
+            dirs: vec![super::LyricDir::download_default()],
             // v1.7.0：在线歌词落盘（只新建不覆盖），默认开
             write_back: true,
             // v1.8.0：查询顺序默认「磁盘缓存优先」= 与 v1.7.0 行为逐字节一致
             local_first: false,
+            legacy_local_dirs: Vec::new(),
+            legacy_writeback_migrated: false,
         }
     }
 }

@@ -2992,6 +2992,18 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **为什么不能装完立刻删**：安装包正在运行，Windows 不允许删除正在执行的 exe。实际效果是「装完，下次启动就没了」；NSIS 侧另加 `RMDir /r "$INSTDIR\temp"` 尽力清一次，失败无害。
 - **测试**：`update_temp_root_is_exe_temp_or_system_temp`、`update_dir_is_named_by_version`（含不同版本互不覆盖）、`cleanup_removes_only_our_dirs`（两个前缀目录删除 + 非前缀目录保留 + 同前缀**文件**保留）、`cleanup_ignores_missing_root`（不建目录）；`installer_script_contract` 增加 `RMDir /r "$INSTDIR\temp"` 断言。
 
+### 13.19 v2.0.0（G4）：歌词目录分「本地只读 / 下载唯一」
+
+- **动机**：v1.x 把下载的歌词写进 `local_dirs[0]\Barline\`——等于往**用户自己的目录**里写文件，与「用户目录」这个身份冲突。v2.0.0 拆成两类：`local` 只读、`download` 唯一落盘。
+- **数据结构**：`LyricsConfig.dirs: Vec<LyricDir{path, kind}>`，`kind = local | download`。`path` 留空且 `kind = download` 表示「跟随数据目录」（解析为 `<数据目录>\lyrics`），**不把盘符写死进配置**。旧字段 `local_dirs` 用 `#[serde(rename="local_dirs", skip_serializing)]` 只读不写，迁移后彻底消失。
+- **归一化**（`normalize_dirs`，幂等）：丢空路径（下载目录的空路径合法）、按路径去重、**保证有且只有一个 download**——多余的降级为 `local`（不丢路径），一个都没有就补默认项。
+- **迁移**（`migrate_dirs`）：老 `local_dirs` 按原顺序变成本地目录，**插在下载目录之前**（用户目录优先）。注意 `dirs` 有容器级 `#[serde(default)]`，旧 JSON 缺字段时已被填成「一条下载目录」，所以不能简单 push 到末尾。
+- **搜索**：`locate::search_dirs(&[LyricDir])` 按列表顺序取存在且是目录的项，去重；不再隐式追加 `<exe>\lyrics`（已废弃，用户 2026-12-11 裁决）。
+- **落盘**：`writeback::save(track, Option<&Path>, lyrics)`——目标就是**下载目录本身**，不再套 `Barline\` 子目录。`service::maybe_write_back` 从 `req.dirs` 里挑 `kind = download` 那一项。
+- **历史污染搬迁**：`storage::migrate_legacy_writeback` 在启动期把 `<local 目录>\Barline\*.lrc` 搬到下载目录、删空目录，靠 `legacy_writeback_migrated` 保证**只做一次**（否则用户后来自己建的同名目录也会被搬走）。
+- **设置页**：单行「默认目录」删除，改成一个混排列表（`state.lyricsDirs` 下发解析后的路径 + 类型 + `custom`）。下载项不可删、可「恢复默认」（`lyrics.download_reset` 清空路径）；本地项可增删改。**顺序调整留给 G5**。
+- **测试**：`legacy_local_dirs_migrate_to_local_then_download`、`normalize_dirs_keeps_exactly_one_download`、`normalize_adds_missing_download_dir`、`serialization_drops_legacy_local_dirs_field`、`default_download_dir_path_is_empty`、`search_dirs_follows_config_order_and_skips_missing`、`default_download_dir_resolves_under_data_dir`、`w6_resolve_target_dir_rules`（改为「目标是下载目录本身」）、`w13_no_download_dir_writes_nothing`、`legacy_writeback_moves_lrc_to_download_dir` / `_runs_only_once` / `_marks_done_when_nothing_to_move`、`dirs_remove_only_touches_local_entries`、`download_dir_cannot_be_removed`、`download_dir_reset_clears_custom_path`、`lyrics_dirs_list_is_wired_to_state`。
+
 ---
 
 ## 14. 横切关注点

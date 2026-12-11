@@ -25,8 +25,8 @@ use crate::media::Track;
 /// 一次查询的输入。
 pub struct LyricQuery<'a> {
     pub track: &'a Track,
-    /// 用户在设置里添加的歌词目录
-    pub local_dirs: &'a [String],
+    /// 歌词目录（两类混排，顺序 = 搜索优先级）
+    pub dirs: &'a [crate::config::LyricDir],
     /// 是否允许联网（关闭时链里的在线 provider 直接跳过）
     pub online_enabled: bool,
 }
@@ -81,7 +81,7 @@ impl LyricProvider for LocalProvider {
     }
 
     fn fetch(&self, q: &LyricQuery<'_>) -> Result<Lyrics, ProviderError> {
-        let hit = locate::find(q.track, q.local_dirs).ok_or(ProviderError::NotFound)?;
+        let hit = locate::find(q.track, q.dirs).ok_or(ProviderError::NotFound)?;
         let text = locate::read_text(&hit.path)
             .ok_or_else(|| ProviderError::Parse(format!("读取失败：{}", hit.path.display())))?;
         let lyrics = parser::parse(&text, LyricKind::Line);
@@ -127,7 +127,7 @@ pub struct ParallelOutcome {
 /// 拷贝成本远小于一次网络请求）。
 struct OwnedQuery {
     track: Track,
-    local_dirs: Vec<String>,
+    dirs: Vec<crate::config::LyricDir>,
     online_enabled: bool,
 }
 
@@ -135,7 +135,7 @@ impl OwnedQuery {
     fn as_query(&self) -> LyricQuery<'_> {
         LyricQuery {
             track: &self.track,
-            local_dirs: &self.local_dirs,
+            dirs: &self.dirs,
             online_enabled: self.online_enabled,
         }
     }
@@ -226,7 +226,7 @@ impl ProviderChain {
         let deadline = started + Duration::from_millis(deadline_ms);
         let shared = Arc::new(OwnedQuery {
             track: q.track.clone(),
-            local_dirs: q.local_dirs.to_vec(),
+            dirs: q.dirs.to_vec(),
             online_enabled: q.online_enabled,
         });
 
@@ -378,7 +378,7 @@ mod tests {
     fn q(track: &Track) -> LyricQuery<'_> {
         LyricQuery {
             track,
-            local_dirs: &[],
+            dirs: &[],
             online_enabled: true,
         }
     }
