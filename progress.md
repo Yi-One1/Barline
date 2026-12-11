@@ -54,9 +54,9 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 
 | 资产 | 字节 | SHA-256 |
 | --- | ---: | --- |
-| `Barline-v2.2.0-setup.exe`（主安装包） | 待打包回填 | 待打包回填 |
-| `Barline-v2.2.0-portable.exe`（便携版） | 待打包回填 | 待打包回填 |
-| `Barline_v2.2.0_setup.exe`（旧版兼容别名，与主安装包同字节） | 待打包回填 | 同上 |
+| `Barline-v2.2.0-setup.exe`（主安装包） | 621,740 | `4434F601891FFC850F357186E8141864FBDDC55618D8F83E83BA552F36DF7DC5` |
+| `Barline-v2.2.0-portable.exe`（便携版） | 1,403,904 | `EEB4FAE88C11E67819A8205E555DD2028E48E813486BC2B461ACA808AF529A1A` |
+| `Barline_v2.2.0_setup.exe`（旧版兼容别名，与主安装包同字节） | 621,740 | 同上 |
 
 - 本地 `dist\` 对应中文名：`曲栏Barline-v2.2.0-setup.exe` / `曲栏Barline-v2.2.0-portable.exe`；兼容别名是 ASCII 名。
 - 新客户端只认连字符主资产；v2.0.0 及更早安装版靠下划线别名自动更新。
