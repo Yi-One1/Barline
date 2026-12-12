@@ -3054,8 +3054,8 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **等宽**：`Cascadia Mono` → `Consolas`，只用于路径、进程名、快捷键键帽；名单行中文回到 UI 字体，不再整行继承 Consolas。
 - **图标**：`Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级，删除 `Segoe UI Symbol` 第三级。
 - **实现**：设置页 CSS 变量 `--font-small` / `--font` / `--font-display` / `--font-mono`；DirectWrite `TextFormats` 按 Small / Text 创建，缺失时只回退一次 `Segoe UI`；构建期图标预览页同步字体栈。
-- **排版回归检查**：在 720×520（最小窗）与 1000×720 两种尺寸、中英文两套文案下逐行量 DOM。行标签与右侧控件的垂直中心差 ≤1px，无文字溢出、控件重叠、固定高度裁切；唯一发现是胶囊标签沿用旧字体的上内边距，已按 12px `Small` 实测改为下内边距（见 §13.20）。
-- **测试**：`fluent_font_tokens_and_type_ramp_are_locked`、`widget_type_ramp_matches_fluent`、`menu_type_and_icon_chain_are_fluent`。
+- **排版回归检查（G4 复测）**：在 720×520（最小窗）与 1000×720 两种尺寸、100% / 125% / 150% / 200% 四档缩放下逐页量 DOM。七个页头标题与右侧恢复按钮的垂直中心差均为 0；行标签与右侧控件中心差 ≤1px；组间距 12px；100% 下标题栏 40px、左栏 186px、导航不滚动；未见水平溢出、控件重叠或固定高度裁切。长应用名只触发预期的单行省略，胶囊标签、目录标签与标题栏更新提示在 720px 下均保留自己的槽位。唯一字体相关的历史发现是胶囊标签沿用旧字体的上内边距，已按 12px `Small` 实测改为下内边距（见 §13.20）。
+- **测试**：`fluent_font_tokens_and_type_ramp_are_locked`、`widget_type_ramp_matches_fluent`、`menu_type_and_icon_chain_are_fluent`；G4 追加 `rects_do_not_overlap_and_hits_meet_minimum`（四档 DPI）、`menu_metrics_scale_linearly_to_200_percent`、`g4_dynamic_chips_and_update_pill_keep_their_slot`。
 
 ---
 

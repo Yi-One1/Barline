@@ -607,6 +607,29 @@ mod tests {
         assert_eq!(m.card_rect(), (10.0, 10.0, 224.0, 197.0));
     }
 
+    /// G4：托盘菜单在 100% / 125% / 150% / 200% 下按同一套逻辑像素放大；
+    /// 文字列不侵入右侧留白，窗口尺寸与卡片尺寸保持固定差值。
+    #[test]
+    fn menu_metrics_scale_linearly_to_200_percent() {
+        for scale in [1.0f32, 1.25, 1.5, 2.0] {
+            let m = MenuMetrics::new(224.0 * scale, scale);
+            assert!((m.item_h - 36.0 * scale).abs() < 0.01, "scale={scale}: item_h");
+            assert!((m.pad_x - 16.0 * scale).abs() < 0.01, "scale={scale}: pad_x");
+            assert!((m.pad_y - 4.0 * scale).abs() < 0.01, "scale={scale}: pad_y");
+            assert!((m.icon_w - 20.0 * scale).abs() < 0.01, "scale={scale}: icon_w");
+            assert!((m.text_gap - 14.0 * scale).abs() < 0.01, "scale={scale}: text_gap");
+            assert!((m.text_x() - 50.0 * scale).abs() < 0.01, "scale={scale}: text_x");
+            assert!((m.radius - 8.0 * scale).abs() < 0.01, "scale={scale}: radius");
+            assert!((m.card_h - 197.0 * scale).abs() < 0.01, "scale={scale}: card_h");
+            assert!((m.window_w - m.card_w - 2.0 * m.shadow).abs() < 0.01, "scale={scale}: window_w");
+            assert!((m.window_h - m.card_h - 2.0 * m.shadow).abs() < 0.01, "scale={scale}: window_h");
+            assert!(m.text_x() + 12.0 * scale <= m.card_w + 0.01, "scale={scale}: 文字列侵入右侧留白");
+            let (x, _, w, _) = m.item_rect(4);
+            assert!((x - 16.0 * scale).abs() < 0.01, "scale={scale}: item x");
+            assert!((w - (m.card_w - 32.0 * scale)).abs() < 0.01, "scale={scale}: item w");
+        }
+    }
+
     /// 图标列必须存在：jump list 的辨识度一半来自左列图标。
     #[test]
     fn every_item_carries_an_icon_glyph() {

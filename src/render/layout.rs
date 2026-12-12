@@ -653,12 +653,12 @@ mod tests {
         assert!(mid.width > 200 && mid.width < 340, "mid.width = {}", mid.width);
     }
 
-    /// T06 要求的纯函数单测：两种形态 × 两档 DPI 下，
+    /// T06 要求的纯函数单测：两种形态 × 四档 DPI 下，
     /// 视觉元素互不重叠、命中区 ≥ 28*scale。
     #[test]
     fn rects_do_not_overlap_and_hits_meet_minimum() {
         for form in [WidgetForm::Compact, WidgetForm::Lyric] {
-            for (scale, bar) in [(1.0f32, 48i32), (1.25, 60)] {
+            for (scale, bar) in [(1.0f32, 48i32), (1.25, 60), (1.5, 72), (2.0, 96)] {
                 let l = compute_full(TaskbarEdge::Bottom, form, scale, bar, 120.0, 40.0, form.lyric_w());
                 let hit_min = limits::HIT_MIN * scale;
 

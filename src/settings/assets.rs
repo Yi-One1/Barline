@@ -2246,6 +2246,56 @@ mod tests {
         assert!(INDEX_HTML.contains("state.installed ? \"about.product.kind.installed\""));
     }
 
+    /// **G4**：动态列表行里的胶囊、目录标签与标题栏更新提示都不能被长文本挤走；
+    /// 这是 720px 宽度回归时最容易回归的一组保护。
+    #[test]
+    fn g4_dynamic_chips_and_update_pill_keep_their_slot() {
+        fn block(selector: &str) -> &'static str {
+            let at = INDEX_HTML
+                .find(selector)
+                .unwrap_or_else(|| panic!("找不到规则：{selector}"));
+            let rest = &INDEX_HTML[at..];
+            let end = rest.find('}').expect("规则没有闭合");
+            &rest[..=end]
+        }
+
+        let item = block("\n.list .item {\n  display: flex; align-items: center; justify-content: space-between;");
+        assert!(item.contains("align-items: center"), "列表行必须垂直居中");
+        assert!(item.contains("gap: 8px"), "列表行内元素必须有 8px 间隔");
+
+        let title = block("\n.list .item .item-title {");
+        assert!(title.contains("min-width: 0"), "标题列必须允许收缩");
+        let label = block("\n.list .item .item-title .label {");
+        assert!(
+            label.contains("overflow: hidden")
+                && label.contains("text-overflow: ellipsis")
+                && label.contains("white-space: nowrap"),
+            "应用名必须单行省略，不能把胶囊挤出行外"
+        );
+        let badge = block("\n.list .item .item-title .badge {");
+        assert!(badge.contains("flex: none"), "胶囊不能被压缩");
+        assert!(badge.contains("height: 18px"), "胶囊高度固定为 18px");
+
+        let dir_tag = block("\n.list .item .dir-tag {");
+        assert!(dir_tag.contains("flex: none"), "目录标签不能被压缩");
+        let dir_span = block("\n.list .item > span {");
+        assert!(
+            dir_span.contains("flex: 1") && dir_span.contains("min-width: 0"),
+            "路径列必须吃掉剩余宽度并允许换行"
+        );
+
+        let update = block("\n.titlebar-update {");
+        assert!(
+            update.contains("display: flex") && update.contains("align-items: center"),
+            "标题栏更新提示必须是一行居中布局"
+        );
+        let pill = block("\n.update-pill {");
+        assert!(
+            pill.contains("white-space: nowrap") && pill.contains("height: 20px"),
+            "版本胶囊必须单行且高度固定"
+        );
+    }
+
     /// **v1.19.0 / G2**：版式与控件细节（需求 4、6、11、16 与 15 的删按钮）。
     ///
     /// 全是观感改动，行为测试抓不到；用 DOM/CSS 契约锁住「改成了什么样」，
