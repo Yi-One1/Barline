@@ -252,7 +252,7 @@ mod tests {
         assert!(!INDEX_HTML.contains("about.thanks"));
         assert!(!INDEX_HTML.contains("about.builtWith"));
         // G5 验收：行内垂直居中 + 行尾按钮贴最右
-        assert!(INDEX_HTML.contains("align-items: center; gap: 8px; font-size: 13px"));
+        assert!(INDEX_HTML.contains("align-items: center; gap: 8px; font-size: 14px"));
         assert!(INDEX_HTML.contains(".about-value .btn { margin-left: auto; }"));
         assert!(INDEX_HTML.contains(".about-status .btn { margin-left: auto; }"));
     }
@@ -934,7 +934,7 @@ mod tests {
                 "display: inline-flex",
                 "align-items: center",
                 "justify-content: center",
-                "font-family: var(--font)",
+                "font-family: var(--font-small)",
                 "line-height: 1;",
                 height,
                 padding,
@@ -1662,12 +1662,12 @@ mod tests {
         );
         assert!(
             INDEX_HTML.contains(".list .item .item-title .badge"),
-            "缺少 badge 的胶囊样式（强调色低透明底 + 10.5px/600）"
+            "缺少 badge 的胶囊样式（强调色低透明底 + 12px/600）"
         );
     }
 
     /// **v1.21.0（G3）**：通用页「数据目录 / 缓存位置」共用 `.path` ——
-    /// 等宽 12.5px、强调色、单行省略、悬停看全路径。两处再各自定义字体就是回退。
+    /// 等宽 12px、强调色、单行省略、悬停看全路径。两处再各自定义字体就是回退。
     #[test]
     fn general_storage_and_cache_paths_share_one_style() {
         let storage = tag_of(INDEX_HTML, "storage-dir");
@@ -1679,13 +1679,12 @@ mod tests {
         let cache = tag_of(INDEX_HTML, "lyrics-cache-dir");
         assert!(cache.contains("class=\"path\""), "缓存位置必须用 .path：{cache}");
 
-        // 唯一样式出处：等宽 + 12.5px + 单行省略 + 强调色
+        // 唯一样式出处：等宽 + 12px + 单行省略 + 强调色
         let css_start = INDEX_HTML.find(".path {").expect("找不到 .path 样式");
         let css: String = INDEX_HTML[css_start..].chars().take(400).collect();
         for needle in [
-            "\"Cascadia Mono\"",
-            "Consolas",
-            "font-size: 12.5px",
+            "var(--font-mono)",
+            "font-size: 12px",
             "white-space: nowrap",
             "text-overflow: ellipsis",
             "var(--accent-text)",
@@ -1706,6 +1705,59 @@ mod tests {
             INDEX_HTML.contains("dirEl.title = cacheStats.dir"),
             "缓存位置必须继续回填 title"
         );
+    }
+
+    /// **v2.3.0 字体统一**：设置页只保留一套 UI 家族（三个光学尺寸）、
+    /// 一套等宽和两档标准字重；名单行中文不再继承 Consolas。
+    #[test]
+    fn fluent_font_tokens_and_type_ramp_are_locked() {
+        let block = |selector: &str| -> String {
+            let start = INDEX_HTML
+                .find(&format!("{selector} {{"))
+                .unwrap_or_else(|| panic!("找不到样式块：{selector}"));
+            let end = INDEX_HTML[start..]
+                .find('}')
+                .unwrap_or_else(|| panic!("样式块没有闭合：{selector}"));
+            INDEX_HTML[start..start + end + 1].to_string()
+        };
+        for needle in [
+            "--font-small: \"Segoe UI Variable Small\"",
+            "--font: \"Segoe UI Variable Text\"",
+            "--font-display: \"Segoe UI Variable Display\"",
+            "--font-mono: \"Cascadia Mono\", Consolas, monospace",
+            "font-size: 14px; line-height: 20px",
+            "h1 { font-family: var(--font-display); font-size: 20px; line-height: 28px;",
+        ] {
+            assert!(INDEX_HTML.contains(needle), "字体令牌/字号缺失：{needle}");
+        }
+
+        let group = block(".group-title");
+        assert!(
+            group.contains("font-size: 14px; line-height: 20px; font-weight: 600"),
+            "组标题必须是 14/20/600：{group}"
+        );
+        let label = block(".row .label");
+        assert!(
+            label.contains("font-size: 14px; line-height: 20px; font-weight: 400"),
+            "行标签必须是 14/20/400：{label}"
+        );
+        let process = block(".list .item .process");
+        assert!(
+            process.contains("var(--font-mono)"),
+            "进程名必须走唯等等宽令牌：{process}"
+        );
+        let link = block(".list .item .link");
+        assert!(
+            link.contains("var(--font-mono)") && link.contains("font-size: 12px"),
+            "歌词目录路径必须是等宽 12px：{link}"
+        );
+
+        for forbidden in ["font-weight: 650", "font-weight: 500", "Segoe UI Symbol"] {
+            assert!(
+                !INDEX_HTML.contains(forbidden),
+                "字体方案不允许残留：{forbidden}"
+            );
+        }
     }
 
     /// **v1.21.0（G4）**：歌词 / 音量页的「总开关」独立成组，与媒体筛选同一叫法与结构。
@@ -1854,7 +1906,7 @@ mod tests {
         let usage = tag_of(INDEX_HTML, "lyrics-cache-usage");
         assert!(
             usage.contains("class=\"desc\""),
-            "缓存占用应为普通说明文字（12.5px 常规灰字）：{usage}"
+            "缓存占用应为普通说明文字（12px 常规灰字）：{usage}"
         );
         assert!(
             !usage.contains("class=\"label\""),

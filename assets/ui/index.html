@@ -13,7 +13,12 @@
    ============================================================ */
 :root {
   color-scheme: light;
+  /* 字体：一个 Segoe UI Variable 家族，按字号取光学尺寸。
+     Small ≤12px / Text 13–18px / Display ≥20px；Win10 回退 Segoe UI。 */
+  --font-small: "Segoe UI Variable Small", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
   --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, monospace;
   /* 五套强调色的原始色：色块与「自定义」磁贴预览圆点共用同一组，
      避免两处各写一份十六进制、换主题时出现「一个橙一个红」。 */
   --raw-orange: #FF8000;
@@ -108,7 +113,7 @@
 * { box-sizing: border-box; }
 html, body {
   margin: 0; padding: 0; height: 100%;
-  font-family: var(--font); font-size: 13.5px; line-height: 1.5;
+  font-family: var(--font); font-size: 14px; line-height: 20px;
   color: var(--text); background: var(--bg);
   -webkit-font-smoothing: antialiased;
   user-select: none; overflow: hidden;
@@ -145,10 +150,10 @@ input[type="text"]:focus-visible { outline: none; }
   height: 100%; min-width: 0; padding: 0 var(--s3);
 }
 .titlebar-logo { width: 18px; height: 18px; display: block; flex: none; }
-.titlebar-name { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.titlebar-name { font-size: 14px; font-weight: 600; white-space: nowrap; }
 .titlebar-version {
-  font-size: 11.5px; color: var(--text-3); white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+  font-size: 12px; color: var(--text-3); white-space: nowrap;
+  font-family: var(--font-small); font-variant-numeric: tabular-nums;
 }
 /* v1.19.0（需求 8）：标题栏「新版本 vX.Y.Z」胶囊 + 更新按钮。
    注意它虽然长在 titlebar-brand 里，但**必须算拖动区之外**——标题栏的
@@ -161,7 +166,7 @@ input[type="text"]:focus-visible { outline: none; }
      左 8.5 / 右 7.5（总宽不变）把文字右移 0.5px，中英两版都落在 ±0.5px 内。 */
   padding: 0 7.5px 0 8.5px; border-radius: 999px;
   display: inline-flex; align-items: center; justify-content: center;
-  font-family: var(--font); font-size: 11.5px; font-weight: 600; line-height: 1;
+  font-family: var(--font-small); font-size: 12px; font-weight: 600; line-height: 1;
   white-space: nowrap; text-align: center;
   color: var(--accent-text); font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--accent) 14%, transparent);
@@ -171,7 +176,8 @@ input[type="text"]:focus-visible { outline: none; }
 .update-go {
   height: 22px; padding: 0 10px; border-radius: 6px; border: 1px solid transparent;
   background: var(--accent); color: #fff;
-  font-size: 11.5px; font-weight: 600; cursor: pointer;
+  font-size: 12px; font-weight: 600; cursor: pointer;
+  font-family: var(--font-small);
 }
 .update-go:hover { filter: brightness(1.06); }
 .update-go:active { filter: brightness(.94); }
@@ -206,12 +212,12 @@ nav .brand {
 nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
 .brand-text { min-width: 0; }
 .brand-name {
-  font-size: 13px; font-weight: 600; white-space: nowrap;
+  font-size: 14px; font-weight: 600; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis;
 }
 .brand-sub {
-  font-size: 11px; color: var(--text-3); white-space: nowrap;
-  font-variant-numeric: tabular-nums;
+  font-size: 12px; color: var(--text-3); white-space: nowrap;
+  font-family: var(--font-small); font-variant-numeric: tabular-nums;
 }
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav button {
@@ -219,7 +225,7 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
   width: 100%; height: 32px; padding: 0 var(--s2);
   border: 0; border-radius: var(--radius-ctl);
   background: transparent; color: var(--text-2);
-  font-family: var(--font); font-size: 13px; text-align: left; cursor: pointer;
+  font-family: var(--font); font-size: 14px; text-align: left; cursor: pointer;
   transition: background-color .12s ease, color .12s ease;
 }
 .nav button:hover { background: var(--nav-hover); color: var(--text); }
@@ -250,7 +256,7 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
   width: 100%; height: 32px; padding: 0 var(--s2);
   border: 1px solid var(--border-strong); border-radius: var(--radius-ctl);
   background: var(--card); color: var(--text-2);
-  font-family: var(--font); font-size: 13px; text-align: left; cursor: pointer;
+  font-family: var(--font); font-size: 14px; text-align: left; cursor: pointer;
   transition: background-color .12s ease, color .12s ease;
 }
 .settings-entry:hover { background: var(--nav-hover); color: var(--text); }
@@ -273,17 +279,18 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
   flex: 1; min-width: 0; width: auto; padding: 0;
   border: 0; border-radius: 0; outline: 0;
   background: transparent; color: var(--text);
-  font-family: var(--font); font-size: 12.5px; user-select: text;
+  font-family: var(--font); font-size: 14px; user-select: text;
 }
 .settings-search input[type="text"]:focus { border: 0; }
 .settings-search input::placeholder { color: var(--text-3); }
 .nav button[hidden] { display: none; }
 .nav-empty {
   padding: var(--s2); color: var(--text-3); font-size: 12px;
+  font-family: var(--font-small);
 }
 .search-empty {
   padding: var(--s6) 0; text-align: center;
-  color: var(--text-3); font-size: 13px;
+  color: var(--text-3); font-size: 14px;
 }
 .search-empty[hidden], .nav-empty[hidden] { display: none; }
 
@@ -296,7 +303,7 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
   height: 24px; padding: 0 10px;
   border: 1px solid var(--ctl-border); border-radius: var(--radius-ctl);
   background: var(--ctl); color: var(--text-2);
-  font-family: var(--font); font-size: 12px; cursor: pointer;
+  font-family: var(--font-small); font-size: 12px; cursor: pointer;
   transition: background-color .12s ease, color .12s ease;
 }
 .section-reset:hover:not(:disabled) {
@@ -320,8 +327,8 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
   background: var(--card); color: var(--text);
   box-shadow: 0 12px 40px rgba(0, 0, 0, .24);
 }
-.modal-title { margin: 0 0 var(--s2); font-size: 15px; font-weight: 600; }
-.modal-text { margin: 0 0 18px; color: var(--text-2); font-size: 12.5px; line-height: 1.55; }
+.modal-title { margin: 0 0 var(--s2); font-size: 16px; line-height: 22px; font-weight: 600; }
+.modal-text { margin: 0 0 18px; color: var(--text-2); font-size: 12px; line-height: 18px; font-family: var(--font-small); }
 .modal-actions { display: flex; justify-content: flex-end; gap: var(--s2); }
 
 /* ---------------- 右侧内容 ---------------- */
@@ -330,8 +337,8 @@ main::-webkit-scrollbar { width: 12px; }
 main::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; }
 section { display: none; max-width: 720px; position: relative; }
 section.active { display: block; }
-h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 4px; }
-.sub { color: var(--text-3); font-size: 13px; margin: 0 0 20px; }
+h1 { font-family: var(--font-display); font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 4px; }
+.sub { color: var(--text-3); font-size: 14px; line-height: 20px; margin: 0 0 20px; }
 
 /* 节 / 组 / 行：组标题在卡片**外面**（与卡片里的行标题拉开层级），
    卡片 12px 圆角、行 12/16 内边距——与 BarWright 同款版式。
@@ -344,7 +351,7 @@ h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01e
 .group-actions { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
 .group-actions .desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .group-title {
-  margin: 0; font-size: 14.5px; font-weight: 650;
+  margin: 0; font-size: 14px; line-height: 20px; font-weight: 600;
   letter-spacing: .01em; color: var(--text);
 }
 .card {
@@ -360,7 +367,7 @@ h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01e
 .sec-head {
   display: flex; align-items: center; justify-content: space-between;
   gap: var(--s3); padding: var(--s3) var(--s4) 0;
-  font-size: 12.5px; font-weight: 600; color: var(--text-2);
+  font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-2);
 }
 /* v1.21.0（G5 回修）：段里的列表自成一块——左右与卡片内边距对齐（16px），
    上下各留 12px 呼吸（最后一段补底部），行间距放宽到 8px；列表与下方
@@ -376,8 +383,8 @@ h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01e
 }
 .row + .row { border-top: 1px solid var(--border); }
 .row.end { justify-content: flex-end; }
-.row .label { font-size: 13.5px; font-weight: 500; }
-.row .desc { font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
+.row .label { font-size: 14px; line-height: 20px; font-weight: 400; }
+.row .desc { font-size: 12px; line-height: 16px; color: var(--text-3); margin-top: 2px; font-family: var(--font-small); }
 /* 自动下载歌词的说明里带真实绝对路径，长路径允许在任意位置换行 */
 .row .desc.lyrics-writeback-desc { overflow-wrap: anywhere; }
 .row .right { display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); flex: 0 0 auto; min-width: 168px; }
@@ -395,7 +402,7 @@ h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01e
   display: flex; flex-direction: column; gap: var(--s2);
   padding: var(--s2); border: 1px solid var(--border); border-radius: 10px;
   background: var(--ctl); color: var(--text); cursor: pointer; text-align: left;
-  font-family: var(--font); font-size: 12.5px;
+  font-family: var(--font-small); font-size: 12px;
   transition: background-color .12s ease, border-color .12s ease;
 }
 .theme-tile:hover { background: var(--nav-hover); border-color: var(--border-strong); }
@@ -455,7 +462,7 @@ h1 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01e
 
 /* ---------------- 控件 ---------------- */
 select, input[type="text"] {
-  font-family: var(--font); font-size: 13px; color: var(--text);
+  font-family: var(--font); font-size: 14px; color: var(--text);
   background: var(--ctl); border: 1px solid var(--ctl-border);
   border-radius: 4px; min-width: 132px; outline: none;
 }
@@ -472,7 +479,7 @@ select:focus, input[type="text"]:focus { border-color: var(--accent); }
 .seg button {
   height: 24px; padding: 0 10px; border: 0; border-radius: 6px;
   background: transparent; color: var(--text-2);
-  font-family: var(--font); font-size: 12.5px; cursor: pointer;
+  font-family: var(--font-small); font-size: 12px; cursor: pointer;
 }
 .seg button:hover { background: var(--nav-hover); color: var(--text); }
 .seg button[aria-checked="true"] {
@@ -489,11 +496,11 @@ select:focus, input[type="text"]:focus { border-color: var(--accent); }
 .path {
   display: block; width: 100%; padding: 0; border: 0; background: transparent;
   color: var(--accent-text); text-align: left; cursor: pointer;
-  font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px;
+  font-family: var(--font-mono); font-size: 12px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .path:hover { text-decoration: underline; }
-.value { font-size: 13px; color: var(--text-2); }
+.value { font-size: 14px; color: var(--text-2); }
 
 /* v1.1.12：不透明度滑条（Fluent 观感，强调色填充） */
 input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex: 0 0 auto; }
@@ -519,7 +526,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 .switch input:disabled { cursor: default; }
 
 .btn {
-  font-family: var(--font); font-size: 13px; height: 30px; padding: 0 12px;
+  font-family: var(--font); font-size: 14px; height: 30px; padding: 0 12px;
   display: inline-flex; align-items: center; justify-content: center;
   border-radius: 4px; border: 1px solid var(--ctl-border);
   background: var(--ctl); color: var(--text); cursor: pointer;
@@ -530,7 +537,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 .btn.danger { color: #C42B1C; }
 .btn:disabled { opacity: .5; cursor: default; }
 /* G5：「关于」里仓库 / 问题反馈 / 检查更新用的小号按钮 */
-.btn.compact { height: 24px; padding: 0 10px; font-size: 12px; }
+.btn.compact { height: 24px; padding: 0 10px; font-size: 12px; font-family: var(--font-small); }
 /* v1.2.3：快捷键每行的「恢复默认」小图标按钮（↺）。只加新类，不动 .btn 本体。 */
 .btn.icon {
   padding: 3px 8px; min-width: 28px; line-height: 16px;
@@ -541,18 +548,26 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 .kbd {
   display: inline-block; min-width: 148px; padding: 5px 10px; border-radius: 4px;
   border: 1px solid var(--ctl-border); background: var(--ctl);
-  font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; text-align: center;
+  font-family: var(--font-mono); font-size: 12px; text-align: center;
 }
 .kbd.recording { border-color: var(--accent); color: var(--accent-text); }
 .kbd.conflict { border-color: #C42B1C; color: #C42B1C; }
-.conflict-tip { color: #C42B1C; font-size: 12px; margin-top: 4px; }
+.conflict-tip { color: #C42B1C; font-size: 12px; font-family: var(--font-small); margin-top: 4px; }
 
 .list { display: flex; flex-direction: column; gap: 6px; }
 .list .item {
   display: flex; align-items: center; justify-content: space-between;
   gap: 8px;
   padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px;
-  font-size: 12px; font-family: Consolas, monospace;
+  font-size: 14px; font-family: var(--font);
+}
+/* 名单行：应用名用 UI 字体，进程名才用等宽；中文说明不跟等宽回退走。 */
+.list .item .desc {
+  font-family: var(--font-small); font-size: 12px; line-height: 16px;
+}
+.list .item .process { font-family: var(--font-mono); }
+.list .item .link {
+  font-family: var(--font-mono); font-size: 12px; line-height: 16px;
 }
 /* 路径文本吃满剩余宽度，操作按钮成组靠右相邻（v1.1.8 修复更改按钮偏左） */
 .list .item > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -561,10 +576,9 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 .list .item .label.alias-editable { cursor: text; }
 .list .item .label .alias-input { width: 100%; height: 24px; padding: 0 6px; }
 /* v1.22.0：检测行「已在名单内」标签——贴在应用名右侧，用品牌强调色小胶囊
-   （不抢主标题：只有 10.5px / 600 字重，底色为强调色的低透明混合）。
-   G5 返工：胶囊统一「固定 18px 高 + flex 双向居中 + UI 字体 + line-height:1」。
-   原来靠 line-height:16px + padding 撑高度，而列表行字体是 Consolas，中文走
-   回退字体、基线偏高，看起来就"没居中"。 */
+   （不抢主标题：只有 12px / 600 字重，底色为强调色的低透明混合）。
+   G5 返工：胶囊统一「固定 18px 高 + flex 双向居中 + Small 光学尺寸 + line-height:1」。
+   列表行已改回 UI 字体，进程名才用等宽；中文不再跟 Consolas 的 CJK 回退走。 */
 .list .item .item-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .list .item .item-title .label {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -575,12 +589,12 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
   /* G5 返工#2：光学居中。盒子已居中，但中文墨迹重心实测略低 0.25px；
      上 0.5 / 下 0（border-box）把文字下移 0.25px，墨迹中心回到胶囊中心。 */
   padding: 0.5px 7px 0; border-radius: 999px;
-  font-family: var(--font); font-size: 10.5px; font-weight: 600; line-height: 1;
+  font-family: var(--font-small); font-size: 12px; font-weight: 600; line-height: 1;
   white-space: nowrap; text-align: center;
   color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
-.list .empty { color: var(--text-2); font-size: 12px; }
+.list .empty { color: var(--text-2); font-size: 12px; font-family: var(--font-small); }
 
 /* v2.0.0：歌词目录行——拖拽手柄 + 类型标签。
    G5 返工（用户反馈「⋮⋮ 太小看不清」）：改成 20×22 命中区 + 六点握把。
@@ -610,7 +624,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
   /* G5 返工#2：光学居中。实测「本地/下载」墨迹偏高 0.25～0.75px、偏右 0.25～0.75px；
      上 1 / 下 0 下移 0.5px，左 6.5 / 右 7.5 左移 0.5px，两侧误差都收到 ±0.25px。 */
   padding: 1px 7.5px 0 6.5px; border-radius: 999px;
-  font-family: var(--font); font-size: 10.5px; font-weight: 600; line-height: 1;
+  font-family: var(--font-small); font-size: 12px; font-weight: 600; line-height: 1;
   white-space: nowrap; text-align: center;
 }
 .list .item .dir-tag-local { color: var(--text-2); background: color-mix(in srgb, var(--text-2) 14%, transparent); }
@@ -620,12 +634,12 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 .link:hover { text-decoration: underline; }
 /* v1.21.0：三处路径（数据目录 / 缓存位置 / 歌词默认目录）都走 .path，
    旧的比例字体路径规则已全部删除，不再需要针对 desc 双类名补链接色。 */
-.about-line { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 0; }
+.about-line { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; padding: 6px 0; }
 .card > .about-line { padding: 6px var(--s4); }
 .card > .about-line + .about-line { border-top: 1px solid var(--border); }
 .about-line .k { color: var(--text-2); min-width: 88px; }
 /* 产品名后的「（安装版）/（便携版）」：次要色、不抢产品名 */
-.about-kind { color: var(--text-2); font-size: 12.5px; }
+.about-kind { color: var(--text-2); font-size: 14px; }
 .mono { font-variant-numeric: tabular-nums; }
 .about-value { display: flex; flex: 1; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 /* G5 验收：行尾按钮贴卡片最右，不紧贴链接文字 */
@@ -634,17 +648,17 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 .about-status .btn { margin-left: auto; }
 .about-status-text.strong { color: var(--accent); font-weight: 600; }
 .about-notes { padding: 10px var(--s4) 12px; border-top: 1px solid var(--border); }
-.about-notes-title { margin-bottom: 4px; color: var(--text-2); font-size: 12px; }
+.about-notes-title { margin-bottom: 4px; color: var(--text-2); font-size: 12px; font-family: var(--font-small); }
 .about-notes-body {
   max-height: 180px; overflow: auto;
-  color: var(--text-2); font-size: 12.5px; line-height: 1.6;
+  color: var(--text-2); font-size: 14px; line-height: 22px;
   white-space: pre-wrap; user-select: text;
 }
 
 #toast {
   position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(8px);
   background: var(--card); border: 1px solid var(--border); border-radius: 8px;
-  padding: 10px 16px; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,.16);
+  padding: 10px 16px; font-size: 14px; line-height: 20px; box-shadow: 0 4px 16px rgba(0,0,0,.16);
   opacity: 0; pointer-events: none; transition: opacity .16s ease, transform .16s ease;
 }
 #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -1899,7 +1913,7 @@ function renderDetected() {
     }
     span.appendChild(title);
     const desc = document.createElement("div");
-    desc.className = "desc";
+    desc.className = "desc process";
     desc.textContent = a.process ? a.process : t("blacklist.detected.unparsed");
     span.appendChild(desc);
     // 解析不出来 → 仍保留提示行
