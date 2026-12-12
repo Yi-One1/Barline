@@ -15,11 +15,11 @@
 
 ## 下载
 
-最新版本：[v2.2.0](https://github.com/Yi-One1/Barline/releases/tag/v2.2.0) · [全部版本](https://github.com/Yi-One1/Barline/releases)
+最新版本：[v2.2.1](https://github.com/Yi-One1/Barline/releases/tag/v2.2.1) · [全部版本](https://github.com/Yi-One1/Barline/releases)
 
-- **安装版（推荐）**：`Barline-v2.2.0-setup.exe`。按用户安装，无需管理员；带开始菜单、卸载项和可选桌面快捷方式，支持在「设置 → 关于」里检查更新并一键升级。
-- **便携版**：`Barline-v2.2.0-portable.exe`。双击即用，不写安装/卸载注册表项；开机自启默认开启，会在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入一项，可在设置中关闭。发现新版本只打开发布页，不自动替换。
-- 旧版兼容：Release 另附 `Barline_v2.2.0_setup.exe`，仅供 v2.0.0 及更早安装版自动更新使用。
+- **安装版（推荐）**：`Barline-v2.2.1-setup.exe`。按用户安装，无需管理员；带开始菜单、卸载项和可选桌面快捷方式，支持在「设置 → 关于」里检查更新并一键升级。
+- **便携版**：`Barline-v2.2.1-portable.exe`。双击即用，不写安装/卸载注册表项；开机自启默认开启，会在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入一项，可在设置中关闭。发现新版本只打开发布页，不自动替换。
+- 旧版兼容：Release 另附 `Barline_v2.2.1_setup.exe`，仅供 v2.0.0 及更早安装版自动更新使用。
 
 ## 界面
 
@@ -27,7 +27,7 @@
   <img src="assets/screenshots/settings.png" alt="曲栏 Barline 设置页" width="760">
 </p>
 
-<p align="center"><sub>主界面（设置页）。截图基于 v1.19.0；当前版本已更新音量页与歌词控件，整体布局不变。</sub></p>
+<p align="center"><sub>主界面（设置页）。截图基于 v1.19.0；当前版本布局不变，音量页与筛选文案有更新。</sub></p>
 
 ## 功能
 
@@ -76,7 +76,7 @@
 
 - 安装版为 per-user 安装，不需要管理员权限；安装最后一步可创建桌面快捷方式。
 - 便携版不写注册表；配置、数据、日志、歌词下载和更新包默认都在 exe 同级，C 盘不产生日志与更新包堆积。
-- v2.2.0 / v2.1.0 / v2.0.0 的配置格式同为 v3，可直接覆盖升级，无需迁移。
+- v2.0.0 起配置格式为 v3，v2.2.1 / v2.2.0 / v2.1.0 可直接覆盖升级，无需迁移。
 - 从 v1.x 升级会自动迁移配置和歌词目录；**不建议降级到 v1.23.0 或更早**，旧版本读不懂 v3 的歌词目录格式。
 - 自动更新仅对安装版生效；更新包经 GitHub Release digest 校验后才执行。
 

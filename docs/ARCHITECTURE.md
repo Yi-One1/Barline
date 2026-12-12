@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档 | `docs/ARCHITECTURE.md` |
-| 版本 | 文档基线 v1.0；2026-12-11 同步至产品 **v2.2.0**（v2.0.0 绿色化 / 歌词目录双类型 / 拖拽排序；v2.1.0 歌词页两档读取顺序与索引缓存；v2.2.0 当前播放器会话音量、音量胶囊、未知播放器自动识别、名单别名；详见 `progress.md`） |
+| 版本 | 文档基线 v1.0；2026-12-12 同步至产品 **v2.2.1**（v2.0–v2.1 见历史；v2.2.0 当前播放器音量、音量胶囊、未知播放器识别、名单别名；v2.2.1 删除筛选模式说明、修复托盘态封面唤醒；详见 `progress.md`） |
 | 作者 | 高见远（架构师） |
 | 上游输入 | `docs/PRD.md`（543 行 / 30 条需求 / P0 16 条） |
 | 下游产出 | `docs/TASKS.md`（20 个任务 / 5 个里程碑） |
@@ -2260,7 +2260,7 @@ TIMER_CLICK 到点 → 若 pending_click 且未收到第二次 DOWN → 执行�
 
 这保证双击不会触发两次单击，且双击本身无动作（PRD 明确"双击不绑定任何动作"）。
 
-**封面例外（v2.2.x 提速）**：封面单击不排 250ms 队，`on_up` 立即派发 `ClickCover`；`Interaction` 用 `last_cover_click: Option<Instant>` 吞掉 250ms 内的第二下（封面双击无定义动作），避免开两次。四个按钮仍走上面的 `TIMER_CLICK` 判定。
+**封面例外（v2.2.1 提速）**：封面单击不排 250ms 队，`on_up` 立即派发 `ClickCover`；`Interaction` 用 `last_cover_click: Option<Instant>` 吞掉 250ms 内的第二下（封面双击无定义动作），避免开两次。四个按钮仍走上面的 `TIMER_CLICK` 判定。
 
 ---
 
@@ -3137,7 +3137,7 @@ Shell_NotifyIconW(NIM_ADD, &NOTIFYICONDATAW {
      PotPlayer   PotPlayerMini64.exe / PotPlayerMini.exe           → PotPlayer
      Edge        MSEdge.exe / MicrosoftEdge                        → Edge
      默认        —                                                 → 未知
-3. 激活策略（按序尝试；v2.2.x）：
+3. 激活策略（按序尝试；v2.2.1）：
    a. resolve_pids：session.process_id → 音频会话枚举 → Toolhelp 快照，去重保序；
       会话 PID 是 Electron 且已有主窗口时直接返回，跳过音频会话与快照
    b. EnumWindows 找每个 pid 的「最像主窗口」的顶层窗口（隐藏窗口也参与打分；

@@ -1,6 +1,6 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
-> 最后更新：2026-12-11 ｜ 当前分支：`main` ｜ 当前版本：**v2.2.0**
+> 最后更新：2026-12-12 ｜ 当前分支：`main` ｜ 当前版本：**v2.2.1**
 > 新对话先读本文件，再执行 `git status` / `git log --oneline -8` 核对现场；文档内容与源码冲突时，以源码、测试和 `git` 记录为准。
 
 ## 0. 项目速览
@@ -17,50 +17,46 @@
 
 ## 1. 当前状态
 
-### 1.1 v2.2.0：音量页、未知播放器与名单别名（2026-12-11）
+### 1.1 v2.2.1：筛选文案与托盘态封面唤醒（2026-12-12）
 
-本轮按用户需求拆成 6 组完成，均已通过用户验收：
+本轮 3 组均已完成并通过用户真人验收：
 
 | 组 | 内容 | 关键改动 |
 | --- | --- | --- |
-| G1 | 「当前播放器」会话音量恢复 | 会话匹配改为直接 `ctrl.cast::<ISimpleAudioVolume>()`，不再绕 `GetSessionIdentifier` 的 GUID；拆掉 Config / 桥接层对 `current_player` 的强制归一回退；音量页「调节范围」改为两档分段控件。 |
-| G2 | 移除「提示停留」设置项 | 固定 **1.5 秒**（`ui::interaction::VOLUME_HUD_MS`）；删除页面行、配置字段 `volume.hud_ms`、桥接分支；旧 `config.json` 带该键时按未知字段忽略。 |
-| G3 | 音量提示与进度条分离 | HUD 改为右上角独立小胶囊（喇叭图标 + 百分比，64×16 DIP）；进度条**永远**只画歌曲进度，不再被音量状态借用。`TextFormats` 增加图标字体格式（Fluent Icons / MDL2 回退）。 |
-| G4 | 未知播放器自动识别 | 四级回退：名单/进程名 → 窗口 `System.AppUserModel.ID` 反查（`media/appid.rs`，缓存 30s）→ 全进程 AUMID 扫描 / 会话标识比对 → **唯一出声兜底**（`GetPeakValue ≥ 0.003`，仅播放中、且只有一个进程在响）。 |
-| G5 | 名单条目别名 | 新增 `media.aliases`（进程名 → 自定义名）；单击名单/检测行里的名字原地编辑，Enter/失焦保存、Esc 取消，**不新增按钮**；别名只影响显示，40 字 / 200 条上限，恢复默认清空。 |
-| G6 | 音量默认范围 | 新装与「恢复默认设置」默认「当前播放器」；已有配置保留原值。 |
+| G1 | 删除「媒体筛选 → 筛选方式」下两段模式说明小字 | 删除 `#filter-mode-desc` DOM、`renderFilterMode()` 赋值、中英 `filter.mode.desc.*` 词条；保留「使用名单」标签、分段控件、顶部说明与空名单提示。`src/settings/assets.rs` 新增锁定测试。 |
+| G2 | 托盘隐藏态通用唤醒 | 不再维护应用白名单；Electron 隐藏窗口不再外部 `ShowWindow`（Chromium 输入管线会留在隐藏态，窗口可见但整窗点不动），改走应用自身通道。 |
+| G3 | 托盘态唤醒提速与精简 | 最终只保留 Electron 托盘宿主消息：`WM_APP+1` / `WM_LBUTTONDOWN`，`wParam` 用 `Shell_NotifyIconGetRect` **现场探测**的图标 id（用户机器上是 3，不是 2）；删除 `second-instance` 重启自身、`SendInput` 点托盘图标、2..64 固定遍历与全量窗口轮询。封面单击不再排 250ms 队，立即派发；250ms 内第二下吞掉。 |
 
 **关键语义（排障先看这里）**
 
-- 音量范围两档：`system` / `current_player`；默认 `current_player`（新装 / 恢复默认）。
-- 当前播放器找不到可接管会话时：**不动作、不弹 HUD、不动系统音量**。
-- 音量 HUD 固定 1.5s；连续滚轮重置计时；HUD 不再影响进度条高度、填充与拖动圆点。
-- 未知播放器识别失败时，日志会列出候选：`进程名(pid,peak=...,aumid=...)`；多条候选同时出声时拒绝猜测。
-- **显示名（品牌名）仍只来自静态表**：Windows 不提供 AUMID→品牌接口，LX Music 的版本信息也只有 `lx-music-desktop`。表外应用显示「未知播放器」，但音量链路照常工作。
-- 别名只影响设置页显示，不参与筛选，也不改变小组件上的品牌名。
+- 托盘隐藏的 Electron 播放器（LX Music、汽水音乐）：只有一条通道——向 `Electron_NotifyIconHostWindow` 发 `WM_APP+1` / `WM_LBUTTONDOWN`，等价于点托盘图标，不动鼠标；正常约 20ms，最多等 600ms。
+- **不要写死托盘图标 id**：Electron `kBaseIconId=2` 只是起点，应用可能先注册别的图标；用户机器实测为 3。写死 2 会 600ms 超时，再落到托盘点击会误开折叠面板。
+- **不要模拟点击托盘图标**：图标在折叠区时 `Shell_NotifyIconGetRect` 可能返回折叠区矩形，点击会打开隐藏托盘面板；该通道已删除。
+- 非 Electron 隐藏窗口：直接 `ShowWindow` + 前台轮换，这是它本来的正确路径。
+- 封面单击立即生效；四按钮仍保留 250ms 单击判定；封面双击无定义动作。
+- G1 只删视觉说明小字，不改黑/白名单判定语义。
 
-### 1.2 v2.1.0 基线（已发布）
+### 1.2 v2.2.0 基线（已发布）
 
-- tag `v2.1.0` → `49da654`；Release：`https://github.com/Yi-One1/Barline/releases/tag/v2.1.0`。
-- 主要变更：歌词页两档读取顺序、歌词目录索引缓存、负缓存说明与文案校正。
-- v2.0.0 真实迁移已完成：旧配置已复制到安装目录，旧文件保留为 `config.json.migrated-<时间戳>.bak`；旧歌词已搬到下载目录。
+- tag `v2.2.0`；主要变更：当前播放器会话音量恢复、音量 HUD 独立胶囊、未知播放器自动识别、名单条目别名、音量默认范围。
+- v2.0.0 真实迁移已完成：旧配置复制到安装目录，旧文件保留为 `config.json.migrated-<时间戳>.bak`；旧歌词搬到下载目录。
 - 不建议降级到 v1.23.0 或更早：旧版本读不懂 `version=3` 的 `dirs`，会表现为歌词目录丢失。
 
 ### 1.3 历史版本（只记结论）
 
-v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1.14.0–v1.14.2 是图标功能中间构建物，不是有效发布包；v1.0.0、v1.1.0–v1.1.9 已不在磁盘。
+v1.0 → v2.1.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1.14.0–v1.14.2 是图标功能中间构建物，不是有效发布包；v1.0.0、v1.1.0–v1.1.9 已不在磁盘。
 
-### 1.4 v2.2.0 发布资产
+### 1.4 v2.2.1 发布资产
 
 | 资产 | 字节 | SHA-256 |
 | --- | ---: | --- |
-| `Barline-v2.2.0-setup.exe`（主安装包） | 621,740 | `4434F601891FFC850F357186E8141864FBDDC55618D8F83E83BA552F36DF7DC5` |
-| `Barline-v2.2.0-portable.exe`（便携版） | 1,403,904 | `EEB4FAE88C11E67819A8205E555DD2028E48E813486BC2B461ACA808AF529A1A` |
-| `Barline_v2.2.0_setup.exe`（旧版兼容别名，与主安装包同字节） | 621,740 | 同上 |
+| `Barline-v2.2.1-setup.exe`（主安装包） | 622,458 | `32D9677AED069A1BB770E3E2E41B5D990C9B849A17C865B299AB5C5848BE4BD7` |
+| `Barline-v2.2.1-portable.exe`（便携版） | 1,405,440 | `40CE603BB7E71B1CBD0D0B75A19FBAC8CF05F1BE604A9D2C35AC0CE15D9D2F55` |
+| `Barline_v2.2.1_setup.exe`（旧版兼容别名，与主安装包同字节） | 622,458 | 同上 |
 
-- 本地 `dist\` 对应中文名：`曲栏Barline-v2.2.0-setup.exe` / `曲栏Barline-v2.2.0-portable.exe`；兼容别名是 ASCII 名。
+- 本地 `dist\` 文件名：`曲栏Barline-v2.2.1-setup.exe` / `曲栏Barline-v2.2.1-portable.exe` / `曲栏Barline_v2.2.1_setup.exe`；GitHub 会过滤中文前缀。
 - 新客户端只认连字符主资产；v2.0.0 及更早安装版靠下划线别名自动更新。
-- 发布 URL：`https://github.com/Yi-One1/Barline/releases/tag/v2.2.0`；tag `v2.2.0` 指向发布提交 `ca0a3f8`，资产名与 digest 已核对（GitHub 将中文前缀过滤为上述英文名）。
+- 发布后以 `gh release view v2.2.1 --json assets` 核对资产名与 digest；tag 指向发布提交，以 `git rev-parse v2.2.1^{commit}` 为准。
 
 ## 2. 关键决策
 
@@ -100,6 +96,8 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 17. **显示名**：品牌名只来自 `player_map` 静态表；表外应用显示「未知播放器」，不得用窗口标题 / 版本信息瞎猜。
 18. **名单别名**：`media.aliases` 键 = 归一化进程名（小写含 `.exe`），值 ≤ 40 字；只影响设置页显示，不参与筛选；恢复默认清空，`app_names` 不清。
 19. **音量默认范围**：新装 / 恢复默认 = `current_player`；已有配置保留原值。
+20. **封面单击**：立即派发 `ClickCover`，不排 250ms；`last_cover_click` 吞掉 250ms 内第二下；四按钮仍走 250ms 判定。
+21. **托盘态 Electron 唤醒**：只走 `Electron_NotifyIconHostWindow` 的 `WM_APP+1` / `WM_LBUTTONDOWN`；图标 id 用 `Shell_NotifyIconGetRect` 现场探测；不写死 id、不点托盘图标、不重启自身、不外部 `ShowWindow`。
 
 ### 2.3 已废弃 / 别重犯
 
@@ -112,6 +110,8 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 - 不把音量 HUD 改回「复用整条进度条」。
 - 不把「唯一出声」做成无条件接管：没有播放中 / 多进程出声时一律不猜。
 - 不为未知播放器做品牌名自动猜测（Windows 无接口；猜错比「未知播放器」更糟）。
+- 不写死 Electron 托盘图标 id（用户机器是 3，不是 `kBaseIconId=2`）；不模拟点击托盘图标；不恢复 `second-instance` 重启自身。
+- 不恢复「媒体筛选 → 筛选方式」下两段模式说明小字；筛选语义只保留在 README / PRD。
 
 ### 2.4 版本与发布
 
@@ -122,9 +122,9 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 - **MAJOR**：不兼容变更（配置格式不兼容、数据目录布局变更、已验收交互契约改变、最低系统要求提升）。
 - 预发布与构建元数据本项目不使用，发布即正式版。
 
-**v2.2.0 判定**：新增当前播放器会话音量、自动识别、名单别名与新配置字段，旧配置可平滑读取，无破坏性变更 → **MINOR**。
+**v2.2.1 判定**：只修托盘态封面唤醒、删除筛选页说明小字，无新配置字段、无破坏性变更 → **PATCH**。
 
-**发布资产命名（v2.1.0 起，v2.2.0 沿用）**：
+**发布资产命名（v2.1.0 起，v2.2.1 沿用）**：
 
 - 本地 `dist\` 主资产：`曲栏Barline-v<版本>-setup.exe` / `曲栏Barline-v<版本>-portable.exe`。
 - GitHub Release 主资产：`Barline-v<版本>-setup.exe` / `Barline-v<版本>-portable.exe`（中文前缀被过滤）。
@@ -133,13 +133,13 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 
 ## 3. 未完成待办
 
-### 3.1 本次收尾
+### 3.1 本次收尾（v2.2.1）
 
-- [x] 全量 `-Task test` + `-Task clippy`：**864 passed / 0 failed / 1 ignored**，clippy 0 警告。
-- [x] 文档整理：progress / README / PRD / ARCHITECTURE / DATA-STORAGE 同步 v2.2.0。
-- [x] 仓库体检后推送 `main`（文档提交 `03a11b9` + v2.2.0 提交 `ca0a3f8`）。
-- [x] 升版本 v2.2.0、打包、放 `dist\`、建 tag、发 GitHub Release；资产名与 digest 已核对。
-- [x] 清理（用户授权范围）：已删 `target\release\` 验收残留（config / data / lyrics / test-lyrics / temp）、C 盘 `%APPDATA%\Barline` 旧残留、`%TEMP%` 里 barline 测试残留与空 `.screenshots`；`dist\` 旧版本与 `target\` 构建缓存按用户选择保留未动。
+- [x] 全量 `-Task test` + `-Task clippy`：**868 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- [x] 升版本 v2.2.1（Cargo / `barline.rc` / `barline.nsi` / README / 现行文档）。
+- [x] 打包：`target\nsis\曲栏Barline-v2.2.1-setup.exe`；便携版与旧版兼容别名已放 `dist\`，字节与 SHA-256 见 §1.4。
+- [ ] 文档整理提交、仓库体检、推送 `main`。
+- [ ] 建 tag `v2.2.1`、推 tag、发 GitHub Release，并核对资产名 / digest / notes。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
@@ -148,8 +148,7 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 3. **卡顿续查**：`tick.probe` 每秒 `SHAppBarMessage` 偶发 24ms，缺真机证据不盲改。
 4. **持续「报时长不报位置」播放器守卫**：连续 N 次 `(0,D)` 视为不报位置；当前日志 0 命中。
 5. **配置导出 / 导入**：`config.json` 是唯一需要备份的文件，可做 MINOR 新功能。
-6. **汽水音乐托盘态封面激活**：CEF 隐藏后输入管线挂起，搁置；入口 `src/media/launch.rs::tray_click_activate`。
-7. **表外播放器显示进程名**：目前显示「未知播放器」；可改成显示 `xxx.exe`（更易辨认，但不是品牌名），待用户决定。
+6. **表外播放器显示进程名**：目前显示「未知播放器」；可改成显示 `xxx.exe`（更易辨认，但不是品牌名），待用户决定。
 
 ### 3.3 已裁决不再议
 
@@ -161,7 +160,7 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 
 ## 4. 测试与验收
 
-- 单测覆盖纯逻辑：布局、主题/亮度状态机、歌词清洗与择优、配置迁移、SMTC 分层节奏/退避/锚点、perf 阈值、全屏判定、限流器、抓屏统计、心跳门控、更新校验、菜单几何与动画契约、歌词目录归一化/迁移/索引缓存、音量范围/别名归一化、未知播放器识别判据（AUMID 字符串、唯一出声选择）。
+- 单测覆盖纯逻辑：布局、主题/亮度状态机、歌词清洗与择优、配置迁移、SMTC 分层节奏/退避/锚点、perf 阈值、全屏判定、限流器、抓屏统计、心跳门控、更新校验、菜单几何与动画契约、歌词目录归一化/迁移/索引缓存、音量范围/别名归一化、未知播放器识别判据（AUMID 字符串、唯一出声选择）、封面单击立即派发、Electron 托盘消息常量。
 - 渲染像素、真实热键、卡顿体感必须用户真机看；截图需先征得同意。
 - 每组交付前自己跑 `-Task test` / `-Task clippy` 并读汇总，不信自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时正常跳过。
@@ -180,6 +179,7 @@ v1.0 → v1.23.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1
 - **文件编码**：`.bat` 必须 CRLF 无 BOM；`.nsi` 必须 UTF-8 BOM（NSIS 3 读中文要求）；两者有字节级测试锁住。
 - **预览目录**：`target\release\` 可能残留验收配置/歌词靶子；预览版与正式版共用源码、不同配置根，任何迁移在预览下必须短路。
 - **未知播放器识别**：失败时日志 `会话音量：没有匹配的音频会话（…候选=[进程名(pid,peak=…,aumid=…)]）`。LX Music 案例：AUMID `cn.toside.music.desktop`、进程 `lx-music-desktop.exe`、窗口无 AUMID、进程 AUMID 接口返回无身份，最终靠「唯一出声」接管；品牌名另靠静态表。
+- **托盘唤醒**：日志看 `点击封面 → 激活结果=… 耗时=…ms`。成功应为 `tray-message`、`uID=3`、约 20ms；若 `tray-message` 超时，先核对 `uID` 是否现场探测到、主窗口是否真的从隐藏变可见；**不要**改回写死 2 或点托盘图标。
 
 ## 6. 文档地图
 
