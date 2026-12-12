@@ -1270,14 +1270,10 @@ pub mod limits {
     pub const TRAY_GAP: f32 = 8.0;
     /// 信息区最小宽度（逻辑像素；v1.1.1：信息区宽 = max(歌名+歌手自然宽, 此值)）
     pub const LYRIC_W: f32 = 160.0;
-    /// 上行 / 下行行高（逻辑像素；48px 条带 = 2 + 22 + 22 + 2）
-    pub const LYRIC_LINE_H: f32 = 22.0;
-    /// 上下行边距（逻辑像素）
-    pub const LYRIC_PAD: f32 = 2.0;
+    /// 上行 / 下行行高（逻辑像素；48px 条带 = 8 + 16 + 16 + 8，文字块与 32px 封面同高）
+    pub const LYRIC_LINE_H: f32 = 16.0;
     /// 上行内歌名与歌手名的横向间隔（逻辑像素）
     pub const TITLE_ARTIST_GAP: f32 = 6.0;
-    /// 下行歌词相对行位整体上移量（逻辑像素，v1.1.2：靠近歌名行但不贴死）
-    pub const LYRIC_LIFT: f32 = 1.5;
     /// 长歌词滚动（跑马灯）：两端停留时长（秒）/ 匀速速度（像素每秒）
     pub const MARQUEE_HOLD_SECS: f32 = 1.5;
     pub const MARQUEE_SPEED_PX: f32 = 30.0;
@@ -3052,7 +3048,8 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 ### 13.22 本轮：Fluent 字体统一（v2.3.0）
 
 - **单一 UI 家族**：`Segoe UI Variable`，按字号取光学尺寸——≤12px `Small`、13–18px `Text`、≥20px `Display`；历史 `Segoe UI` 只作 Win10 回退，不参与设计。
-- **字号梯度**：正文 14/20、说明 12/16、页标题 20/28/600、组标题 14/20/600；字重只保留 Regular 400 / Semibold 600。小组件 48px 高度不变：标题 14px、歌手 / 歌词 12px（歌词不得大于歌手）、HUD 12px；托盘菜单文字 14px、图标 15px。
+- **字号梯度**：正文 14/20、说明 12/16、页标题 20/28/600、组标题 14/20/600；字重只保留 Regular 400 / Semibold 600。小组件 48px 高度不变：歌名 / 歌手 / 歌词 / HUD 统一 12px，歌名与歌词 600、歌手 400；托盘菜单文字 14px、图标 15px。
+- **小组件垂直对齐（v2.3.0）**：两行各 16px（合计 32px = 封面高度），歌名行上沿贴封面顶、歌词行下沿贴封面底；封面、文字块、三键中心线均为条带高度一半。歌词不再上移，`LYRIC_LIFT` 已删除；进度条是独立状态指示，仍贴条带底部。
 - **等宽**：`Cascadia Mono` → `Consolas`，只用于路径、进程名、快捷键键帽；名单行中文回到 UI 字体，不再整行继承 Consolas。
 - **图标**：`Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级，删除 `Segoe UI Symbol` 第三级。
 - **实现**：设置页 CSS 变量 `--font-small` / `--font` / `--font-display` / `--font-mono`；DirectWrite `TextFormats` 按 Small / Text 创建，缺失时只回退一次 `Segoe UI`；构建期图标预览页同步字体栈。

@@ -38,12 +38,10 @@ pub mod limits {
     /// 歌词区最小宽度（逻辑像素；v1.1.1：信息区宽 = max(歌名+歌手自然宽, 此值)，
     /// 歌词开关过渡动画把信息区最小宽在 0 ↔ 此值之间插值）
     pub const LYRIC_W: f32 = 160.0;
-    /// 歌词区单行矩形高度（逻辑像素；48px 条带 = 2 + 22 + 22 + 2，上行歌名歌手、下行歌词）
-    pub const LYRIC_LINE_H: f32 = 22.0;
+    /// 上行 / 下行行高（逻辑像素；48px 条带 = 8 + 16 + 16 + 8，文字块与 32px 封面同高）
+    pub const LYRIC_LINE_H: f32 = 16.0;
     /// 上行内歌名与歌手名的横向间隔（逻辑像素）
     pub const TITLE_ARTIST_GAP: f32 = 6.0;
-    /// 下行歌词相对行矩形中心的整体上移量（逻辑像素，v1.1.3：再上移 2px，累计 3.5px）
-    pub const LYRIC_LIFT: f32 = 3.5;
     /// 长歌词滚动（跑马灯）：滚动窗口低于该值（秒）不滚，只显示行首（v1.1.4）。
     /// 窗口太短的行在窗口内匀速滚完全程会快到看不清，宁可只显示行首。
     pub const MARQUEE_MIN_WINDOW_SECS: f32 = 1.5;
@@ -136,8 +134,8 @@ pub mod limits {
     pub const BTN_HIT: f32 = 28.0;
     /// 按钮间距
     pub const BTN_GAP: f32 = 6.0;
-    /// 歌名字号（Fluent 正文 14px，Text 光学尺寸）
-    pub const TITLE_PX: f32 = 14.0;
+    /// 歌名字号（12px，与歌手/歌词同档；靠 600 字重保持主导，不再用 14px 压行高）
+    pub const TITLE_PX: f32 = 12.0;
     /// 歌手字号（Fluent 说明 12px，Small 光学尺寸）
     pub const ARTIST_PX: f32 = 12.0;
     /// 歌词字号（与歌手同档 12px，靠 600 字重区分；比 14px 多显示约 15% 字符）
@@ -595,15 +593,16 @@ mod tests {
     }
 
     /// **v2.3.0 字体统一**：小组件按 Fluent 正文 / 说明两档字号，
-    /// 标题 14，歌手与歌词同档 12（歌词靠 600 字重区分）；48px 条带高度不变。
+    /// 小组件歌名 / 歌手 / 歌词统一 12px（歌名与歌词 600、歌手 400）；48px 条带高度不变。
     #[test]
     fn widget_type_ramp_matches_fluent() {
-        assert_eq!(limits::TITLE_PX, 14.0);
+        assert_eq!(limits::TITLE_PX, 12.0);
         assert_eq!(limits::ARTIST_PX, 12.0);
         assert_eq!(limits::LYRIC_PX, 12.0);
         assert_eq!(limits::HUD_PX, 12.0);
+        // 小组件内部不再用三档字号；标题/歌词靠 600、歌手靠 400 区分层级。
+        assert_eq!(limits::TITLE_PX, limits::ARTIST_PX);
         assert_eq!(limits::LYRIC_PX, limits::ARTIST_PX);
-        assert!(limits::ARTIST_PX < limits::TITLE_PX);
     }
 
     /// **v1.19.0 / G4 需求 12、14**：通用页两个新默认值。

@@ -11,17 +11,23 @@
 //! 当任务栏在左右两侧时，逻辑坐标仍是「水平布局」，由渲染层施加旋转变换
 //! （§10.4，M4/T18 实现）；本模块只负责水平语义的长边/短边。
 //!
-//! ## v1.1.2：紧凑排列 + 歌词行上移
+//! ## v2.3.0：两行文字块与封面同高
+//!
+//! 32px 封面的上下沿就是两行文字块的上下沿：上行（歌名+歌手）16px，
+//! 下行（歌词）16px，合计 32px，整体在条带里垂直居中。歌词不再上移，
+//! 封面、文字块、三键的中心线统一落在条带高度的一半。
+//!
+//! ## v1.1.2：紧凑排列
 //!
 //! 歌名/歌手**紧凑排列**（歌手左缘 = 歌名右缘 + 固定间隔，不再从右端锚定；
-//! 只有紧凑总宽超出信息区上限才截断）。下行歌词整体上移 [`limits::LYRIC_LIFT`]。
-//! 长歌词滚动（跑马灯）的时间状态机在 `painter` 侧，布局只提供视口矩形。
+//! 只有紧凑总宽超出信息区上限才截断）。长歌词滚动（跑马灯）的时间状态机在
+//! `painter` 侧，布局只提供视口矩形。
 //!
-//! ## v1.1.1：单行大字歌词 + 歌手名右侧
+//! ## v1.1.1：两行歌词 + 歌手名右侧
 //!
 //! 小组件**高度恒等于任务栏条带厚度**（歌词开/关都不变）。信息区分两行：
 //! **上行 = 歌名 + 歌手名（同排横向，歌手紧跟歌名右侧）**，
-//! **下行 = 单行歌词**（只画当前行，逐字扫光，字号尽量大）。
+//! **下行 = 单行歌词**（只画当前行，逐字扫光，v2.3.0 起统一 12px）。
 //! 信息区宽 = max(歌名+歌手自然宽, 歌词最小宽 160px)，随开关动画插值；
 //! v1.1 的「右侧 160px 歌词块 + 双行压缩」方案自 v1.1.1 起作废。
 //!
@@ -377,9 +383,9 @@ pub fn compute_full(
     let ph = limits::PROGRESS_H_HOVER * s;
     let progress = RectF::new(pad, (mh - ph - 2.0 * s).max(0.0), (w - pad * 2.0).max(1.0), ph);
 
-    // ---- 两行结构（48px = 2 + 22 + 22 + 2 @100% DPI）----
+    // ---- 两行结构（48px = 8 + 16 + 16 + 8 @100% DPI）----
     // 上行：歌名 + 歌手名（同排横向）；下行：单行歌词。
-    // 行高随条带厚度自适应收缩（每行 ≤ 厚度一半），保证任何厚度下都不出条带。
+    // 两行合计 32px = 封面高度，行块上下沿与封面上下沿对齐；行高随条带厚度自适应收缩。
     let row_h = (limits::LYRIC_LINE_H * s).min((mh * 0.5).max(1.0));
     let row1_y = ((mh - row_h * 2.0) * 0.5).max(0.0);
     let row2_y = row1_y + row_h;
@@ -412,13 +418,11 @@ pub fn compute_full(
     );
 
     // 下行单行歌词（v1.1.1：不再有下一行预览）。
-    // v1.1.2：整体上移 LYRIC_LIFT，视觉靠近歌名行但不贴死；矩形上移后底部
-    // 仍留在条带内（bottom 只会更小）。
+    // v2.3.0：歌词行紧接上行，底边与封面底边对齐，不再上移。
     let lyric_cur = if form == WidgetForm::Compact || lyric_w_px < 1.0 {
         RectF::EMPTY
     } else {
-        let y = (row2_y - limits::LYRIC_LIFT * s).max(0.0);
-        RectF::new(text_x, y, info, row_h)
+        RectF::new(text_x, row2_y, info, row_h)
     };
 
     // 命中区：按钮本身就是 28×28（≥ HIT_MIN），封面可能只有 32（也 ≥ 28），
@@ -693,13 +697,14 @@ mod tests {
                 // 进度条在主行内
                 assert!(l.progress.bottom() <= l.main_row.bottom() + 0.01);
 
-                // v1.1.1：歌词在歌名/歌手行**下方**（v1.1.2 允许上移 LYRIC_LIFT 的重叠），不出条带
+                // v2.3.0：歌词行紧接歌名/歌手行下方，不与上行重叠，也不出条带
                 if form == WidgetForm::Lyric {
                     assert!(l.lyric_cur.w > 0.0, "歌词行必须有宽度");
                     assert!(
-                        l.lyric_cur.y
-                            >= l.title.bottom() - limits::LYRIC_LIFT * scale - 0.01,
-                        "歌词行上移不得超过 LYRIC_LIFT"
+                        (l.lyric_cur.y - l.title.bottom()).abs() < 0.01,
+                        "歌词行必须紧接上行（y={}, title.bottom={}）",
+                        l.lyric_cur.y,
+                        l.title.bottom()
                     );
                     assert!(
                         l.lyric_cur.bottom() <= l.main_row.bottom() + 0.01,
@@ -725,7 +730,7 @@ mod tests {
         }
     }
 
-    /// v1.1.1 两行结构：上行歌名+歌手（y=2..24），下行歌词（y=24..46），
+    /// v2.3.0 两行结构：文字块 32px，上下沿与 32px 封面齐平，
     /// 高度恒为条带厚度，歌词行压在条带内。
     #[test]
     fn bottom_edge_keeps_main_row_on_the_taskbar_strip() {
@@ -736,11 +741,11 @@ mod tests {
         assert!(l.cover.y >= 0.0 && l.cover.bottom() <= 48.0, "封面必须落在任务栏条带内");
         assert!(l.btn_toggle.y >= 0.0 && l.btn_toggle.bottom() <= 48.0, "按钮必须落在任务栏条带内");
         assert!(l.progress.y >= 0.0 && l.progress.bottom() <= 48.0, "进度条必须落在任务栏条带内");
-        // 上行（歌名 + 歌手）与下行（歌词）：y = 2 与 24−LYRIC_LIFT（v1.1.3 累计上移 3.5px）
-        assert!((l.title.y - 2.0).abs() < 0.001, "title.y = {}", l.title.y);
-        assert!((l.artist.y - 2.0).abs() < 0.001, "artist.y = {}", l.artist.y);
-        assert!((l.lyric_cur.y - (24.0 - limits::LYRIC_LIFT)).abs() < 0.001, "lyric_cur.y = {}", l.lyric_cur.y);
-        assert!((l.lyric_cur.bottom() - (46.0 - limits::LYRIC_LIFT)).abs() < 0.001);
+        // 48px = 8 + 16 + 16 + 8：标题上沿 = 封面上沿，歌词下沿 = 封面下沿
+        assert!((l.title.y - l.cover.y).abs() < 0.001, "title.y = {}", l.title.y);
+        assert!((l.artist.y - l.cover.y).abs() < 0.001, "artist.y = {}", l.artist.y);
+        assert!((l.lyric_cur.y - 24.0).abs() < 0.001, "lyric_cur.y = {}", l.lyric_cur.y);
+        assert!((l.lyric_cur.bottom() - l.cover.bottom()).abs() < 0.001);
         assert!((l.lyric_cur.w - 160.0).abs() < 0.001, "lyric_cur.w = {}", l.lyric_cur.w);
     }
 
@@ -750,7 +755,8 @@ mod tests {
         let l = compute_full(TaskbarEdge::Top, WidgetForm::Lyric, 1.0, 48, 0.0, 0.0, WidgetForm::Lyric.lyric_w());
         assert!(l.main_row.y.abs() < 0.001);
         assert!((l.main_row.bottom() - 48.0).abs() < 0.001);
-        assert!((l.lyric_cur.y - (24.0 - limits::LYRIC_LIFT)).abs() < 0.001);
+        assert!((l.lyric_cur.y - 24.0).abs() < 0.001);
+        assert!((l.lyric_cur.bottom() - l.cover.bottom()).abs() < 0.001);
         assert!(l.lyric_cur.bottom() <= 48.0, "歌词行不得超出条带");
     }
 
@@ -796,13 +802,35 @@ mod tests {
         assert!(l.artist.w >= 40.3);
     }
 
-    /// 歌词行上移量（v1.1.2）：y = 行位 − LYRIC_LIFT，底部仍在条带内。
+    /// v2.3.0：封面、两行文字块、三键共用同一条垂直中心线；
+    /// 文字块上下沿与封面上下沿对齐，歌词紧接上行。
     #[test]
-    fn lyric_row_is_lifted_toward_title_row() {
-        let l = compute_full(TaskbarEdge::Bottom, WidgetForm::Lyric, 1.0, 48, 0.0, 0.0, WidgetForm::Lyric.lyric_w());
-        assert!((l.lyric_cur.y - (24.0 - limits::LYRIC_LIFT)).abs() < 0.001);
-        assert!(l.lyric_cur.bottom() <= 48.0);
-        assert!(l.lyric_cur.y >= l.title.y + l.title.h - limits::LYRIC_LIFT - 0.01);
+    fn cover_text_block_and_buttons_share_the_centerline() {
+        for (scale, bar) in [(1.0f32, 48i32), (1.25, 60), (1.5, 72), (2.0, 96)] {
+            let l = compute_full(
+                TaskbarEdge::Bottom,
+                WidgetForm::Lyric,
+                scale,
+                bar,
+                120.0,
+                60.0,
+                WidgetForm::Lyric.lyric_w(),
+            );
+            let mid = l.height as f32 / 2.0;
+            let (_, cover_cy) = l.cover.center();
+            let (_, btn_cy) = l.btn_toggle.center();
+            let text_cy = (l.title.y + l.lyric_cur.bottom()) / 2.0;
+
+            assert!((cover_cy - mid).abs() < 0.01, "scale={scale}: 封面中心 {cover_cy} ≠ {mid}");
+            assert!((btn_cy - mid).abs() < 0.01, "scale={scale}: 按钮中心 {btn_cy} ≠ {mid}");
+            assert!((text_cy - mid).abs() < 0.01, "scale={scale}: 文字块中心 {text_cy} ≠ {mid}");
+            assert!((l.title.y - l.cover.y).abs() < 0.01, "scale={scale}: 歌名上沿未对齐封面上沿");
+            assert!(
+                (l.lyric_cur.bottom() - l.cover.bottom()).abs() < 0.01,
+                "scale={scale}: 歌词下沿未对齐封面下沿"
+            );
+            assert!((l.lyric_cur.y - l.title.bottom()).abs() < 0.01, "scale={scale}: 歌词未紧接上行");
+        }
     }
 
     /// 紧凑形态（无歌词）两种方位下主行都从 0 开始，高度 = 任务栏厚度。
@@ -855,16 +883,16 @@ mod tests {
         assert!((open.lyric_cur.w - 160.0).abs() < 0.001);
     }
 
-    /// v1.1.1 布局：上行 = 歌名 + 歌手（歌名右侧），下行 = 单行歌词，无下一行。
+    /// v2.3.0 布局：上行 = 歌名 + 歌手（歌名右侧），下行 = 单行歌词，无下一行。
     #[test]
     fn lyric_row_sits_below_title_and_artist_row() {
         let l = compute_full(TaskbarEdge::Bottom, WidgetForm::Lyric, 1.0, 48, 120.0, 60.0, WidgetForm::Lyric.lyric_w());
         // 歌手紧跟歌名右侧（v1.1.2 紧凑排列）
         assert!(l.artist.x >= l.title.right(), "歌手必须在歌名右侧");
         assert!(l.artist.w > 0.0, "有歌手名时歌手区必须有宽度");
-        // 歌词行在两行文本的下方（允许 LYRIC_LIFT 上移）
-        assert!(l.lyric_cur.y >= l.title.bottom() - limits::LYRIC_LIFT - 0.01);
-        assert!(l.lyric_cur.y >= l.artist.bottom() - limits::LYRIC_LIFT - 0.01);
+        // 歌词行紧接上行，不重叠
+        assert!((l.lyric_cur.y - l.title.bottom()).abs() < 0.01);
+        assert!((l.lyric_cur.y - l.artist.bottom()).abs() < 0.01);
         assert!(!l.lyric_cur.is_empty());
     }
 

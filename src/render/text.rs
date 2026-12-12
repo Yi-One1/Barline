@@ -49,7 +49,7 @@ pub enum TextKind {
 ///
 /// 只在 DPI / 尺寸变化时重建（`Renderer::ensure` 里做），不在渲染热路径创建。
 pub struct TextFormats {
-    /// 歌名：14px SemiBold（Text 光学尺寸）
+    /// 歌名：12px SemiBold（Small 光学尺寸，与歌手/歌词同档）
     pub title: IDWriteTextFormat,
     /// 歌手：12px Regular @ 60% 不透明度（alpha 在 painter 里给，Small 光学尺寸）
     pub artist: IDWriteTextFormat,
@@ -67,7 +67,7 @@ impl TextFormats {
         let s = if scale > 0.0 { scale } else { 1.0 };
         let title = create(
             dwrite,
-            FONT_FAMILY,
+            FONT_FAMILY_SMALL,
             limits::TITLE_PX * s,
             DWRITE_FONT_WEIGHT_SEMI_BOLD,
             DWRITE_TEXT_ALIGNMENT_LEADING,
