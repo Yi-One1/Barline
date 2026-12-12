@@ -911,22 +911,23 @@ mod tests {
         );
 
         // ② 三个胶囊：固定高度 + flex 双向居中 + UI 字体 + line-height:1
-        //    + 亚像素光学补偿（墨迹重心与盒子中心不是一回事，实测值见下方注释）
+        //    + 亚像素光学补偿（12px Small 的中文墨迹中心比盒中心低 0.5~1px；
+        //      统一用 1px 下内边距上移 0.5px，dir-tag 同时回到水平对称）
         for (selector, height, padding) in [
             (
                 ".list .item .item-title .badge",
                 "height: 18px",
-                "padding: 0.5px 7px 0;",
+                "padding: 0 7px 1px;",
             ),
             (
                 ".list .item .dir-tag",
                 "height: 18px",
-                "padding: 1px 7.5px 0 6.5px;",
+                "padding: 0 7px 1px;",
             ),
             (
                 ".update-pill",
                 "height: 20px",
-                "padding: 0 7.5px 0 8.5px;",
+                "padding: 0 7.5px 1px 8.5px;",
             ),
         ] {
             let css = block(selector);

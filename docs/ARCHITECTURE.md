@@ -3033,7 +3033,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **落盘键**：`lyrics.dirs_reorder`，value = 按新顺序排列的**解析后绝对路径**数组（前端不拼路径，直接用 `state.lyricsDirs` 给的 `path`）。
 - **重排规则**（`LyricsConfig::reorder_dirs`）：按 order 逐个取走当前存在的目录；未点名的目录保持原相对顺序追加到末尾（不丢目录）；未知路径 / 空串 / 重复项忽略；最后照例 `normalize_dirs()`，下载目录仍唯一、多余下载降级为本地。顺序即 `locate::search_dirs` 的搜索优先级。
 - **生效时机**：与 `lyrics.local_first` 一致——**切歌生效**，不强制重查当前曲目（避免为一次拖动打断正在唱的歌词）。
-- **胶囊文字居中**：`.badge` / `.dir-tag` / `.update-pill` 统一固定高度 + flex 双向居中 + UI 字体 + `line-height:1`；盒模型居中后仍有字形墨迹重心差（各文案 -0.25～-0.95px），再用亚像素 padding 做光学补偿（`.badge` `0.5px 7px 0`、`.dir-tag` `1px 7.5px 0 6.5px`、`.update-pill` `0 7.5px 0 8.5px`），实测收敛到 ±0.25px（`update-pill` ±0.45px）。
+- **胶囊文字居中**：`.badge` / `.dir-tag` / `.update-pill` 统一固定高度 + flex 双向居中 + UI 字体 + `line-height:1`。v2.3.0 改用 12px `Small` 后，中文墨迹中心比 14px 正文低约 0.5px；旧版按 10.5/11.5px 字体写的“上 0.5 / 上 1”会把文字继续往下推，已改为下内边距上移：`.badge` / `.dir-tag` `0 7px 1px`、`.update-pill` `0 7.5px 1px 8.5px`。实测三者墨迹中心与 14px 行标签齐平。
 - **测试**：`reorder_dirs_follows_given_order`、`reorder_dirs_ignores_unknown_and_missing`、`reorder_dirs_keeps_single_download`、`dirs_reorder_is_accepted_and_preserves_order`、`lyrics_dirs_drag_is_wired`。
 
 ### 13.21 本轮：歌词目录索引缓存
@@ -3056,6 +3056,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **等宽**：`Cascadia Mono` → `Consolas`，只用于路径、进程名、快捷键键帽；名单行中文回到 UI 字体，不再整行继承 Consolas。
 - **图标**：`Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级，删除 `Segoe UI Symbol` 第三级。
 - **实现**：设置页 CSS 变量 `--font-small` / `--font` / `--font-display` / `--font-mono`；DirectWrite `TextFormats` 按 Small / Text 创建，缺失时只回退一次 `Segoe UI`；构建期图标预览页同步字体栈。
+- **排版回归检查**：在 720×520（最小窗）与 1000×720 两种尺寸、中英文两套文案下逐行量 DOM。行标签与右侧控件的垂直中心差 ≤1px，无文字溢出、控件重叠、固定高度裁切；唯一发现是胶囊标签沿用旧字体的上内边距，已按 12px `Small` 实测改为下内边距（见 §13.20）。
 - **测试**：`fluent_font_tokens_and_type_ramp_are_locked`、`widget_type_ramp_matches_fluent`、`menu_type_and_icon_chain_are_fluent`。
 
 ---

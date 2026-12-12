@@ -162,9 +162,10 @@ input[type="text"]:focus-visible { outline: none; }
 .titlebar-update[hidden] { display: none; }
 .update-pill {
   height: 20px;
-  /* G5 返工#2：光学居中。实测文字墨迹偏左约 0.95px；
-     左 8.5 / 右 7.5（总宽不变）把文字右移 0.5px，中英两版都落在 ±0.5px 内。 */
-  padding: 0 7.5px 0 8.5px; border-radius: 999px;
+  /* 光学居中（按 12px Small 实测）：中文墨迹中心比盒中心低 0.5px；
+     下 1 / 上 0 把文字上移 0.5px。水平仍按中英混排的墨迹偏移，
+     左 8.5 / 右 7.5 右移 0.5px。 */
+  padding: 0 7.5px 1px 8.5px; border-radius: 999px;
   display: inline-flex; align-items: center; justify-content: center;
   font-family: var(--font-small); font-size: 12px; font-weight: 600; line-height: 1;
   white-space: nowrap; text-align: center;
@@ -586,9 +587,9 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 .list .item .item-title .badge {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
   height: 18px;
-  /* G5 返工#2：光学居中。盒子已居中，但中文墨迹重心实测略低 0.25px；
-     上 0.5 / 下 0（border-box）把文字下移 0.25px，墨迹中心回到胶囊中心。 */
-  padding: 0.5px 7px 0; border-radius: 999px;
+  /* 光学居中（按 12px Small 实测）：原始墨迹中心比盒中心低 0.5px；旧样式的“上 0.5”
+     又把它下移 0.25px。改为“下 1 / 上 0”：抵消旧下移，再上移 0.5px，正好回中。 */
+  padding: 0 7px 1px; border-radius: 999px;
   font-family: var(--font-small); font-size: 12px; font-weight: 600; line-height: 1;
   white-space: nowrap; text-align: center;
   color: var(--accent-text);
@@ -621,9 +622,9 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 .list .item .dir-tag {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
   height: 18px;
-  /* G5 返工#2：光学居中。实测「本地/下载」墨迹偏高 0.25～0.75px、偏右 0.25～0.75px；
-     上 1 / 下 0 下移 0.5px，左 6.5 / 右 7.5 左移 0.5px，两侧误差都收到 ±0.25px。 */
-  padding: 1px 7.5px 0 6.5px; border-radius: 999px;
+  /* 光学居中（按 12px Small 实测）：原始墨迹中心比盒中心低 0.5px；旧样式的“上 1”
+     把它下移到低 1px，且左 6.5 / 右 7.5 让文字左偏 0.5px。改为“下 1 / 上 0 + 水平 7/7”回中。 */
+  padding: 0 7px 1px; border-radius: 999px;
   font-family: var(--font-small); font-size: 12px; font-weight: 600; line-height: 1;
   white-space: nowrap; text-align: center;
 }
