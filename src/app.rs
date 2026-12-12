@@ -2946,8 +2946,13 @@ impl App {
                 vec![Effect::Media(MediaCommand::Next), Effect::Redraw]
             }
             WidgetInput::ClickCover => {
+                let started = std::time::Instant::now();
                 let activation = media::launch::activate_player(&self.state.playing.session);
-                crate::log_info!("点击封面 → 激活结果={}", activation.as_str());
+                crate::log_info!(
+                    "点击封面 → 激活结果={} 耗时={}ms",
+                    activation.as_str(),
+                    started.elapsed().as_millis()
+                );
                 Vec::new()
             }
             WidgetInput::SeekBegin => {

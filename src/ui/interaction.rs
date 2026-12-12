@@ -21,10 +21,10 @@
 //!    （是否真去打开设置由 App 侧按开关决定）。四个按钮、封面、进度条的
 //!    双击语义**一个字都没变**，仍是零动作——见 [`Interaction::note_blank_click`]。
 //!
-//!    ⚠️ 空白区**不排队**（`on_up` 的第 ③ 步只给按钮与封面建 `PendingClick`），
-//!    所以空白双击判定不能复用 `pending`，走的是另一条更轻的路径：只记一个
-//!    上次空白单击的 `Instant`，**不申请任何定时器**（「无新增长效定时器」是
-//!    G8-③ 的硬约束）。
+//!    ⚠️ 空白区和封面都**不排队**（`on_up` 只给按钮建 `PendingClick`：
+//!    空白单击零副作用，封面单击要立即开播放器），所以空白双击判定不能复用
+//!    `pending`，走的是另一条更轻的路径：只记一个上次空白单击的 `Instant`，
+//!    **不申请任何定时器**（「无新增长效定时器」是 G8-③ 的硬约束）。
 //!
 //! ## 淡入淡出
 //!
@@ -80,15 +80,20 @@ pub struct Interaction {
     /// **空白区（信息区 / 歌词区 / 真空白）最近一次「完整单击」的时刻**
     /// （v1.10.0 / G8-③）。
     ///
-    /// 为什么不能复用 `pending`：空白区根本不进 250ms 单击队列（`on_up` 第 ③
-    /// 步只为按钮与封面建 `PendingClick`），因为没有单击动作要延迟——这正是
-    /// 「空白单击零副作用」的实现方式。所以双击判定另走一条**无定时器**的路：
-    /// 上一次空白单击落下的时间戳 + 这一次的 `Instant::now()` 做差
-    /// （判据与按钮完全一致：`<= limits::DOUBLE_CLICK_MS`）。
+    /// 为什么不能复用 `pending`：空白区根本不进 250ms 单击队列（`on_up` 只给
+    /// 按钮建 `PendingClick`），因为没有单击动作要延迟——这正是「空白单击零
+    /// 副作用」的实现方式。所以双击判定另走一条**无定时器**的路：上一次空白
+    /// 单击落下的时间戳 + 这一次的 `Instant::now()` 做差（判据与按钮完全一致：
+    /// `<= limits::DOUBLE_CLICK_MS`）。
     ///
     /// [`Interaction::reset`] 会清掉它——切歌 / 会话消失 / 隐藏小组件之后，
     /// 「上一首里点的那一下」不该跟新出现的内容拼成一次双击。
     last_blank_click: Option<Instant>,
+    /// 封面最近一次「完整单击」的时刻。
+    ///
+    /// 封面单击要**立即**开播放器，不能排 250ms 队（否则比点托盘图标慢半拍）；
+    /// 双击封面没有定义动作，这里用时间戳吞掉 250ms 内的第二下，避免开两次。
+    last_cover_click: Option<Instant>,
     seeking: bool,
     /// 音量 HUD 剩余毫秒
     pub hud_left_ms: u32,
@@ -116,6 +121,7 @@ impl Interaction {
             down: None,
             pending: None,
             last_blank_click: None,
+            last_cover_click: None,
             seeking: false,
             hud_left_ms: 0,
             wheel_hooked: false,
@@ -133,6 +139,7 @@ impl Interaction {
         self.down = None;
         self.pending = None;
         self.last_blank_click = None;
+        self.last_cover_click = None;
         self.seeking = false;
         self.hud_left_ms = 0;
         self.animating = false;
@@ -160,6 +167,7 @@ impl Interaction {
         self.down = None;
         self.pending = None;
         self.last_blank_click = None;
+        self.last_cover_click = None;
         self.seeking = false;
         self.hud_left_ms = 0;
         self.click_timer_wanted = false;
@@ -368,12 +376,27 @@ impl Interaction {
             return (self.note_blank_click(now), true);
         }
 
-        // ④ 只有按钮与封面产生点击
-        if !(d.target.is_button() || d.target == HitTarget::Cover) {
+        // ③ 封面：单击立即生效。双击封面没有定义动作，250ms 排队只会让
+        // 「点封面开播放器」比点托盘图标慢半拍；用时间戳吞掉第二下即可。
+        if d.target == HitTarget::Cover {
+            let is_double = self
+                .last_cover_click
+                .map(|t| now.saturating_duration_since(t).as_millis() as u64 <= limits::DOUBLE_CLICK_MS)
+                .unwrap_or(false);
+            if is_double {
+                self.last_cover_click = None;
+                return (vec![], true);
+            }
+            self.last_cover_click = Some(now);
+            return (vec![WidgetInput::ClickCover], true);
+        }
+
+        // ④ 只有按钮产生点击
+        if !d.target.is_button() {
             return (vec![], true);
         }
 
-        // ⑤ 排队等 250ms 判定（双击保护）
+        // ⑤ 按钮排队等 250ms 判定（双击保护）
         self.pending = Some(PendingClick {
             target: d.target,
             at: now,
@@ -431,7 +454,6 @@ impl Interaction {
             HitTarget::Prev => WidgetInput::ClickPrev,
             HitTarget::Toggle => WidgetInput::ClickPlayPause,
             HitTarget::Next => WidgetInput::ClickNext,
-            HitTarget::Cover => WidgetInput::ClickCover,
             _ => return Vec::new(),
         };
         crate::log_debug!("单击确认：{}", p.target.as_str());
@@ -719,6 +741,25 @@ mod tests {
         let (inputs, _) = i.on_up(&l, now(), cx, cy);
         assert!(inputs.is_empty());
         assert!(i.on_click_timer().is_empty());
+    }
+
+    /// 封面单击必须立即生效（不排 250ms）；250ms 内的第二下被吞掉。
+    #[test]
+    fn cover_click_fires_immediately() {
+        let l = layout();
+        let mut i = Interaction::new();
+        let (cx, cy) = l.hit_cover.center();
+
+        i.on_down(&l, cx, cy);
+        let (inputs, _) = i.on_up(&l, now(), cx, cy);
+        assert_eq!(inputs, vec![WidgetInput::ClickCover]);
+        assert!(!i.has_pending_click(), "封面不得进 250ms 队列");
+        assert!(!i.take_click_timer_wanted(), "封面不得申请判定定时器");
+
+        // 双击的第二下（250ms 内）吞掉，避免开两次
+        i.on_down(&l, cx, cy);
+        let (inputs, _) = i.on_up(&l, now(), cx, cy);
+        assert!(inputs.is_empty());
     }
 
     /// 在 A 按下、B 松开 → 不触发（PRD §4.3）。
