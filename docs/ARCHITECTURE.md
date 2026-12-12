@@ -3049,6 +3049,15 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **不是歌词缓存的替代**：索引只解决「路径查找」；内存/磁盘缓存仍负责避免重复解析、跨重启/离线兜底。缓存策略见 §12.5。
 - **测试**：`index_cache_reuses_hit_without_rebuild`、`index_cache_keeps_true_miss_without_rebuild`、`index_cache_sees_new_file_after_directory_change`、`index_cache_rebuilds_when_cached_path_disappears`、`index_cache_still_reads_edited_file_content`、`index_cache_sees_new_file_in_nested_directory`。
 
+### 13.22 本轮：Fluent 字体统一（v2.3.0）
+
+- **单一 UI 家族**：`Segoe UI Variable`，按字号取光学尺寸——≤12px `Small`、13–18px `Text`、≥20px `Display`；历史 `Segoe UI` 只作 Win10 回退，不参与设计。
+- **字号梯度**：正文 14/20、说明 12/16、页标题 20/28/600、组标题 14/20/600；字重只保留 Regular 400 / Semibold 600。小组件 48px 高度不变：标题 / 歌词 14px、歌手 12px、HUD 12px；托盘菜单文字 14px、图标 15px。
+- **等宽**：`Cascadia Mono` → `Consolas`，只用于路径、进程名、快捷键键帽；名单行中文回到 UI 字体，不再整行继承 Consolas。
+- **图标**：`Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级，删除 `Segoe UI Symbol` 第三级。
+- **实现**：设置页 CSS 变量 `--font-small` / `--font` / `--font-display` / `--font-mono`；DirectWrite `TextFormats` 按 Small / Text 创建，缺失时只回退一次 `Segoe UI`；构建期图标预览页同步字体栈。
+- **测试**：`fluent_font_tokens_and_type_ramp_are_locked`、`widget_type_ramp_matches_fluent`、`menu_type_and_icon_chain_are_fluent`。
+
 ---
 
 ## 14. 横切关注点

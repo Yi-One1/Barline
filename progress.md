@@ -17,7 +17,24 @@
 
 ## 1. 当前状态
 
-### 1.1 v2.2.1：筛选文案与托盘态封面唤醒（2026-12-12）
+### 1.1 本轮：Fluent 字体统一（v2.3.0，待验收）
+
+按用户选定的 **B 方案** 统一全软件字体：不只换字体族，字号梯度、字重与回退链一起对齐 Windows 11 Fluent；不改小组件 48px 高度。
+
+| 组 | 内容 | 关键改动 |
+| --- | --- | --- |
+| F1 | 设置页字体令牌与字号 | `assets/ui/index.html` 新增 `--font-small` / `--font` / `--font-display` / `--font-mono`；正文 14/20、说明 12/16、标题 20/28/600、组标题 14/20/600；删除 650/500 字重；名单行中文回到 UI 字体，进程名单独等宽。`src/settings/assets.rs` 新增 `fluent_font_tokens_and_type_ramp_are_locked`。 |
+| F2 | 小组件与托盘菜单 | `limits::TITLE_PX=14`、`ARTIST_PX=12`、`LYRIC_PX=14`、`HUD_PX=12`；DirectWrite 按 Small / Text 光学尺寸创建，缺失只回退 `Segoe UI`；菜单文字 14px、图标 15px，图标只留 Fluent → MDL2。新增 `widget_type_ramp_matches_fluent`、`menu_type_and_icon_chain_are_fluent`。 |
+| F3 | 构建预览页、文档与全量验证 | `build.rs` 图标预览页字体栈同步；README / PRD / ARCHITECTURE / 本文件更新；跑全量 test + clippy。 |
+
+**关键决策**
+
+- UI 只有一个家族：`Segoe UI Variable`，按字号取 `Small`（≤12）/ `Text`（13–18）/ `Display`（≥20）光学尺寸。
+- `Segoe UI` 仅作 Win10 回退；`Microsoft YaHei UI` 仅作中文回退；`Cascadia Mono` → `Consolas` 仅用于等宽文本。这些是平台兼容，不是第二套设计字体。
+- 字重只保留 400 / 600；不再使用 500、650。
+- 图标只保留 `Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级，删除 `Segoe UI Symbol`。
+
+### 1.2 v2.2.1：筛选文案与托盘态封面唤醒（2026-12-12）
 
 本轮 3 组均已完成并通过用户真人验收：
 
@@ -36,17 +53,17 @@
 - 封面单击立即生效；四按钮仍保留 250ms 单击判定；封面双击无定义动作。
 - G1 只删视觉说明小字，不改黑/白名单判定语义。
 
-### 1.2 v2.2.0 基线（已发布）
+### 1.3 v2.2.0 基线（已发布）
 
 - tag `v2.2.0`；主要变更：当前播放器会话音量恢复、音量 HUD 独立胶囊、未知播放器自动识别、名单条目别名、音量默认范围。
 - v2.0.0 真实迁移已完成：旧配置复制到安装目录，旧文件保留为 `config.json.migrated-<时间戳>.bak`；旧歌词搬到下载目录。
 - 不建议降级到 v1.23.0 或更早：旧版本读不懂 `version=3` 的 `dirs`，会表现为歌词目录丢失。
 
-### 1.3 历史版本（只记结论）
+### 1.4 历史版本（只记结论）
 
 v1.0 → v2.1.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1.14.0–v1.14.2 是图标功能中间构建物，不是有效发布包；v1.0.0、v1.1.0–v1.1.9 已不在磁盘。
 
-### 1.4 v2.2.1 发布资产
+### 1.5 v2.2.1 发布资产
 
 | 资产 | 字节 | SHA-256 |
 | --- | ---: | --- |
@@ -98,6 +115,7 @@ v1.0 → v2.1.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1.
 19. **音量默认范围**：新装 / 恢复默认 = `current_player`；已有配置保留原值。
 20. **封面单击**：立即派发 `ClickCover`，不排 250ms；`last_cover_click` 吞掉 250ms 内第二下；四按钮仍走 250ms 判定。
 21. **托盘态 Electron 唤醒**：只走 `Electron_NotifyIconHostWindow` 的 `WM_APP+1` / `WM_LBUTTONDOWN`；图标 id 用 `Shell_NotifyIconGetRect` 现场探测；不写死 id、不点托盘图标、不重启自身、不外部 `ShowWindow`。
+22. **字体**：全 UI 只用 `Segoe UI Variable` 一个家族，按字号取 Small / Text / Display；`Segoe UI` 仅 Win10 回退；等宽只用 `Cascadia Mono` → `Consolas`；图标只用 `Segoe Fluent Icons` → `Segoe MDL2 Assets`。
 
 ### 2.3 已废弃 / 别重犯
 
@@ -112,6 +130,7 @@ v1.0 → v2.1.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1.
 - 不为未知播放器做品牌名自动猜测（Windows 无接口；猜错比「未知播放器」更糟）。
 - 不写死 Electron 托盘图标 id（用户机器是 3，不是 `kBaseIconId=2`）；不模拟点击托盘图标；不恢复 `second-instance` 重启自身。
 - 不恢复「媒体筛选 → 筛选方式」下两段模式说明小字；筛选语义只保留在 README / PRD。
+- 不新增第三套图标字体（`Segoe UI Symbol` 已删）；不把名单行整行设成 Consolas；不使用 500 / 650 等中间字重。
 
 ### 2.4 版本与发布
 
@@ -133,15 +152,23 @@ v1.0 → v2.1.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1.
 
 ## 3. 未完成待办
 
-### 3.1 本次收尾（v2.2.1）
+### 3.1 本轮字体统一（v2.3.0）
+
+- [x] F1 设置页字体令牌与字号：已提交 `a64326f`。
+- [x] F2 小组件与托盘菜单：已提交 `98414f5`。
+- [x] F3 构建预览页 + README / PRD / ARCHITECTURE / progress：随本提交一并更新。
+- [x] 全量 `-Task test` + `-Task clippy`：**871 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- [ ] 用户真人验收：重点看设置页中英文混排、名单行、小组件歌名 / 歌手 / 歌词、托盘菜单。验收通过后才进入版本号与发布流程。
+
+### 3.2 上次收尾（v2.2.1）
 
 - [x] 全量 `-Task test` + `-Task clippy`：**868 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - [x] 升版本 v2.2.1（Cargo / `barline.rc` / `barline.nsi` / README / 现行文档）。
-- [x] 打包：`target\nsis\曲栏Barline-v2.2.1-setup.exe`；便携版与旧版兼容别名已放 `dist\`，字节与 SHA-256 见 §1.4。
+- [x] 打包：`target\nsis\曲栏Barline-v2.2.1-setup.exe`；便携版与旧版兼容别名已放 `dist\`，字节与 SHA-256 见 §1.5。
 - [x] 文档整理提交 `2ab7a82`、仓库体检、推送 `main`。
 - [x] 建 tag `v2.2.1`、推 tag、发 GitHub Release，并核对资产名 / digest / notes。
 
-### 3.2 后续候选（按需立项，均不阻塞）
+### 3.3 后续候选（按需立项，均不阻塞）
 
 1. **签名更新清单**：`latest.json` + Ed25519/minisign 签名，客户端内置公钥验签；比 GitHub digest 多一层独立信任根。
 2. **G7 遗留 P3 · D2**：完全没有 AUMID 的会话仍在枚举阶段被丢弃；是否显示灰态行属产品口径，待定。
@@ -150,7 +177,7 @@ v1.0 → v2.1.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1.
 5. **配置导出 / 导入**：`config.json` 是唯一需要备份的文件，可做 MINOR 新功能。
 6. **表外播放器显示进程名**：目前显示「未知播放器」；可改成显示 `xxx.exe`（更易辨认，但不是品牌名），待用户决定。
 
-### 3.3 已裁决不再议
+### 3.4 已裁决不再议
 
 - 不修网易云 seek：它恒报 `(0,0)`，改判据会重新打开已验收的歌词钟修复。
 - G8-① 三条已知限制、G8-⑤ 判据不再改。

@@ -27,7 +27,9 @@
   <img src="assets/screenshots/settings.png" alt="曲栏 Barline 设置页" width="760">
 </p>
 
-<p align="center"><sub>主界面（设置页）。截图基于 v1.19.0；当前版本布局不变，音量页与筛选文案有更新。</sub></p>
+<p align="center"><sub>主界面（设置页）。截图基于 v1.19.0；当前版本布局不变，音量页、筛选文案与字体有更新。</sub></p>
+
+界面字体统一为 Windows 11 Fluent 方案：`Segoe UI Variable` 按字号取 Small / Text / Display 光学尺寸，Win10 自动回退 `Segoe UI`；路径、进程名这类等宽文本使用 `Cascadia Mono` → `Consolas`。图标使用 `Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级回退。
 
 ## 功能
 

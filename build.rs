@@ -76,7 +76,7 @@ fn write_preview_page(dir: &str) {
 
     let html = format!(
         "<!doctype html><meta charset=\"utf-8\"><title>曲栏图标预览</title>\
-<style>body{{font-family:\"Segoe UI\",system-ui,sans-serif;margin:24px;color:#111827;background:#fff}}\
+<style>body{{font-family:\"Segoe UI Variable Text\",\"Segoe UI\",\"Microsoft YaHei UI\",system-ui,sans-serif;margin:24px;color:#111827;background:#fff}}\
 h2{{font-size:14px;margin:20px 0 8px}}\
 .row{{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-end;padding:16px;border-radius:10px}}\
 .row.light{{background:#f3f4f6;border:1px solid #e5e7eb}}\
