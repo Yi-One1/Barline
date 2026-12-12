@@ -15,10 +15,10 @@
 
 ## 下载
 
-最新版本：[v2.3.0](https://github.com/Yi-One1/Barline/releases/tag/v2.3.0) · [全部版本](https://github.com/Yi-One1/Barline/releases)
+最新版本：[v2.3.1](https://github.com/Yi-One1/Barline/releases/tag/v2.3.1) · [全部版本](https://github.com/Yi-One1/Barline/releases)
 
-- **安装版（推荐）**：`Barline-v2.3.0-setup.exe`。按用户安装，无需管理员；带开始菜单、卸载项和可选桌面快捷方式，支持在「设置 → 关于」里检查更新并一键升级。
-- **便携版**：`Barline-v2.3.0-portable.exe`。双击即用，不写安装/卸载注册表项；开机自启默认开启，会在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入一项，可在设置中关闭。发现新版本只打开发布页，不自动替换。
+- **安装版（推荐）**：`Barline-v2.3.1-setup.exe`。按用户安装，无需管理员；带开始菜单、卸载项和可选桌面快捷方式，支持在「设置 → 关于」里检查更新并一键升级。
+- **便携版**：`Barline-v2.3.1-portable.exe`。双击即用，不写安装/卸载注册表项；开机自启默认开启，会在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入一项，可在设置中关闭。发现新版本只打开发布页，不自动替换。
 - v2.3.0 起不再附 `Barline_v<版本>_setup.exe` 旧版兼容别名；停留在 v2.0.0 及更早的安装版需手动下载一次，之后可继续自动更新。
 
 ## 界面
@@ -30,6 +30,8 @@
 <p align="center"><sub>截图基于 v1.19.0；当前版本的页头、控件几何与字体已更新。</sub></p>
 
 界面字体统一为 Windows 11 Fluent 方案：同一个 `Segoe UI Variable` 可变字体，按字号使用 Small / Text / Display 三档完整族名（WebView2/Chromium 必须这样写，裸名会回退）；Win10 自动回退 `Segoe UI`。路径、进程名这类等宽文本使用 `Cascadia Mono` → `Consolas`。图标使用 `Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级回退。
+
+设置页按 Fluent 2 / Windows 11 统一：页头两列、组间距 12px、卡片 12px 圆角与 1px 描边、控件 32px 高与 6px 圆角；默认 880×620、最小 720×520，在 100%–200% 缩放下无横向溢出。本项目的选型与例外见 [`PROJECT-DESIGN.md`](PROJECT-DESIGN.md)。
 
 任务栏小组件内歌名 12px/600，歌手与歌词 12px/400；两行各 16px，合计与 32px 封面同高，歌名行上沿贴封面顶、歌词行下沿贴封面底。
 
@@ -80,7 +82,7 @@
 
 - 安装版为 per-user 安装，不需要管理员权限；安装最后一步可创建桌面快捷方式。
 - 便携版不写注册表；配置、数据、日志、歌词下载和更新包默认都在 exe 同级，C 盘不产生日志与更新包堆积。
-- v2.0.0 起配置格式为 v3，v2.3.0 / v2.2.x / v2.1.0 可直接覆盖升级，无需迁移。
+- v2.0.0 起配置格式为 v3，v2.3.1 / v2.3.0 / v2.2.x / v2.1.0 可直接覆盖升级，无需迁移。
 - 从 v1.x 升级会自动迁移配置和歌词目录；**不建议降级到 v1.23.0 或更早**，旧版本读不懂 v3 的歌词目录格式。
 - 自动更新仅对安装版生效；更新包经 GitHub Release digest 校验后才执行。
 

@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档 | `docs/ARCHITECTURE.md` |
-| 版本 | 文档基线 v1.0；2026-12-12 同步至产品 **v2.3.0**（v2.0–v2.2 见历史；v2.3.0 统一 Fluent 字体与小组件排版，新增设计系统选型指南） |
+| 版本 | 文档基线 v1.0；2026-12-12 同步至产品 **v2.3.1**（v2.0–v2.2 见历史；v2.3.x 统一 Fluent 字体、组件几何与小组件排版，新增设计系统文档） |
 | 作者 | 高见远（架构师） |
 | 上游输入 | `docs/PRD.md`（543 行 / 30 条需求 / P0 16 条） |
 | 下游产出 | `docs/TASKS.md`（20 个任务 / 5 个里程碑） |
@@ -3045,8 +3045,10 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **不是歌词缓存的替代**：索引只解决「路径查找」；内存/磁盘缓存仍负责避免重复解析、跨重启/离线兜底。缓存策略见 §12.5。
 - **测试**：`index_cache_reuses_hit_without_rebuild`、`index_cache_keeps_true_miss_without_rebuild`、`index_cache_sees_new_file_after_directory_change`、`index_cache_rebuilds_when_cached_path_disappears`、`index_cache_still_reads_edited_file_content`、`index_cache_sees_new_file_in_nested_directory`。
 
-### 13.22 本轮：Fluent 字体统一（v2.3.0）
+### 13.22 Fluent 字体与界面设计优化（v2.3.0–v2.3.1）
 
+- **设计系统**：Windows 桌面按 Fluent 2 / WinUI 3 观感自绘，不引组件库；跨项目选型见 `docs/DESIGN-SYSTEMS.md`，本项目差异见 `PROJECT-DESIGN.md`，具体官方值不复制。
+- **设置页几何（v2.3.1）**：七个分区统一 `.page-head` 两列（标题左、恢复按钮右，下边距 24px）；组间距 12px，主题磁贴间距 8px；卡片只保留 1px 边框、无阴影；容器 / 控件 / 内嵌预览圆角 12 / 6 / 4px；按钮 32px（紧凑 24px）；主题色块 44×26；模态标题 18/24、说明 14/20。
 - **单一 UI 字体**：同一个 `Segoe UI Variable` 可变字体，按字号使用 `Small` / `Text` / `Display` 三档完整族名——≤12px `Small`、13–19px `Text`、≥20px `Display`；这是 WebView2/Chromium 和 DirectWrite 的必要写法，不是第二套字体；历史 `Segoe UI` 只作 Win10 回退，不参与设计。
 - **字号梯度**：正文 14/20、说明 12/16、页标题 20/28/600、组标题 14/20/600；字重只保留 Regular 400 / Semibold 600。小组件 48px 高度不变：歌名 / 歌手 / 歌词 / HUD 统一 12px，歌名 600、歌手与歌词 400；歌词靠全亮色与扫光区分；托盘菜单文字 14px、图标 15px。
 - **小组件垂直对齐（v2.3.0）**：两行各 16px（合计 32px = 封面高度），歌名行上沿贴封面顶、歌词行下沿贴封面底；封面、文字块、三键中心线均为条带高度一半。歌词不再上移，`LYRIC_LIFT` 已删除；进度条是独立状态指示，仍贴条带底部。
@@ -3055,7 +3057,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **图标**：`Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级，删除 `Segoe UI Symbol` 第三级。
 - **实现**：设置页 CSS 变量 `--font-small` / `--font` / `--font-display` / `--font-mono`；DirectWrite `TextFormats` 按 Small / Text 创建，缺失时只回退一次 `Segoe UI`；构建期图标预览页同步字体栈。
 - **排版回归检查（G4 复测）**：在 720×520（最小窗）与 1000×720 两种尺寸、100% / 125% / 150% / 200% 四档缩放下逐页量 DOM。七个页头标题与右侧恢复按钮的垂直中心差均为 0；行标签与右侧控件中心差 ≤1px；组间距 12px；100% 下标题栏 40px、左栏 186px、导航不滚动；未见水平溢出、控件重叠或固定高度裁切。长应用名只触发预期的单行省略，胶囊标签、目录标签与标题栏更新提示在 720px 下均保留自己的槽位。唯一字体相关的历史发现是胶囊标签沿用旧字体的上内边距，已按 12px `Small` 实测改为下内边距（见 §13.20）。
-- **测试**：`fluent_font_tokens_and_type_ramp_are_locked`、`widget_type_ramp_matches_fluent`、`menu_type_and_icon_chain_are_fluent`；G4 追加 `rects_do_not_overlap_and_hits_meet_minimum`（四档 DPI）、`menu_metrics_scale_linearly_to_200_percent`、`g4_dynamic_chips_and_update_pill_keep_their_slot`。
+- **测试**：`fluent_font_tokens_and_type_ramp_are_locked`、`widget_type_ramp_matches_fluent`、`menu_type_and_icon_chain_are_fluent`、`page_headers_and_group_rhythm_are_locked`、`g3_control_geometry_is_locked`；G4 追加 `rects_do_not_overlap_and_hits_meet_minimum`（四档 DPI）、`menu_metrics_scale_linearly_to_200_percent`、`g4_dynamic_chips_and_update_pill_keep_their_slot`。
 
 ---
 
