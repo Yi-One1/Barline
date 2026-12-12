@@ -1016,8 +1016,8 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
          只有往白名单里加条目才收窄范围。
          纪律：不新增任何 CSS 类（P0-03）——切换控件复用 .btn / .btn.primary（当前项
          高亮），灰态用 .dimmed、危险按钮用 .btn.danger、等宽行用 .list .item；
-         #filter-title / #filter-mode-desc 刻意不带 data-i18n（动态文本会被 render()
-         的 [data-i18n] 循环打回模板串，先例 #lyrics-cache-usage）。
+         #filter-title 刻意不带 data-i18n（动态文本会被 render() 的 [data-i18n]
+         循环打回模板串，先例 #lyrics-cache-usage）。
          分区 id 仍是 `group-blacklist`：它是导航常量（Rust `SETTINGS_SECTIONS` /
          前端 activateNav）的锚点，改 id 只会引入「存了旧 id → 打开空白页」的风险。 -->
     <section id="group-blacklist">
@@ -1050,7 +1050,6 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
             <div class="row">
               <div>
                 <div class="label" data-i18n="filter.mode.current">使用名单</div>
-                <div class="desc" id="filter-mode-desc"></div>
               </div>
               <div class="right">
                 <div class="seg" id="filter-mode-seg" role="radiogroup" aria-label="筛选方式">
@@ -1359,8 +1358,6 @@ const I18N = {
     "filter.group.mode": "筛选方式",
     "filter.mode.current": "使用名单",
     "filter.mode.blacklist": "黑名单", "filter.mode.whitelist": "白名单",
-    "filter.mode.desc.blacklist": "黑名单里的应用不被接管：不显示信息、封面与进度，不查歌词，不响应播控。名单为空时，所有应用都会被接管。",
-    "filter.mode.desc.whitelist": "只接管白名单里的应用。名单为空 = 一个都不接管（小组件进入空态）；加入条目后，名单外的应用会立刻被忽略。",
     "filter.title.blacklist": "黑名单（{n}）", "filter.title.blacklist.empty": "黑名单",
     "filter.title.whitelist": "白名单（{n}）", "filter.title.whitelist.empty": "白名单",
     "filter.empty.blacklist": "黑名单为空 —— 所有应用都会被接管。",
@@ -1509,8 +1506,6 @@ const I18N = {
     "filter.group.mode": "Filter mode",
     "filter.mode.current": "Active list",
     "filter.mode.blacklist": "Blacklist", "filter.mode.whitelist": "Whitelist",
-    "filter.mode.desc.blacklist": "Apps on the blacklist are ignored: no info, cover or progress, no lyrics, no playback control. When the list is empty, every app is picked up.",
-    "filter.mode.desc.whitelist": "Only apps on the whitelist are picked up. An empty list picks up nothing (the widget shows its empty state); once you add an entry, everything else is ignored right away.",
     "filter.title.blacklist": "Blacklist ({n})", "filter.title.blacklist.empty": "Blacklist",
     "filter.title.whitelist": "Whitelist ({n})", "filter.title.whitelist.empty": "Whitelist",
     "filter.empty.blacklist": "The blacklist is empty — every app is picked up.",
@@ -1729,8 +1724,7 @@ function applyFilterEnabledUI(on) {
   if (detectedCard) detectedCard.classList.toggle("dimmed", !on);
 }
 
-/* 切换控件的高亮 + 模式说明（#filter-mode-desc 不挂 data-i18n，动态文本）。
-   当前项用 .btn.primary——复用既有样式，不新增 CSS 类（P0-03 纪律）。 */
+/* 切换控件的高亮。当前项用 .btn.primary——复用既有样式，不新增 CSS 类（P0-03 纪律）。 */
 function renderFilterMode() {
   const white = currentMode() === "whitelist";
   const seg = document.getElementById("filter-mode-seg");
@@ -1740,10 +1734,6 @@ function renderFilterMode() {
       b.setAttribute("aria-checked", String(on));
       b.tabIndex = on ? 0 : -1;
     });
-  }
-  const desc = document.getElementById("filter-mode-desc");
-  if (desc) {
-    desc.textContent = t(white ? "filter.mode.desc.whitelist" : "filter.mode.desc.blacklist");
   }
 }
 

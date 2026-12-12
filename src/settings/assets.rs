@@ -1246,7 +1246,6 @@ mod tests {
         for id in [
             "filter-mode-card",
             "filter-mode-seg",
-            "filter-mode-desc",
             "filter-title",
             "filter-items",
             "filter-clear",
@@ -1300,7 +1299,7 @@ mod tests {
         }
 
         // 动态文本不许带 data-i18n（会被 render() 的 [data-i18n] 循环打回模板串）
-        for id in ["filter-title", "filter-mode-desc"] {
+        for id in ["filter-title"] {
             let tag = tag_of(INDEX_HTML, id);
             assert!(
                 !tag.contains("data-i18n"),
@@ -1314,8 +1313,6 @@ mod tests {
             ("filter.mode", "筛选方式", "Filter mode"),
             ("filter.mode.blacklist", "黑名单", "Blacklist"),
             ("filter.mode.whitelist", "白名单", "Whitelist"),
-            ("filter.mode.desc.blacklist", "黑名单里的应用不被接管", "Apps on the blacklist are ignored"),
-            ("filter.mode.desc.whitelist", "只接管白名单里的应用", "Only apps on the whitelist are picked up"),
             ("filter.clear", "清空", "Clear"),
             ("filter.clear.confirm", "清空当前这份名单", "Clear this list"),
             ("filter.empty.blacklist", "黑名单为空", "The blacklist is empty"),
@@ -1328,6 +1325,42 @@ mod tests {
             assert!(INDEX_HTML.contains(&format!("\"{key}\": \"{zh}")), "zh 缺词条：{key}");
             assert!(INDEX_HTML.contains(&format!("\"{key}\": \"{en}")), "en 缺词条：{key}");
         }
+    }
+
+    /// **2026-12-12 用户裁决**：筛选方式的模式说明小字已删除。
+    ///
+    /// 只锁三件事：节点没了、中英词条没了、但「使用名单 + 黑/白分段控件」还在。
+    /// 删描述时最容易顺手把整行或分段控件一起删掉，页面看起来仍正常，功能却没了。
+    #[test]
+    fn filter_mode_description_is_removed() {
+        assert!(
+            !INDEX_HTML.contains("id=\"filter-mode-desc\""),
+            "模式说明节点必须删除"
+        );
+        assert!(
+            !INDEX_HTML.contains("filter.mode.desc."),
+            "模式说明的中英词条必须一并删除"
+        );
+
+        let start = INDEX_HTML
+            .find("id=\"filter-mode-card\"")
+            .expect("缺筛选方式段");
+        let end = INDEX_HTML[start..]
+            .find("id=\"filter-list-card\"")
+            .expect("缺名单段");
+        let body = &INDEX_HTML[start..start + end];
+        assert!(
+            body.contains("data-i18n=\"filter.mode.current\""),
+            "「使用名单」标签必须保留"
+        );
+        assert!(
+            body.contains("id=\"filter-mode-seg\""),
+            "黑名单 / 白名单分段控件必须保留"
+        );
+        assert!(
+            !body.contains("class=\"desc\""),
+            "筛选方式段里不应再有说明小字"
+        );
     }
 
     /// **v1.13.0 接线锁**：检测行的按钮必须跟着**当前模式**走。
