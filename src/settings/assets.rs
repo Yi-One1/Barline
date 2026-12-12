@@ -2187,6 +2187,74 @@ mod tests {
     /// 避免以后有人改别的样式时顺手把这里的约定带回去：
     /// ① 自定义主题下左栏选中态是白底卡片（不是主题色 tint）；
     /// ② 「恢复默认设置」常显描边按钮（hover 才出现实心边框是旧行为）；
+    /// **G2**：页头是两列结构，恢复按钮不再绝对定位；组间距与卡片层级收紧。
+    #[test]
+    fn page_headers_and_group_rhythm_are_locked() {
+        assert_eq!(
+            INDEX_HTML.matches("class=\"page-head\"").count(),
+            7,
+            "七个页面都必须有统一页头"
+        );
+        for g in [
+            "group-appearance",
+            "group-lyrics",
+            "group-volume",
+            "group-blacklist",
+            "group-hotkeys",
+            "group-general",
+            "group-about",
+        ] {
+            let start = INDEX_HTML
+                .find(&format!("<section id=\"{g}\""))
+                .unwrap_or_else(|| panic!("找不到分区：{g}"));
+            let header = &INDEX_HTML[start..(start + 900).min(INDEX_HTML.len())];
+            assert!(header.contains("class=\"page-head\""), "{g} 缺页头");
+            assert!(
+                header.contains("<div class=\"page-head-text\">"),
+                "{g} 页头文字没有独立列"
+            );
+            assert!(header.contains("<h1"), "{g} 缺页标题");
+            assert!(header.contains("class=\"sub\""), "{g} 缺页副标题");
+        }
+
+        let head_at = INDEX_HTML.find(".page-head {").expect("缺 .page-head 规则");
+        let head = &INDEX_HTML[head_at..(head_at + 400).min(INDEX_HTML.len())];
+        assert!(
+            head.contains("margin-bottom: var(--s5)"),
+            "页头下边距必须是 24px"
+        );
+        assert!(
+            head.contains("align-items: flex-start") && head.contains("justify-content: space-between"),
+            "页头必须是标题左、恢复按钮右的两列布局"
+        );
+
+        let reset_at = INDEX_HTML.find(".section-reset {").expect("缺 .section-reset 规则");
+        let reset = &INDEX_HTML[reset_at..(reset_at + 400).min(INDEX_HTML.len())];
+        assert!(
+            !reset.contains("position: absolute"),
+            "恢复按钮不能再绝对定位，否则会和标题中心错位"
+        );
+        assert!(
+            INDEX_HTML.contains(".page-head .section-reset { margin-top: 2px; }"),
+            "按钮要下移 2px，才能和 28px 标题行中心对齐"
+        );
+        assert!(
+            INDEX_HTML.contains(".group + .group { margin-top: var(--s3); }"),
+            "组间必须是 12px"
+        );
+        assert!(
+            INDEX_HTML.contains("gap: var(--s2); padding: 0 var(--s4) var(--s3);"),
+            "主题磁贴间距必须是 8px"
+        );
+
+        let card_at = INDEX_HTML.find(".card {").expect("缺 .card 规则");
+        let card = &INDEX_HTML[card_at..(card_at + 220).min(INDEX_HTML.len())];
+        assert!(
+            !card.contains("box-shadow"),
+            "卡片只靠 1px 边框分层，不加阴影"
+        );
+    }
+
     /// ③ 左下「设置」按钮不再撑满 186px 左栏，且离底边更远；
     /// ④ 不透明度数值在滑轨右侧（不再挂在左侧标签下方）；
     /// ⑤ 快捷键卡的「全部恢复默认」按钮已删除。

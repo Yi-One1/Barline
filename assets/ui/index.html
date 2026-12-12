@@ -298,10 +298,10 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
 .search-empty[hidden], .nav-empty[hidden] { display: none; }
 
 /* ---------------- 每节「恢复默认设置」（G4 / v1.19.0 G2） ----------------
-   固定在分区右上角，**常显**描边小按钮（与「添加」同款 .btn.compact 规格）；
+   放在页头右列，与标题中心对齐；**常显**描边小按钮（与「添加」同款 .btn.compact 规格）；
    已是默认值时置灰禁用（atDefaults 由 Rust 下发）。 */
 .section-reset {
-  position: absolute; top: -2px; right: 0;
+  flex: none;
   display: inline-flex; align-items: center; gap: 6px;
   height: 24px; padding: 0 10px;
   border: 1px solid var(--ctl-border); border-radius: var(--radius-ctl);
@@ -340,13 +340,19 @@ main::-webkit-scrollbar { width: 12px; }
 main::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; }
 section { display: none; max-width: 720px; position: relative; }
 section.active { display: block; }
-h1 { font-family: var(--font-display); font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; margin: 0 0 4px; }
-.sub { color: var(--text-3); font-size: 14px; line-height: 20px; margin: 0 0 20px; }
+.page-head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: var(--s4); margin-bottom: var(--s5);
+}
+.page-head-text { min-width: 0; }
+.page-head .section-reset { margin-top: 2px; }
+h1 { font-family: var(--font-display); font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; margin: 0; }
+.sub { color: var(--text-3); font-size: 14px; line-height: 20px; margin: var(--s1) 0 0; }
 
 /* 节 / 组 / 行：组标题在卡片**外面**（与卡片里的行标题拉开层级），
    卡片 12px 圆角、行 12/16 内边距——与 BarWright 同款版式。
-   间距只认「相邻两个顶层块」，避免裸卡片与 group 混排时出现 0 / 22px 两种间距。 */
-.group + .group { margin-top: 20px; }
+   间距只认「相邻两个顶层块」，避免裸卡片与 group 混排时出现不一致间距。 */
+.group + .group { margin-top: var(--s3); }
 .group-head {
   display: flex; align-items: center; justify-content: space-between;
   gap: var(--s3); margin: 0 calc(var(--s4) + 1px) var(--s2);
@@ -359,7 +365,7 @@ h1 { font-family: var(--font-display); font-size: 20px; line-height: 28px; font-
 }
 .card {
   background: var(--card); border: 1px solid var(--border);
-  border-radius: var(--radius-card); overflow: hidden; box-shadow: var(--shadow);
+  border-radius: var(--radius-card); overflow: hidden;
 }
 .card > .list { padding: var(--s3) var(--s4); }
 .card > .desc { padding: 0 var(--s4) var(--s3); }
@@ -396,7 +402,7 @@ h1 { font-family: var(--font-display); font-size: 20px; line-height: 28px; font-
    4 档主题 + 5 个强调色。主题只改本窗口，不碰小组件。 */
 .theme-grid {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--s3); padding: 0 var(--s4) var(--s3);
+  gap: var(--s2); padding: 0 var(--s4) var(--s3);
 }
 /* 主题卡的首个块：组标题已在卡片外，内部不需要再留一行标签。 */
 .card > .theme-grid:first-child { padding-top: var(--s3); }
@@ -841,12 +847,16 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
     <div class="search-empty" id="settings-search-empty" data-i18n="settings.search.empty" hidden>没有匹配的设置。</div>
     <!-- ==================== 外观 ==================== -->
     <section id="group-appearance">
-      <button type="button" class="section-reset" data-reset="group-appearance">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a5 5 0 1 1 1.4 4.2"/><path d="M3 3v4h4"/></svg>
-        <span data-i18n="common.reset">恢复默认设置</span>
-      </button>
-      <h1 data-i18n="nav.appearance">外观</h1>
-      <p class="sub" data-i18n="appearance.sub">窗口主题，以及小组件的背景、缩放与显示位置。</p>
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 data-i18n="nav.appearance">外观</h1>
+          <p class="sub" data-i18n="appearance.sub">窗口主题，以及小组件的背景、缩放与显示位置。</p>
+        </div>
+        <button type="button" class="section-reset" data-reset="group-appearance">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a5 5 0 1 1 1.4 4.2"/><path d="M3 3v4h4"/></svg>
+          <span data-i18n="common.reset">恢复默认设置</span>
+        </button>
+      </div>
       <div class="group">
         <div class="group-head"><h2 class="group-title" id="theme-section-label" data-i18n="appearance.group.theme" data-i18n-title="appearance.theme.desc">主题</h2></div>
         <div class="card">
@@ -923,12 +933,16 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 
     <!-- ==================== 歌词 ==================== -->
     <section id="group-lyrics" class="active">
-      <button type="button" class="section-reset" data-reset="group-lyrics">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a5 5 0 1 1 1.4 4.2"/><path d="M3 3v4h4"/></svg>
-        <span data-i18n="common.reset">恢复默认设置</span>
-      </button>
-      <h1 data-i18n="nav.lyrics">歌词</h1>
-      <p class="sub" data-i18n="lyrics.sub">优先使用已缓存的歌词，其次本地 .lrc 与在线歌词；顺序可在下方切换。</p>
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 data-i18n="nav.lyrics">歌词</h1>
+          <p class="sub" data-i18n="lyrics.sub">优先使用已缓存的歌词，其次本地 .lrc 与在线歌词；顺序可在下方切换。</p>
+        </div>
+        <button type="button" class="section-reset" data-reset="group-lyrics">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a5 5 0 1 1 1.4 4.2"/><path d="M3 3v4h4"/></svg>
+          <span data-i18n="common.reset">恢复默认设置</span>
+        </button>
+      </div>
       <!-- v1.21.0（G4）：总开关独立成组（与媒体筛选同款），下面的「歌词显示」只留依赖项 -->
       <div class="group">
         <div class="group-head"><h2 class="group-title" data-i18n="common.master">总开关</h2></div>
@@ -987,12 +1001,16 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 
     <!-- ==================== 音量 ==================== -->
     <section id="group-volume">
-      <button type="button" class="section-reset" data-reset="group-volume">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a5 5 0 1 1 1.4 4.2"/><path d="M3 3v4h4"/></svg>
-        <span data-i18n="common.reset">恢复默认设置</span>
-      </button>
-      <h1 data-i18n="nav.volume">音量</h1>
-      <p class="sub" data-i18n="volume.sub">滚轮在小组件上滚动即可调音量。</p>
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 data-i18n="nav.volume">音量</h1>
+          <p class="sub" data-i18n="volume.sub">滚轮在小组件上滚动即可调音量。</p>
+        </div>
+        <button type="button" class="section-reset" data-reset="group-volume">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a5 5 0 1 1 1.4 4.2"/><path d="M3 3v4h4"/></svg>
+          <span data-i18n="common.reset">恢复默认设置</span>
+        </button>
+      </div>
       <!-- v1.21.0（G4）：总开关独立成组（与媒体筛选同款） -->
       <div class="group">
         <div class="group-head"><h2 class="group-title" data-i18n="common.master">总开关</h2></div>
@@ -1038,12 +1056,16 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
          分区 id 仍是 `group-blacklist`：它是导航常量（Rust `SETTINGS_SECTIONS` /
          前端 activateNav）的锚点，改 id 只会引入「存了旧 id → 打开空白页」的风险。 -->
     <section id="group-blacklist">
-      <button type="button" class="section-reset" data-reset="group-blacklist">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a5 5 0 1 1 1.4 4.2"/><path d="M3 3v4h4"/></svg>
-        <span data-i18n="common.reset">恢复默认设置</span>
-      </button>
-      <h1 data-i18n="nav.blacklist">媒体筛选</h1>
-      <p class="sub" data-i18n="filter.sub">一次只用一种筛选方式。另一份名单会原样保留，但不参与判定。</p>
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 data-i18n="nav.blacklist">媒体筛选</h1>
+          <p class="sub" data-i18n="filter.sub">一次只用一种筛选方式。另一份名单会原样保留，但不参与判定。</p>
+        </div>
+        <button type="button" class="section-reset" data-reset="group-blacklist">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a5 5 0 1 1 1.4 4.2"/><path d="M3 3v4h4"/></svg>
+          <span data-i18n="common.reset">恢复默认设置</span>
+        </button>
+      </div>
 
       <!-- v1.21.0（G2）：总开关。默认关闭；关闭时本页只有它能点，其余全部置灰禁用。 -->
       <div class="group">
@@ -1103,12 +1125,16 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 
     <!-- ==================== 快捷键 ==================== -->
     <section id="group-hotkeys">
-      <button type="button" class="section-reset" data-reset="group-hotkeys">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a5 5 0 1 1 1.4 4.2"/><path d="M3 3v4h4"/></svg>
-        <span data-i18n="common.reset">恢复默认设置</span>
-      </button>
-      <h1 data-i18n="nav.hotkeys">快捷键</h1>
-      <p class="sub" data-i18n="hotkeys.sub">在任意前台应用下生效；点「更改」后按下组合键即可改绑。</p>
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 data-i18n="nav.hotkeys">快捷键</h1>
+          <p class="sub" data-i18n="hotkeys.sub">在任意前台应用下生效；点「更改」后按下组合键即可改绑。</p>
+        </div>
+        <button type="button" class="section-reset" data-reset="group-hotkeys">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a5 5 0 1 1 1.4 4.2"/><path d="M3 3v4h4"/></svg>
+          <span data-i18n="common.reset">恢复默认设置</span>
+        </button>
+      </div>
       <div class="group">
         <div class="group-head"><h2 class="group-title" data-i18n="common.master">总开关</h2></div>
         <div class="card">
@@ -1129,12 +1155,16 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 
     <!-- ==================== 通用 ==================== -->
     <section id="group-general">
-      <button type="button" class="section-reset" data-reset="group-general">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a5 5 0 1 1 1.4 4.2"/><path d="M3 3v4h4"/></svg>
-        <span data-i18n="common.reset">恢复默认设置</span>
-      </button>
-      <h1 data-i18n="nav.general">通用</h1>
-      <p class="sub" data-i18n="general.sub">开机自启动、语言与显示开关。</p>
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 data-i18n="nav.general">通用</h1>
+          <p class="sub" data-i18n="general.sub">开机自启动、语言与显示开关。</p>
+        </div>
+        <button type="button" class="section-reset" data-reset="group-general">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a5 5 0 1 1 1.4 4.2"/><path d="M3 3v4h4"/></svg>
+          <span data-i18n="common.reset">恢复默认设置</span>
+        </button>
+      </div>
       <div class="group">
         <div class="group-head"><h2 class="group-title" data-i18n="general.group">启动与显示</h2></div>
         <div class="card">
@@ -1211,8 +1241,12 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 
     <!-- ==================== 关于 ==================== -->
     <section id="group-about">
-      <h1 data-i18n="nav.about">关于</h1>
-      <p class="sub" data-i18n="about.sub">曲栏 Barline —— Windows 11 任务栏媒体播控小组件。</p>
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 data-i18n="nav.about">关于</h1>
+          <p class="sub" data-i18n="about.sub">曲栏 Barline —— Windows 11 任务栏媒体播控小组件。</p>
+        </div>
+      </div>
 
       <div class="group">
         <div class="group-head"><h2 class="group-title" data-i18n="about.group.info">版本与作者</h2></div>
