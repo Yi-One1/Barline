@@ -56,7 +56,7 @@ v1.0 → v2.1.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1.
 
 - 本地 `dist\` 文件名：`曲栏Barline-v2.2.1-setup.exe` / `曲栏Barline-v2.2.1-portable.exe` / `曲栏Barline_v2.2.1_setup.exe`；GitHub 会过滤中文前缀。
 - 新客户端只认连字符主资产；v2.0.0 及更早安装版靠下划线别名自动更新。
-- 发布后以 `gh release view v2.2.1 --json assets` 核对资产名与 digest；tag 指向发布提交，以 `git rev-parse v2.2.1^{commit}` 为准。
+- 发布 URL：`https://github.com/Yi-One1/Barline/releases/tag/v2.2.1`；tag `v2.2.1` 指向发布提交 `2ab7a82`，GitHub 资产名与 digest 已核对（中文前缀被过滤，字节与 SHA-256 与上表一致）。
 
 ## 2. 关键决策
 
@@ -138,8 +138,8 @@ v1.0 → v2.1.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1.
 - [x] 全量 `-Task test` + `-Task clippy`：**868 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - [x] 升版本 v2.2.1（Cargo / `barline.rc` / `barline.nsi` / README / 现行文档）。
 - [x] 打包：`target\nsis\曲栏Barline-v2.2.1-setup.exe`；便携版与旧版兼容别名已放 `dist\`，字节与 SHA-256 见 §1.4。
-- [ ] 文档整理提交、仓库体检、推送 `main`。
-- [ ] 建 tag `v2.2.1`、推 tag、发 GitHub Release，并核对资产名 / digest / notes。
+- [x] 文档整理提交 `2ab7a82`、仓库体检、推送 `main`。
+- [x] 建 tag `v2.2.1`、推 tag、发 GitHub Release，并核对资产名 / digest / notes。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
