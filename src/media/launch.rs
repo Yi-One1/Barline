@@ -12,10 +12,13 @@
 //!      **隐藏窗口也参与**（托盘最小化 = 窗口被 Hide），可见窗口优先打分
 //!    → 可见窗口：SW_RESTORE + SetForegroundWindow（AttachThreadInput 重试 3 次）
 //!    → 托盘隐藏窗口：**不直接 ShowWindow**——Electron/CEF 的输入管线会留在
-//!      隐藏态，窗口能显示但整窗点不动。改为让应用自己恢复：
-//!        Electron（resources\app.asar 内含 second-instance）→ 再启动自身 exe，
-//!        由应用的单实例回调 show() 恢复；失败或非 Electron → 点它自己的
-//!        托盘图标（一次 SendInput 原子批次，光标立即回位）。
+//!      隐藏态，窗口能显示但整窗点不动。按序让应用自己恢复：
+//!        ① Electron：向 `Electron_NotifyIconHostWindow` 发 `WM_APP+1` /
+//!           `WM_LBUTTONDOWN`（`wParam` = 图标 id）——等价于点托盘图标，
+//!           零鼠标、毫秒级；
+//!        ② 通用：点它自己的托盘图标（一次 SendInput 原子批次，光标立即回位）；
+//!        ③ 最后兜底：再启动自身 exe，由 `second-instance` 回调 show()
+//!           （慢，只在 ①② 都失败时走）。
 //! b. 找不到窗口 → IApplicationActivationManager::ActivateApplication(aumid)
 //!      （打包应用 / UWP 的正规激活通道）
 //! ```
@@ -35,11 +38,11 @@
 //!
 //! 全部调用都在 UI 线程（T0）同步执行：没有 `IAsyncOperation::join()`，
 //! WASAPI 的 `Activate` 是同步 COM 调用，`EnumWindows` 也是同步的。
-//! 可见窗口的成功路径 5–40ms；托盘隐藏态的恢复通道要等应用自己 show()，
-//! 单条通道最长 1.5s，两条都失败时最坏 ~3s（只在失败路径发生）。
+//! 可见窗口的成功路径 5–40ms；托盘隐藏态的托盘消息成功路径通常 <100ms，
+//! 失败才依次等托盘点击 / second-instance（各最长 1.5s，只在失败路径发生）。
 
 use windows::core::{Interface, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, MAX_PATH};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, MAX_PATH, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -61,9 +64,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowLongW, GetWindowRect,
-    GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+    GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW,
     SetForegroundWindow, ShowWindow, SwitchToThisWindow, GWL_EXSTYLE, GW_OWNER, SW_RESTORE,
-    WS_EX_TOOLWINDOW,
+    WM_APP, WM_LBUTTONDOWN, WS_EX_TOOLWINDOW,
 };
 
 use windows::Win32::Media::Audio::{
@@ -79,11 +82,25 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+/// Electron `NotifyIconHost` 的宿主窗口类名（`notify_icon_host.cc`）。
+const ELECTRON_TRAY_HOST_CLASS: &str = "Electron_NotifyIconHostWindow";
+/// `NotifyIconHost::kNotifyIconMessage`：托盘回调消息号。
+const ELECTRON_TRAY_MESSAGE: u32 = WM_APP + 1;
+/// Electron 的 `WndProc` 只把 `WM_LBUTTONDOWN` 当左键点击。
+const ELECTRON_TRAY_CLICK: u32 = WM_LBUTTONDOWN;
+
+/// 类名是否 Electron 托盘宿主（大小写不敏感）。
+fn is_electron_tray_host(class: &str) -> bool {
+    class.eq_ignore_ascii_case(ELECTRON_TRAY_HOST_CLASS)
+}
+
 /// 激活结果（用于日志与验收）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Activation {
     /// 找到了可见主窗口并成功置前
     Window,
+    /// 托盘隐藏态：直接发 Electron 托盘宿主消息（零鼠标、毫秒级）
+    TrayMessage,
     /// 托盘隐藏态：再启动自身 exe，由应用的单实例回调恢复
     SecondInstance,
     /// 托盘隐藏态：点击应用自己的托盘图标恢复
@@ -98,6 +115,7 @@ impl Activation {
     pub fn as_str(self) -> &'static str {
         match self {
             Activation::Window => "window",
+            Activation::TrayMessage => "tray-message",
             Activation::SecondInstance => "second-instance",
             Activation::Tray => "tray",
             Activation::Aumid => "aumid",
@@ -141,17 +159,28 @@ pub fn activate_player(session: &MediaSessionInfo) -> Activation {
         // （窗口能显示，但整窗点不动）。必须让应用自己走 show()。
         crate::log_info!("pid={pid} 主窗口处于托盘隐藏态，走应用自身恢复通道");
 
-        if should_try_second_instance(*pid) && second_instance_activate(*pid) {
-            crate::log_info!("已通过 second-instance 唤起播放器 pid={pid}");
-            return Activation::SecondInstance;
+        // ① 最快：Electron 托盘宿主消息（等价于点托盘图标，但不动鼠标）。
+        if let Some(main) = tray_message_activate(*pid) {
+            crate::log_info!(
+                "已通过托盘消息恢复播放器 hwnd=0x{:X} pid={pid}",
+                main.0 as usize
+            );
+            return Activation::TrayMessage;
         }
 
+        // ② 通用：点它自己的托盘图标（原子批次，光标立即回位）。
         if let Some(main) = tray_click_activate(*pid) {
             crate::log_info!(
                 "已通过托盘图标点击恢复播放器 hwnd=0x{:X} pid={pid}",
                 main.0 as usize
             );
             return Activation::Tray;
+        }
+
+        // ③ 最后兜底：再启动自身 exe（慢，但零鼠标；只在 ①② 都失败时走）。
+        if should_try_second_instance(*pid) && second_instance_activate(*pid) {
+            crate::log_info!("已通过 second-instance 唤起播放器 pid={pid}");
+            return Activation::SecondInstance;
         }
 
         // 非 Electron 应用保留旧的 ShowWindow 路径：多数 Win32 应用没有
@@ -504,6 +533,98 @@ fn second_instance_activate(pid: u32) -> bool {
     }
     crate::log_warn!("second-instance 后 1.5s 内主窗口仍未显示 pid={pid}");
     false
+}
+
+// ---------------------------------------------------------------- 托盘消息通道
+
+/// 取窗口类名（UTF-16 → String）；失败返回空串。
+fn window_class_name(hwnd: HWND) -> String {
+    let mut buf = [0u16; 128];
+    // SAFETY: 标准 Win32 查询，buf 在调用期间有效。
+    let n = unsafe { GetClassNameW(hwnd, &mut buf) };
+    if n <= 0 {
+        return String::new();
+    }
+    String::from_utf16_lossy(&buf[..n as usize])
+}
+
+/// 直接给 Electron 的托盘宿主窗口发 `WM_APP+1`，等价于点击托盘图标。
+///
+/// Electron 的 `NotifyIconHost` 用 `WM_APP+1` 接收托盘事件：`wParam` 是图标 id，
+/// `lParam` 是鼠标消息；它的 `WndProc` 只把 `WM_LBUTTONDOWN` 当左键点击。
+/// 这条通道在应用进程内执行，不启动新进程、不移动鼠标，通常几十毫秒就能
+/// 让应用自己的 tray click handler 把窗口 `show()` 出来。
+///
+/// 只对确认是 `Electron_NotifyIconHostWindow` 的窗口发；最多等 600ms。
+fn tray_message_activate(pid: u32) -> Option<HWND> {
+    use windows::Win32::UI::Shell::{Shell_NotifyIconGetRect, NOTIFYICONIDENTIFIER};
+
+    for hwnd in top_level_windows_of(pid) {
+        if !is_electron_tray_host(&window_class_name(hwnd)) {
+            continue;
+        }
+
+        // Electron 的图标 id 从 2 开始（kBaseIconId），最多 64 个。
+        // 优先用 Shell_NotifyIconGetRect 确认图标存在；托盘溢出时 rect 可能
+        // 查不到，但仍可试第一个图标 id（2），让应用的 WndProc 自己去匹配。
+        let mut uids: Vec<u32> = Vec::new();
+        for uid in 2..64u32 {
+            let ni = NOTIFYICONIDENTIFIER {
+                cbSize: core::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
+                hWnd: hwnd,
+                uID: uid,
+                guidItem: windows::core::GUID::zeroed(),
+            };
+            // SAFETY: 标准 Shell API 查询，ni 在调用期间有效。
+            if unsafe { Shell_NotifyIconGetRect(&ni) }.is_ok() {
+                uids.push(uid);
+            }
+        }
+        if uids.is_empty() {
+            uids.push(2);
+        }
+
+        let uid = uids[0];
+        // SAFETY: hwnd 是本进程枚举出的顶层窗口；PostMessageW 只投递消息，
+        // 不等待对方处理，也不触碰输入队列。
+        let posted = unsafe {
+            PostMessageW(
+                Some(hwnd),
+                ELECTRON_TRAY_MESSAGE,
+                WPARAM(uid as usize),
+                LPARAM(ELECTRON_TRAY_CLICK as isize),
+            )
+        };
+        if posted.is_err() {
+            crate::log_debug!(
+                "托盘消息：PostMessage 失败 hwnd=0x{:X} uID={uid} pid={pid}",
+                hwnd.0 as usize
+            );
+            return None;
+        }
+        crate::log_info!(
+            "托盘消息：PostMessage WM_APP+1 hwnd=0x{:X} uID={uid} pid={pid}（WM_LBUTTONDOWN）",
+            hwnd.0 as usize
+        );
+
+        for _ in 0..30 {
+            std::thread::sleep(Duration::from_millis(20));
+            if let Some(main) = find_main_window(pid) {
+                if unsafe { IsWindowVisible(main).as_bool() } {
+                    // 应用自己 show() 后补一次前台请求；不等待结果，避免拖慢。
+                    let _ = unsafe { SetForegroundWindow(main) };
+                    crate::log_info!(
+                        "托盘消息恢复成功 hwnd=0x{:X} pid={pid}",
+                        main.0 as usize
+                    );
+                    return Some(main);
+                }
+            }
+        }
+        crate::log_warn!("托盘消息后 600ms 内主窗口未显示 pid={pid} uID={uid}");
+        return None;
+    }
+    None
 }
 
 // ---------------------------------------------------------------- 托盘点击通道
@@ -903,10 +1024,23 @@ mod tests {
     #[test]
     fn activation_labels_are_stable() {
         assert_eq!(Activation::Window.as_str(), "window");
+        assert_eq!(Activation::TrayMessage.as_str(), "tray-message");
         assert_eq!(Activation::SecondInstance.as_str(), "second-instance");
         assert_eq!(Activation::Tray.as_str(), "tray");
         assert_eq!(Activation::Aumid.as_str(), "aumid");
         assert_eq!(Activation::Failed.as_str(), "failed");
+    }
+
+    /// 这三个值来自 Electron `notify_icon_host.cc`，改动会让托盘消息失效：
+    /// `kNotifyIconMessage = WM_APP + 1`、左键是 `WM_LBUTTONDOWN`（不是抬起）。
+    #[test]
+    fn electron_tray_message_constants_are_pinned() {
+        assert_eq!(ELECTRON_TRAY_HOST_CLASS, "Electron_NotifyIconHostWindow");
+        assert_eq!(ELECTRON_TRAY_MESSAGE, 0x8001);
+        assert_eq!(ELECTRON_TRAY_CLICK, 0x0201);
+        assert!(is_electron_tray_host("Electron_NotifyIconHostWindow"));
+        assert!(is_electron_tray_host("electron_notifyiconhostwindow"));
+        assert!(!is_electron_tray_host("Chrome_WidgetWin_1"));
     }
 
     /// Electron 判定只看 exe 旁的 resources 布局：app.asar 或未打包的 app/package.json。

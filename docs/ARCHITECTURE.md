@@ -3143,24 +3143,30 @@ Shell_NotifyIconW(NIM_ADD, &NOTIFYICONDATAW {
       → 前台轮换（SetForegroundWindow / ALT 解锁 / AttachThreadInput /
         SwitchToThisWindow，每步验证 GetForegroundWindow，最多 6 步）
    d. 托盘隐藏窗口（IsWindowVisible == false）：
-      Electron（exe 旁 resources\app.asar 且 asar 内含 second-instance）
-        → CreateProcessW 再启动自身 exe（不带 --hidden），等应用自己的
-          second-instance 回调 show()；等待 1.5s
-      不适用或失败 → Shell_NotifyIconGetRect(hWnd,uID) 定位该进程托盘图标，
+      Electron → EnumWindows 找 class == Electron_NotifyIconHostWindow 的宿主窗，
+        用 Shell_NotifyIconGetRect 定位 uID（Electron 从 kBaseIconId = 2 起），
+        PostMessage(WM_APP + 1, wParam = uID, lParam = WM_LBUTTONDOWN)
+        —— Electron 的 WndProc 只把按下当左键点击；等价于点托盘图标，
+        毫秒级、零鼠标；600ms 内没恢复则：
+      失败 → Shell_NotifyIconGetRect(hWnd,uID) 定位该进程托盘图标，
         SendInput 一个批次完成「移动→按下→抬起→回位」；等待 1.5s
+      仍失败且 asar 声明 second-instance → CreateProcessW 再启动自身 exe
+        （不带 --hidden），等应用自己的 second-instance 回调 show()；等待 1.5s
+        （慢，只在前面通道都失败时走）
       非 Electron 仍失败 → 保留旧的 ShowWindow + 前台轮换
       Electron 绝不外部 ShowWindow：Chromium 输入管线会留在隐藏态，
         窗口能显示但整窗点不动（LX Music 实测）
    e. 仍找不到窗口 → IApplicationActivationManager::ActivateApplication(aumid)
    f. 全失败只记日志；v1.1.16 起没有网页回退
-4. 成功路径通常 ≤ 1.5s；失败最坏约 3s（second-instance 1.5s + 托盘点击 1.5s）。
+4. 成功路径通常 <100ms（托盘宿主消息）；失败最坏约 3.6s
+   （消息 0.6s + 托盘点击 1.5s + second-instance 1.5s）。
    SetForegroundWindow 可能因前台锁失败，前台轮换最多 6 步。
 ```
 
 **托盘隐藏态为什么不能直接 `ShowWindow`**：Chromium 应用 `hide()` 后
 `WebContents` 处于 hidden 状态，输入管线挂起；外部 `ShowWindow` 只改 HWND
 可见性，应用自己的 `show()` 才会触发 `WasShown()`。所以只能走应用自身通道
-（`second-instance` 或托盘图标点击）。
+（Electron 托盘宿主消息 / 托盘图标点击 / second-instance）。
 
 **为什么 `SetForegroundWindow` 会失败**：Windows 限制"非前台进程不能抢前台"。
 我们是被用户点击触发的，通常有前台权限；但若失败，用
