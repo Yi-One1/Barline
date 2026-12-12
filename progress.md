@@ -113,9 +113,9 @@
 - [x] 全量 `-Task test` + `-Task clippy`：**876 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - [x] 升版本 v2.3.1（`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi` / README / 现行文档）。
 - [x] 打包并放 `dist\`：v2.3.1 setup / portable；旧 v2.3.0 已移入 `dist\历史版本\`。
-- [ ] 仓库体检、提交并推送 `main`。
-- [ ] 建 tag `v2.3.1` 并推送；创建 GitHub Release 并上传两个资产（无 `gh` / API token 时按 `dist\GITHUB-RELEASE-HOWTO-v2.3.1.md` 网页操作）。
-- [ ] 清理清单：列出项目与 C 盘临时垃圾，经用户授权后删除；不删构建缓存、`dist\历史版本` 中任何 exe。
+- [x] 仓库体检、提交并推送 `main`：`3edb24a`；已建并推送 tag `v2.3.1`（指向 `3edb24a`）。
+- [ ] 创建 GitHub Release 并上传两个资产：本机没有 `gh` / API token；SSH 只能推 git，需按 `dist\GITHUB-RELEASE-HOWTO-v2.3.1.md` 在网页操作。
+- [x] 清理候选清单已生成：`dist\CLEANUP-MANIFEST-v2.3.1.txt`（约 1,102 MB，主要是 `%TEMP%\barline-review`）；等待用户授权后执行。
 - [ ] Release 发布后回填实际结果（页面 URL、资产是否齐全）。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
