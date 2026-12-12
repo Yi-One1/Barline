@@ -2906,7 +2906,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **主题色变量统一**：`assets/ui/index.html` 用 `--raw-orange/pink/green/blue/purple` 五套原始色，派生强调色色块；`applyUiTheme` 把当前强调色写到 `data-accent-dot`，「自定义」磁贴预览圆点随强调色切换。
 - **卡片分组**：16 张卡片统一包进 `.group`，配 `.group-head`（标题 + 右侧操作区）；重复说明收敛为一行，完整细节挂组标题 `title` 提示。
 - **左栏图标**：隐藏 SVG sprite 内 10 个 `<symbol id="ico-*">`（16 设计盒、`currentColor`、1.5 描边），左栏用 `<use href="#ico-*">` 引用，杜绝字符图标回归。
-- **Win11 控件规格**：`:focus-visible` 2px 强调色 + 2px 偏移；`prefers-reduced-motion` 降级；开关 40×23（滑块 15、行程 17）；滑条 168px、行右侧控件区最小 168px、下拉 28px、常规按钮 30px / 紧凑 24px。
+- **Win11 控件规格**：`:focus-visible` 2px 强调色 + 2px 偏移；`prefers-reduced-motion` 降级；开关 40×23（滑块 15、行程 17）；滑条 168px、行右侧控件区最小 168px、下拉 28px、常规按钮 32px / 紧凑 24px；容器 12px、控件 6px、预览内嵌 4px。
 - **少选项控件**：选项 ≤3 的下拉改为 `.seg` 分段控件（`role="radio"` + `aria-checked` + 方向键 + 单个 tabIndex）；单选项（调节范围）改为静态值文本。
 - **契约测试**：`src/settings/assets.rs` 锁住图标 sprite、组标题数量、Win11 规格、分段控件与 `.bat` 字节级约束（CRLF / 无 BOM / 全 ASCII）。
 

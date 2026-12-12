@@ -97,21 +97,24 @@ mod tests {
 
     /// v1.20.0 / G1：主题色块从圆形改为 Apple 风格圆角矩形。
     ///
-    /// 尺寸与圆角是用户明确指定的观感（32×24、8px）；这里锁死 CSS，
+    /// 尺寸与圆角按 Fluent 控件档给定（44×26、6px）；这里锁死 CSS，
     /// 防止后续调布局时又退回 `border-radius: 50%` 或把色块压小。
     #[test]
     fn accent_swatches_are_rounded_rectangles() {
         let at = INDEX_HTML
             .find(".accent-swatch {")
             .expect("缺 .accent-swatch 规则");
-        let block = &INDEX_HTML[at..(at + 320).min(INDEX_HTML.len())];
+        let end = INDEX_HTML[at..]
+            .find('}')
+            .expect("缺 .accent-swatch 规则闭合");
+        let block = &INDEX_HTML[at..at + end + 1];
         assert!(
-            block.contains("width: 32px; height: 24px"),
-            "主题色块必须是 32×24"
+            block.contains("width: 44px; height: 26px"),
+            "主题色块必须是 44×26"
         );
         assert!(
-            block.contains("border-radius: 8px"),
-            "主题色块圆角必须是 8px（Apple 风格圆角矩形）"
+            block.contains("border-radius: var(--radius-ctl)"),
+            "主题色块圆角必须走控件档 6px"
         );
         assert!(
             !block.contains("border-radius: 50%"),
@@ -120,10 +123,72 @@ mod tests {
         let picker_at = INDEX_HTML
             .find(".accent-picker {")
             .expect("缺 .accent-picker 规则");
-        let picker = &INDEX_HTML[picker_at..(picker_at + 120).min(INDEX_HTML.len())];
+        let picker_end = INDEX_HTML[picker_at..]
+            .find('}')
+            .expect("缺 .accent-picker 规则闭合");
+        let picker = &INDEX_HTML[picker_at..picker_at + picker_end + 1];
         assert!(
             picker.contains("gap: 8px"),
-            "五个 32px 色块之间应为 8px 间距"
+            "五个 44px 色块之间应为 8px 间距"
+        );
+    }
+
+    /// **G3**：控件圆角统一走 6px 档，容器保持 12px；按钮、主题卡、
+    /// 预览内嵌件与模态字号按 Fluent 几何锁定。
+    #[test]
+    fn g3_control_geometry_is_locked() {
+        let block = |selector: &str| -> String {
+            let start = INDEX_HTML
+                .find(&format!("{selector} {{"))
+                .unwrap_or_else(|| panic!("找不到样式块：{selector}"));
+            let end = INDEX_HTML[start..]
+                .find('}')
+                .unwrap_or_else(|| panic!("样式块没有闭合：{selector}"));
+            INDEX_HTML[start..start + end + 1].to_string()
+        };
+
+        assert!(
+            INDEX_HTML.contains("--radius-card: 12px") && INDEX_HTML.contains("--radius-ctl: 6px"),
+            "容器 12 / 控件 6 两档必须同时存在"
+        );
+        let button = block(".btn");
+        assert!(
+            button.contains("height: 32px") && button.contains("border-radius: var(--radius-ctl)"),
+            "按钮必须是 32px 高、6px 圆角：{button}"
+        );
+        let tile = block(".theme-tile");
+        assert!(
+            tile.contains("border-radius: var(--radius-ctl)"),
+            "主题磁贴必须走控件 6px 档：{tile}"
+        );
+        let preview = block(".theme-preview");
+        assert!(
+            preview.contains("border-radius: var(--radius-ctl)"),
+            "预览图必须走控件 6px 档：{preview}"
+        );
+        let preview_inner = block(".theme-preview::after");
+        assert!(
+            preview_inner.contains("border-radius: 4px"),
+            "预览内嵌卡片必须比外层小一档（4px）：{preview_inner}"
+        );
+        let seg = block(".seg");
+        let seg_button = block(".seg button");
+        assert!(
+            seg.contains("border-radius: var(--radius-ctl)")
+                && seg_button.contains("border-radius: var(--radius-ctl)"),
+            "分段控件容器与按钮必须同走 6px 档"
+        );
+        let title = block(".modal-title");
+        assert!(
+            title.contains("font-size: 18px") && title.contains("line-height: 24px"),
+            "模态标题必须是 18/24：{title}"
+        );
+        let text = block(".modal-text");
+        assert!(
+            text.contains("font-size: 14px")
+                && text.contains("line-height: 20px")
+                && text.contains("font-family: var(--font)"),
+            "模态说明必须是 14/20 的 Text 字体：{text}"
         );
     }
 
@@ -2452,8 +2517,8 @@ mod tests {
             "下拉框高度必须是 28px"
         );
         assert!(
-            INDEX_HTML.contains("height: 30px; padding: 0 12px"),
-            "常规按钮高度必须是 30px"
+            INDEX_HTML.contains("height: 32px; padding: 0 12px"),
+            "常规按钮高度必须是 32px"
         );
     }
 

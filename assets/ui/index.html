@@ -45,7 +45,7 @@
   --ctl-border: #D6D6D6;
   --shadow: 0 1px 2px rgba(0,0,0,.06);
   --radius-card: 12px;
-  --radius-ctl: 8px;
+  --radius-ctl: 6px;
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
 }
 /* 明确选深色：不依赖系统。 */
@@ -330,8 +330,8 @@ nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
   background: var(--card); color: var(--text);
   box-shadow: 0 12px 40px rgba(0, 0, 0, .24);
 }
-.modal-title { margin: 0 0 var(--s2); font-size: 16px; line-height: 22px; font-weight: 600; }
-.modal-text { margin: 0 0 18px; color: var(--text-2); font-size: 12px; line-height: 18px; font-family: var(--font-small); }
+.modal-title { margin: 0 0 var(--s2); font-size: 18px; line-height: 24px; font-weight: 600; }
+.modal-text { margin: 0 0 var(--s4); color: var(--text-2); font-size: 14px; line-height: 20px; font-family: var(--font); }
 .modal-actions { display: flex; justify-content: flex-end; gap: var(--s2); }
 
 /* ---------------- 右侧内容 ---------------- */
@@ -409,7 +409,7 @@ h1 { font-family: var(--font-display); font-size: 20px; line-height: 28px; font-
 .theme-tile {
   --pv-bg: #F3F3F3; --pv-card: #FFFFFF; --pv-dot: #0067C0;
   display: flex; flex-direction: column; gap: var(--s2);
-  padding: var(--s2); border: 1px solid var(--border); border-radius: 10px;
+  padding: var(--s2); border: 1px solid var(--border); border-radius: var(--radius-ctl);
   background: var(--ctl); color: var(--text); cursor: pointer; text-align: left;
   font-family: var(--font-small); font-size: 12px;
   transition: background-color .12s ease, border-color .12s ease;
@@ -429,7 +429,7 @@ h1 { font-family: var(--font-display); font-size: 20px; line-height: 28px; font-
 .theme-preview[data-accent-dot="blue"] { --pv-dot: var(--raw-blue); }
 .theme-preview[data-accent-dot="purple"] { --pv-dot: var(--raw-purple); }
 .theme-preview {
-  position: relative; height: 46px; border-radius: 7px; overflow: hidden;
+  position: relative; height: 46px; border-radius: var(--radius-ctl); overflow: hidden;
   border: 1px solid var(--border); background: var(--pv-bg);
 }
 .theme-preview::before {
@@ -442,8 +442,8 @@ h1 { font-family: var(--font-display); font-size: 20px; line-height: 28px; font-
 }
 .accent-picker { display: flex; align-items: center; gap: 8px; }
 .accent-swatch {
-  width: 32px; height: 24px; padding: 0; border: 0;
-  border-radius: 8px; cursor: pointer; flex: 0 0 auto;
+  width: 44px; height: 26px; padding: 0; border: 0;
+  border-radius: var(--radius-ctl); cursor: pointer; flex: 0 0 auto;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent);
   transition: transform .12s ease;
 }
@@ -473,7 +473,7 @@ h1 { font-family: var(--font-display); font-size: 20px; line-height: 28px; font-
 select, input[type="text"] {
   font-family: var(--font); font-size: 14px; color: var(--text);
   background: var(--ctl); border: 1px solid var(--ctl-border);
-  border-radius: 4px; min-width: 132px; outline: none;
+  border-radius: var(--radius-ctl); min-width: 132px; outline: none;
 }
 select { height: 28px; padding: 0 10px; }
 input[type="text"] { padding: 6px 10px; }
@@ -483,10 +483,10 @@ select:focus, input[type="text"]:focus { border-color: var(--accent); }
 .seg {
   display: inline-flex; align-items: center; gap: 2px; padding: 2px;
   background: color-mix(in srgb, var(--text) 7%, transparent);
-  border: 1px solid var(--border); border-radius: 8px;
+  border: 1px solid var(--border); border-radius: var(--radius-ctl);
 }
 .seg button {
-  height: 24px; padding: 0 10px; border: 0; border-radius: 6px;
+  height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-ctl);
   background: transparent; color: var(--text-2);
   font-family: var(--font-small); font-size: 12px; cursor: pointer;
 }
@@ -535,9 +535,9 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
 .switch input:disabled { cursor: default; }
 
 .btn {
-  font-family: var(--font); font-size: 14px; height: 30px; padding: 0 12px;
+  font-family: var(--font); font-size: 14px; height: 32px; padding: 0 12px;
   display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 4px; border: 1px solid var(--ctl-border);
+  border-radius: var(--radius-ctl); border: 1px solid var(--ctl-border);
   background: var(--ctl); color: var(--text); cursor: pointer;
 }
 .btn:hover { background: var(--nav-hover); }
