@@ -3138,7 +3138,8 @@ Shell_NotifyIconW(NIM_ADD, &NOTIFYICONDATAW {
      Edge        MSEdge.exe / MicrosoftEdge                        → Edge
      默认        —                                                 → 未知
 3. 激活策略（按序尝试；v2.2.x）：
-   a. resolve_pids：session.process_id → 音频会话枚举 → Toolhelp 快照，去重保序
+   a. resolve_pids：session.process_id → 音频会话枚举 → Toolhelp 快照，去重保序；
+      会话 PID 是 Electron 且已有主窗口时直接返回，跳过音频会话与快照
    b. EnumWindows 找每个 pid 的「最像主窗口」的顶层窗口（隐藏窗口也参与打分；
       工具窗口 / DWM cloaked / 自家窗口排除）
    c. 可见窗口：IsIconic → ShowWindow(hwnd, SW_RESTORE)
@@ -3146,26 +3147,25 @@ Shell_NotifyIconW(NIM_ADD, &NOTIFYICONDATAW {
         SwitchToThisWindow，每步验证 GetForegroundWindow，最多 6 步）
    d. 托盘隐藏窗口（IsWindowVisible == false）：
       Electron → EnumWindows 找 class == Electron_NotifyIconHostWindow 的宿主窗，
-        PostMessage(WM_APP + 1, wParam = 2, lParam = WM_LBUTTONDOWN)
-        —— 2 是 Electron 第一个托盘图标的固定 id（kBaseIconId），
-        WndProc 只把按下当左键点击；等价于点托盘图标，毫秒级、零鼠标；
-        直接轮询已找到的主窗口 hwnd，不再全量 EnumWindows；
-      失败 → Shell_NotifyIconGetRect(hWnd,uID) 定位该进程托盘图标，
-        SendInput 一个批次完成「移动→按下→抬起→回位」；等待 1.5s
-      非 Electron 仍失败 → 保留旧的 ShowWindow + 前台轮换
+        Shell_NotifyIconGetRect 现场探测图标 id（从 kBaseIconId=2 起，
+        用户机器上实际是 3，不能写死），
+        PostMessage(WM_APP + 1, wParam = uID, lParam = WM_LBUTTONDOWN)
+        —— WndProc 只把按下当左键点击；等价于点托盘图标，毫秒级、零鼠标；
+        直接轮询已找到的主窗口 hwnd，不再全量 EnumWindows；最多等 600ms
+      非 Electron → ShowWindow + 前台轮换（它本来的正确路径）
+      不再模拟点击托盘图标：图标在折叠区时会误开托盘面板
       Electron 绝不外部 ShowWindow：Chromium 输入管线会留在隐藏态，
         窗口能显示但整窗点不动（LX Music 实测）
    e. 仍找不到窗口 → IApplicationActivationManager::ActivateApplication(aumid)
    f. 全失败只记日志；v1.1.16 起没有网页回退
-4. 成功路径通常 <100ms（托盘宿主消息）；失败最坏约 2.1s
-   （消息 0.6s + 托盘点击 1.5s）。
+4. 成功路径通常 <100ms（托盘宿主消息）；失败最多每个候选等 600ms。
    SetForegroundWindow 可能因前台锁失败，前台轮换最多 6 步。
 ```
 
 **托盘隐藏态为什么不能直接 `ShowWindow`**：Chromium 应用 `hide()` 后
 `WebContents` 处于 hidden 状态，输入管线挂起；外部 `ShowWindow` 只改 HWND
 可见性，应用自己的 `show()` 才会触发 `WasShown()`。所以只能走应用自身通道
-（Electron 托盘宿主消息 / 托盘图标点击）。
+（Electron 托盘宿主消息）。
 
 **为什么 `SetForegroundWindow` 会失败**：Windows 限制"非前台进程不能抢前台"。
 我们是被用户点击触发的，通常有前台权限；但若失败，用

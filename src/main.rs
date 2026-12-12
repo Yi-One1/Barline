@@ -40,7 +40,6 @@
 // 接回 `App::on_setting_changed`（原文档说有调用、实际没有）。本行因此继续保留。
 //
 // 已知的刻意留档（带局部 `#[allow(dead_code)]` 或依赖本行）：
-//   - `media::launch::tray_click_activate`（用户裁决搁置的托盘激活实测实现）；
 //   - `app::start_msg_timer` / `kill_msg_timer`（成对预留的幂等入口，刻意不成单）；
 //   - `SessionSubscriptions` 的 props / playback / timeline 三个事件句柄（RAII 必须留）；
 //   - `MediaSource::Wasapi` / `MediaSessionInfo::source`（ARCHITECTURE §8 兜底链路占位）。

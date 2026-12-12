@@ -1,6 +1,6 @@
 //! 点击封面 → 激活播放器主窗口（`ARCHITECTURE.md` §14.5 / R3 拍板 / T09 第 3 条）。
 //!
-//! ## 两级策略（按序尝试，通常 ≤ 1.5s，最坏 ~2s；v1.1.16 起**没有网页回退**）
+//! ## 两级策略（按序尝试，通常 <100ms，失败最多每个候选 600ms；v1.1.16 起**没有网页回退**）
 //!
 //! ```text
 //! a. 拿 PID（候选列表）：
@@ -12,13 +12,11 @@
 //!      **隐藏窗口也参与**（托盘最小化 = 窗口被 Hide），可见窗口优先打分
 //!    → 可见窗口：SW_RESTORE + SetForegroundWindow（AttachThreadInput 重试 3 次）
 //!    → 托盘隐藏窗口：**不直接 ShowWindow**——Electron/CEF 的输入管线会留在
-//!      隐藏态，窗口能显示但整窗点不动。只留两条通道：
-//!        ① Electron：向 `Electron_NotifyIconHostWindow` 发 `WM_APP+1` /
-//!           `WM_LBUTTONDOWN`（`wParam` = 图标 id）——等价于点托盘图标，
-//!           零鼠标、毫秒级；
-//!        ② 其余/①失败：点它自己的托盘图标（一次 SendInput 原子批次，
-//!           光标立即回位）。
-//!      非 Electron 在 ② 失败后仍走一次 ShowWindow（它本来的正确路径）。
+//!      隐藏态，窗口能显示但整窗点不动。只走应用自己的通道：
+//!        Electron：向 `Electron_NotifyIconHostWindow` 发 `WM_APP+1` /
+//!          `WM_LBUTTONDOWN`（`wParam` = 现场探测的图标 id）——等价于点托盘图标，
+//!          零鼠标、毫秒级；不去点托盘图标（图标在折叠区时会误开托盘面板）。
+//!        非 Electron：`ShowWindow` + 前台轮换（它本来的正确路径）。
 //! b. 找不到窗口 → IApplicationActivationManager::ActivateApplication(aumid)
 //!      （打包应用 / UWP 的正规激活通道）
 //! ```
@@ -39,7 +37,7 @@
 //! 全部调用都在 UI 线程（T0）同步执行：没有 `IAsyncOperation::join()`，
 //! WASAPI 的 `Activate` 是同步 COM 调用，`EnumWindows` 也是同步的。
 //! 可见窗口的成功路径 5–40ms；托盘隐藏态的托盘消息成功路径通常 <100ms，
-//! 失败只多等一条托盘点击（最长 1.5s）。
+//! 失败最多等 600ms，不再叠第二条慢通道。
 
 use windows::core::{Interface, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, MAX_PATH, WPARAM};
@@ -84,8 +82,9 @@ const ELECTRON_TRAY_HOST_CLASS: &str = "Electron_NotifyIconHostWindow";
 const ELECTRON_TRAY_MESSAGE: u32 = WM_APP + 1;
 /// Electron 的 `WndProc` 只把 `WM_LBUTTONDOWN` 当左键点击。
 const ELECTRON_TRAY_CLICK: u32 = WM_LBUTTONDOWN;
-/// Electron 第一个托盘图标的 id（`kBaseIconId = 2`）。
-const ELECTRON_TRAY_ICON_ID: u32 = 2;
+/// Electron 托盘图标 id 的起点（`kBaseIconId`）。实际 id 必须用
+/// `Shell_NotifyIconGetRect` 探测：用户机器上 LX Music / 汽水音乐的首个图标是 3。
+const ELECTRON_TRAY_ICON_BASE: u32 = 2;
 
 /// 类名是否 Electron 托盘宿主（大小写不敏感）。
 fn is_electron_tray_host(class: &str) -> bool {
@@ -99,8 +98,6 @@ pub enum Activation {
     Window,
     /// 托盘隐藏态：直接发 Electron 托盘宿主消息（零鼠标、毫秒级）
     TrayMessage,
-    /// 托盘隐藏态：点击应用自己的托盘图标恢复
-    Tray,
     /// 走了 AUMID 激活
     Aumid,
     /// 全部失败
@@ -112,7 +109,6 @@ impl Activation {
         match self {
             Activation::Window => "window",
             Activation::TrayMessage => "tray-message",
-            Activation::Tray => "tray",
             Activation::Aumid => "aumid",
             Activation::Failed => "failed",
         }
@@ -163,17 +159,9 @@ pub fn activate_player(session: &MediaSessionInfo) -> Activation {
             return Activation::TrayMessage;
         }
 
-        // ② 唯一兜底：点它自己的托盘图标（原子批次，光标立即回位）。
-        if let Some(main) = tray_click_activate(*pid) {
-            crate::log_info!(
-                "已通过托盘图标点击恢复播放器 hwnd=0x{:X} pid={pid}",
-                main.0 as usize
-            );
-            return Activation::Tray;
-        }
-
-        // 非 Electron 应用在托盘点击失败后走一次 ShowWindow：多数 Win32 应用
-        // 没有 Chromium 的输入管线问题，这是它们本来的正确路径。
+        // ② 非 Electron 应用：它没有 Chromium 的输入管线问题，
+        // 隐藏窗口直接 ShowWindow 就是正确路径。Electron 不做外部 ShowWindow，
+        // 也不去点托盘图标（图标在折叠区时会误开托盘面板）。
         if !is_electron_process(*pid) && show_and_foreground(hwnd) {
             crate::log_info!(
                 "已通过 ShowWindow 恢复非 Electron 播放器 hwnd=0x{:X} pid={pid}",
@@ -182,7 +170,7 @@ pub fn activate_player(session: &MediaSessionInfo) -> Activation {
             return Activation::Window;
         }
 
-        crate::log_warn!("pid={pid} 托盘消息/托盘点击均未恢复，继续下一个候选");
+        crate::log_warn!("pid={pid} 托盘消息未恢复，继续下一个候选");
     }
     crate::log_debug!("候选进程都没有可激活的主窗口，继续尝试 AUMID");
 
@@ -403,19 +391,45 @@ fn window_class_name(hwnd: HWND) -> String {
     String::from_utf16_lossy(&buf[..n as usize])
 }
 
+/// 探测该托盘宿主窗口实际使用的图标 id。
+///
+/// Electron 的 `kBaseIconId` 是 2，但应用可能先注册别的图标（用户机器上
+/// LX Music / 汽水音乐都是 3）。`Shell_NotifyIconGetRect` 是唯一可靠的
+/// 查询方式；2..64 一轮通常只要几毫秒。
+fn electron_tray_icon_id(hwnd: HWND) -> Option<u32> {
+    use windows::Win32::UI::Shell::{Shell_NotifyIconGetRect, NOTIFYICONIDENTIFIER};
+
+    for uid in ELECTRON_TRAY_ICON_BASE..64u32 {
+        let ni = NOTIFYICONIDENTIFIER {
+            cbSize: core::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
+            hWnd: hwnd,
+            uID: uid,
+            guidItem: windows::core::GUID::zeroed(),
+        };
+        // SAFETY: 标准 Shell API 查询，ni 在调用期间有效。
+        if unsafe { Shell_NotifyIconGetRect(&ni) }.is_ok() {
+            return Some(uid);
+        }
+    }
+    None
+}
+
 /// Electron 的 `NotifyIconHost` 用 `WM_APP+1` 接收托盘事件：`wParam` 是图标 id，
 /// `lParam` 是鼠标消息；它的 `WndProc` 只把 `WM_LBUTTONDOWN` 当左键点击。
 /// 这条通道在应用进程内执行，不启动新进程、不移动鼠标，通常几十毫秒就能
 /// 让应用自己的 tray click handler 把窗口 `show()` 出来。
 ///
-/// 只对确认是 `Electron_NotifyIconHostWindow` 的窗口发；图标 id 固定用 2
-/// （Electron `kBaseIconId`），不再遍历 2..64 做 `Shell_NotifyIconGetRect`。
-/// 直接轮询已经找到的主窗口 `main`，不再每 20ms 全量 EnumWindows。
+/// 只对确认是 `Electron_NotifyIconHostWindow` 的窗口发；图标 id 现场探测，
+/// 不写死（写死 2 在用户机器上会失败）。直接轮询已经找到的主窗口 `main`。
 fn tray_message_activate(pid: u32, main: HWND) -> Option<HWND> {
     for hwnd in top_level_windows_of(pid) {
         if !is_electron_tray_host(&window_class_name(hwnd)) {
             continue;
         }
+        let Some(uid) = electron_tray_icon_id(hwnd) else {
+            crate::log_debug!("托盘消息：找不到托盘图标 id hwnd=0x{:X} pid={pid}", hwnd.0 as usize);
+            return None;
+        };
 
         // SAFETY: hwnd 是本进程枚举出的顶层窗口；PostMessageW 只投递消息，
         // 不等待对方处理，也不触碰输入队列。
@@ -423,19 +437,19 @@ fn tray_message_activate(pid: u32, main: HWND) -> Option<HWND> {
             PostMessageW(
                 Some(hwnd),
                 ELECTRON_TRAY_MESSAGE,
-                WPARAM(ELECTRON_TRAY_ICON_ID as usize),
+                WPARAM(uid as usize),
                 LPARAM(ELECTRON_TRAY_CLICK as isize),
             )
         };
         if posted.is_err() {
             crate::log_debug!(
-                "托盘消息：PostMessage 失败 hwnd=0x{:X} pid={pid}",
+                "托盘消息：PostMessage 失败 hwnd=0x{:X} uID={uid} pid={pid}",
                 hwnd.0 as usize
             );
             return None;
         }
         crate::log_info!(
-            "托盘消息：PostMessage WM_APP+1 hwnd=0x{:X} uID={ELECTRON_TRAY_ICON_ID} pid={pid}（WM_LBUTTONDOWN）",
+            "托盘消息：PostMessage WM_APP+1 hwnd=0x{:X} uID={uid} pid={pid}（WM_LBUTTONDOWN）",
             hwnd.0 as usize
         );
 
@@ -451,15 +465,13 @@ fn tray_message_activate(pid: u32, main: HWND) -> Option<HWND> {
                 return Some(main);
             }
         }
-        crate::log_warn!(
-            "托盘消息后 600ms 内主窗口未显示 pid={pid} uID={ELECTRON_TRAY_ICON_ID}"
-        );
+        crate::log_warn!("托盘消息后 600ms 内主窗口未显示 pid={pid} uID={uid}");
         return None;
     }
     None
 }
 
-// ---------------------------------------------------------------- 托盘点击通道
+// ---------------------------------------------------------------- 顶层窗口枚举
 
 /// [`top_level_windows_of`] 的 EnumWindows 回调上下文。
 struct CollectCtx {
@@ -487,129 +499,6 @@ unsafe extern "system" fn collect_proc(hwnd: HWND, lparam: LPARAM) -> windows::c
         ctx.out.push(hwnd);
     }
     windows::core::BOOL(1)
-}
-
-/// 屏幕坐标 → `SendInput` 绝对坐标（0..65535）；span 至少 2，避免除零。
-fn absolute_coord(value: i32, origin: i32, span: i32) -> i32 {
-    let span = span.max(2) as i64;
-    (((value - origin) as i64 * 65535) / (span - 1)) as i32
-}
-
-/// 点击应用**自己的**托盘图标恢复主窗口（通用通道）。
-///
-/// `Shell_NotifyIconGetRect(hWnd, uID)` 精确定位该进程注册的图标，不会误点别人的；
-/// `SendInput` 在一个批次里发「移到图标 → 左键按下 → 抬起 → 移回原位」四个事件，
-/// 中间不 sleep——光标通常来不及被绘制到托盘，视觉上接近无感。
-///
-/// 只点第一个有效图标：同一进程若有多个图标，点错比点不到更糟。
-/// 返回恢复后的主窗口 hwnd；1.5s 内没恢复返回 None。
-fn tray_click_activate(pid: u32) -> Option<HWND> {
-    use windows::Win32::UI::Shell::{Shell_NotifyIconGetRect, NOTIFYICONIDENTIFIER};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
-        MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetCursorPos, GetSystemMetrics, SetCursorPos, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-        SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    };
-
-    // SAFETY: 本函数全部为标准 Win32 调用；本地缓冲在作用域内有效。
-    unsafe {
-        let (vx, vy) = (
-            GetSystemMetrics(SM_XVIRTUALSCREEN),
-            GetSystemMetrics(SM_YVIRTUALSCREEN),
-        );
-        let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(2);
-        let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(2);
-
-        let mut origin = windows::Win32::Foundation::POINT::default();
-        if GetCursorPos(&mut origin).is_err() {
-            crate::log_debug!("托盘点击：读不到当前光标位置，放弃（避免把光标留在托盘）");
-            return None;
-        }
-
-        let mi = |cx: i32,
-                  cy: i32,
-                  flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS|
-         -> INPUT {
-            let ax = absolute_coord(cx, vx, vw);
-            let ay = absolute_coord(cy, vy, vh);
-            INPUT {
-                r#type: INPUT_MOUSE,
-                Anonymous: INPUT_0 {
-                    mi: MOUSEINPUT {
-                        dx: ax,
-                        dy: ay,
-                        mouseData: 0,
-                        dwFlags: flags | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
-                        time: 0,
-                        dwExtraInfo: 0,
-                    },
-                },
-            }
-        };
-
-        for hwnd in top_level_windows_of(pid) {
-            for uid in 0..64u32 {
-                let ni = NOTIFYICONIDENTIFIER {
-                    cbSize: core::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
-                    hWnd: hwnd,
-                    uID: uid,
-                    guidItem: windows::core::GUID::zeroed(),
-                };
-                let Ok(rect) = Shell_NotifyIconGetRect(&ni) else {
-                    continue;
-                };
-                if rect.right <= rect.left || rect.bottom <= rect.top {
-                    continue;
-                }
-
-                let cx = (rect.left + rect.right) / 2;
-                let cy = (rect.top + rect.bottom) / 2;
-                crate::log_info!(
-                    "定位托盘图标：pid={pid} uID={uid} rect=({},{},{},{})，原子点击 ({cx},{cy}) 并回位",
-                    rect.left,
-                    rect.top,
-                    rect.right,
-                    rect.bottom
-                );
-
-                // 一个批次完成：移动 → 按下 → 抬起 → 回原位。中间没有 sleep，
-                // 光标通常不会在托盘位置被渲染出来。
-                let inputs = [
-                    mi(cx, cy, MOUSEEVENTF_MOVE),
-                    mi(cx, cy, MOUSEEVENTF_LEFTDOWN),
-                    mi(cx, cy, MOUSEEVENTF_LEFTUP),
-                    mi(origin.x, origin.y, MOUSEEVENTF_MOVE),
-                ];
-                let sent = SendInput(&inputs, core::mem::size_of::<INPUT>() as i32);
-                let _ = SetCursorPos(origin.x, origin.y);
-                if sent != inputs.len() as u32 {
-                    crate::log_warn!(
-                        "托盘点击：SendInput 只送入 {sent}/{} 个事件",
-                        inputs.len()
-                    );
-                }
-
-                // 等待主窗口重新可见（最多 1.5s，100ms 步进）
-                for _ in 0..15 {
-                    std::thread::sleep(Duration::from_millis(100));
-                    if let Some(main) = find_main_window(pid) {
-                        if IsWindowVisible(main).as_bool() {
-                            return Some(main);
-                        }
-                    }
-                }
-                crate::log_warn!(
-                    "托盘图标 uID={uid} 点击后主窗口未恢复；停止继续点，避免误触其它图标"
-                );
-                return None;
-            }
-        }
-    }
-    crate::log_info!("pid={pid} 没有可定位的托盘图标");
-    None
 }
 
 // ---------------------------------------------------------------- 窗口查找
@@ -857,20 +746,19 @@ mod tests {
     fn activation_labels_are_stable() {
         assert_eq!(Activation::Window.as_str(), "window");
         assert_eq!(Activation::TrayMessage.as_str(), "tray-message");
-        assert_eq!(Activation::Tray.as_str(), "tray");
         assert_eq!(Activation::Aumid.as_str(), "aumid");
         assert_eq!(Activation::Failed.as_str(), "failed");
     }
 
-    /// 这四个值来自 Electron `notify_icon_host.cc`，改动会让托盘消息失效：
+    /// 这些值来自 Electron `notify_icon_host.cc`，改动会让托盘消息失效：
     /// `kNotifyIconMessage = WM_APP + 1`、左键是 `WM_LBUTTONDOWN`（不是抬起）、
-    /// 第一个图标 id 是 `kBaseIconId = 2`。
+    /// 图标 id 从 `kBaseIconId = 2` 起（实际 id 必须现场探测，不能写死）。
     #[test]
     fn electron_tray_message_constants_are_pinned() {
         assert_eq!(ELECTRON_TRAY_HOST_CLASS, "Electron_NotifyIconHostWindow");
         assert_eq!(ELECTRON_TRAY_MESSAGE, 0x8001);
         assert_eq!(ELECTRON_TRAY_CLICK, 0x0201);
-        assert_eq!(ELECTRON_TRAY_ICON_ID, 2);
+        assert_eq!(ELECTRON_TRAY_ICON_BASE, 2);
         assert!(is_electron_tray_host("Electron_NotifyIconHostWindow"));
         assert!(is_electron_tray_host("electron_notifyiconhostwindow"));
         assert!(!is_electron_tray_host("Chrome_WidgetWin_1"));
@@ -892,14 +780,5 @@ mod tests {
         assert!(electron_resources_dir(&root.join("player.exe")).is_some());
 
         std::fs::remove_dir_all(&root).expect("清临时目录");
-    }
-
-    /// 绝对坐标两端必须精确落在 0 / 65535，负原点的多屏也要正确。
-    #[test]
-    fn absolute_coord_maps_both_edges() {
-        assert_eq!(absolute_coord(0, 0, 1920), 0);
-        assert_eq!(absolute_coord(1919, 0, 1920), 65535);
-        assert_eq!(absolute_coord(-1920, -1920, 3840), 0);
-        assert_eq!(absolute_coord(1919, -1920, 3840), 65535);
     }
 }
