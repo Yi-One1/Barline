@@ -1069,7 +1069,8 @@ fn draw_lyrics(
         unsafe {
             rt.PushAxisAlignedClip(&d2d_rect(rect.x, rect.y, rect.w, rect.h), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         }
-        // 未唱部分：整行平色
+        // 未唱部分：复用主题按背景算出的 dim_alpha（≥78%，4.5:1）。
+        // 旧值 0x8C 只有 55%，浅色壁纸上会发虚。
         let unsung = draw_line(
             rt,
             frame,
@@ -1078,7 +1079,7 @@ fn draw_lyrics(
                 kind: TextKind::Lyric,
                 text: lyric.cur,
                 rect: wide,
-                color: Rgba::from_rgb(theme.text_dim, scale_a(0x8C)),
+                color: Rgba::from_rgb(theme.text_dim, scale_a(theme.dim_alpha)),
             },
         );
         // 已唱部分：扫光边界换算到屏幕坐标（文本 x − 偏移），再与视口求交
@@ -1133,7 +1134,8 @@ fn draw_lyrics(
 
     // ---- 普通路径（未超宽 / 滚动关闭）：未唱部分 ----
     // v1.1.4：右缘渐隐带已删——实色绘制，放不下的部分被视口硬裁。
-    let unsung = Rgba::from_rgb(theme.text_dim, scale_a(0x8C));
+    // v2.3.0：用主题 dim_alpha，不再写死 0x8C（浅色壁纸下对比度不足）。
+    let unsung = Rgba::from_rgb(theme.text_dim, scale_a(theme.dim_alpha));
     draw_line(
         rt,
         frame,
