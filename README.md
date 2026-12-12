@@ -152,7 +152,7 @@ pwsh -NoProfile -File scripts\build.ps1 -Task package    # release + NSIS 安装
 - [产品需求](docs/PRD.md)
 - [架构说明](docs/ARCHITECTURE.md)
 - [数据与存储](docs/DATA-STORAGE.md)
-- [设计系统与 AI 设计规范](docs/DESIGN-SYSTEMS.md)
+- [设计系统选型指南](docs/DESIGN-SYSTEMS.md)
 - [开发交接](progress.md)
 
 ## 致谢
