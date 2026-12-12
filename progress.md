@@ -113,7 +113,8 @@
 - [x] 推送 `main`；建 tag `v2.3.0` 并推送（tag 指向 `469a37a`）。
 - [x] 仓库体检：已跟踪文件无 token / 私钥 / 密码；`dist`、`target`、本机记录均被忽略。
 - [ ] 创建 GitHub Release 并上传两个资产：当前环境没有 `gh`、GitHub API token；SSH 只能推 git。需按 `dist\GITHUB-RELEASE-HOWTO-v2.3.0.md` 在网页手动创建。
-- [ ] Release 发布后回填实际结果；清理清单已生成（`dist\CLEANUP-MANIFEST-v2.3.0.txt`），等用户授权后执行。
+- [x] 清理 A：已删除 `%TEMP%` 下 66 项 Barline 测试/审计残留、`.screenshots\.tmp` 空目录，以及 `dist` 中 3 个旧 notes/manifest；**`dist` 内全部 84 个 exe 保持原样，未删任何一个**。`target`、`.workbuddy` 未动。结果见 `dist\CLEANUP-REPORT-v2.3.0.txt`。
+- [ ] Release 发布后回填实际结果。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
