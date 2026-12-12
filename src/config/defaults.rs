@@ -140,8 +140,8 @@ pub mod limits {
     pub const TITLE_PX: f32 = 14.0;
     /// 歌手字号（Fluent 说明 12px，Small 光学尺寸）
     pub const ARTIST_PX: f32 = 12.0;
-    /// 歌词字号（与歌名同档 14px，保证任务栏可读性）
-    pub const LYRIC_PX: f32 = 14.0;
+    /// 歌词字号（与歌手同档 12px，靠 600 字重区分；比 14px 多显示约 15% 字符）
+    pub const LYRIC_PX: f32 = 12.0;
     /// HUD / 气泡字号（Fluent 说明 12px）
     pub const HUD_PX: f32 = 12.0;
     /// 进度条静止高度
@@ -595,14 +595,14 @@ mod tests {
     }
 
     /// **v2.3.0 字体统一**：小组件按 Fluent 正文 / 说明两档字号，
-    /// 标题与歌词同为 14，歌手与 HUD 为 12；48px 条带高度不变。
+    /// 标题 14，歌手与歌词同档 12（歌词靠 600 字重区分）；48px 条带高度不变。
     #[test]
     fn widget_type_ramp_matches_fluent() {
         assert_eq!(limits::TITLE_PX, 14.0);
         assert_eq!(limits::ARTIST_PX, 12.0);
-        assert_eq!(limits::LYRIC_PX, 14.0);
+        assert_eq!(limits::LYRIC_PX, 12.0);
         assert_eq!(limits::HUD_PX, 12.0);
-        assert_eq!(limits::TITLE_PX, limits::LYRIC_PX);
+        assert_eq!(limits::LYRIC_PX, limits::ARTIST_PX);
         assert!(limits::ARTIST_PX < limits::TITLE_PX);
     }
 

@@ -3052,7 +3052,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 ### 13.22 本轮：Fluent 字体统一（v2.3.0）
 
 - **单一 UI 家族**：`Segoe UI Variable`，按字号取光学尺寸——≤12px `Small`、13–18px `Text`、≥20px `Display`；历史 `Segoe UI` 只作 Win10 回退，不参与设计。
-- **字号梯度**：正文 14/20、说明 12/16、页标题 20/28/600、组标题 14/20/600；字重只保留 Regular 400 / Semibold 600。小组件 48px 高度不变：标题 / 歌词 14px、歌手 12px、HUD 12px；托盘菜单文字 14px、图标 15px。
+- **字号梯度**：正文 14/20、说明 12/16、页标题 20/28/600、组标题 14/20/600；字重只保留 Regular 400 / Semibold 600。小组件 48px 高度不变：标题 14px、歌手 / 歌词 12px（歌词不得大于歌手）、HUD 12px；托盘菜单文字 14px、图标 15px。
 - **等宽**：`Cascadia Mono` → `Consolas`，只用于路径、进程名、快捷键键帽；名单行中文回到 UI 字体，不再整行继承 Consolas。
 - **图标**：`Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级，删除 `Segoe UI Symbol` 第三级。
 - **实现**：设置页 CSS 变量 `--font-small` / `--font` / `--font-display` / `--font-mono`；DirectWrite `TextFormats` 按 Small / Text 创建，缺失时只回退一次 `Segoe UI`；构建期图标预览页同步字体栈。
