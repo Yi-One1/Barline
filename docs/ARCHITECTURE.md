@@ -3127,7 +3127,7 @@ Shell_NotifyIconW(NIM_ADD, &NOTIFYICONDATAW {
      网易云音乐  CloudMusic.exe              / cloudmusic.exe     → 网易云音乐
      QQ 音乐     QQMusic.exe / Tencent.QQMusic / qqmusic.exe       → QQ 音乐
      Spotify     Spotify.exe / SpotifyABBuild / Spotify.exe        → Spotify
-     汽水音乐    Qishui.exe / DouyinMusic                          → 汽水音乐
+     汽水音乐    SodaMusic.exe / 汽水音乐                          → 汽水音乐
      LX Music    cn.toside.music.desktop / lx-music-desktop.exe     → LX Music
      酷狗        KuGou.exe                                         → 酷狗音乐
      酷我        KuwoMusic.exe / KWMusic.exe                       → 酷我音乐
@@ -3135,22 +3135,32 @@ Shell_NotifyIconW(NIM_ADD, &NOTIFYICONDATAW {
      PotPlayer   PotPlayerMini64.exe / PotPlayerMini.exe           → PotPlayer
      Edge        MSEdge.exe / MicrosoftEdge                        → Edge
      默认        —                                                 → 未知
-3. 激活策略（按序尝试）：
-   a. EnumWindows 枚举顶层可见窗口，找 GetWindowThreadProcessId == session.process_id
-      且 IsWindowVisible 且 GetWindow(hwnd, GW_OWNER) == None 且标题非空
-      → ShowWindow(hwnd, SW_RESTORE)（若 IsIconic）
-      → SetForegroundWindow(hwnd)
-      → 成功（前台窗口变成它）→ 结束
-   b. process_id == 0（SMTC 没给）→ 用 process_name 反查：
-      CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS) → Process32FirstW/NextW 找同名进程
-      拿到 pid 后回到 a
-   c. 仍未找到 → 打开回退 URL：
-      ShellExecuteW(None, w!("open"), url, None, None, SW_SHOWNORMAL)
-      url 来自 player_map（如 "https://music.163.com"），未知播放器 →
-      "https://www.bing.com/search?q=<percent-encoded app_name + 官网>"
-4. 全流程 ≤ 1s（PRD 要求）；SetForegroundWindow 可能因前台锁失败，
-   重试 3 次（间隔 50ms），仍失败则退到 c 但不报错。
+3. 激活策略（按序尝试；v2.2.x）：
+   a. resolve_pids：session.process_id → 音频会话枚举 → Toolhelp 快照，去重保序
+   b. EnumWindows 找每个 pid 的「最像主窗口」的顶层窗口（隐藏窗口也参与打分；
+      工具窗口 / DWM cloaked / 自家窗口排除）
+   c. 可见窗口：IsIconic → ShowWindow(hwnd, SW_RESTORE)
+      → 前台轮换（SetForegroundWindow / ALT 解锁 / AttachThreadInput /
+        SwitchToThisWindow，每步验证 GetForegroundWindow，最多 6 步）
+   d. 托盘隐藏窗口（IsWindowVisible == false）：
+      Electron（exe 旁 resources\app.asar 且 asar 内含 second-instance）
+        → CreateProcessW 再启动自身 exe（不带 --hidden），等应用自己的
+          second-instance 回调 show()；等待 1.5s
+      不适用或失败 → Shell_NotifyIconGetRect(hWnd,uID) 定位该进程托盘图标，
+        SendInput 一个批次完成「移动→按下→抬起→回位」；等待 1.5s
+      非 Electron 仍失败 → 保留旧的 ShowWindow + 前台轮换
+      Electron 绝不外部 ShowWindow：Chromium 输入管线会留在隐藏态，
+        窗口能显示但整窗点不动（LX Music 实测）
+   e. 仍找不到窗口 → IApplicationActivationManager::ActivateApplication(aumid)
+   f. 全失败只记日志；v1.1.16 起没有网页回退
+4. 成功路径通常 ≤ 1.5s；失败最坏约 3s（second-instance 1.5s + 托盘点击 1.5s）。
+   SetForegroundWindow 可能因前台锁失败，前台轮换最多 6 步。
 ```
+
+**托盘隐藏态为什么不能直接 `ShowWindow`**：Chromium 应用 `hide()` 后
+`WebContents` 处于 hidden 状态，输入管线挂起；外部 `ShowWindow` 只改 HWND
+可见性，应用自己的 `show()` 才会触发 `WasShown()`。所以只能走应用自身通道
+（`second-instance` 或托盘图标点击）。
 
 **为什么 `SetForegroundWindow` 会失败**：Windows 限制"非前台进程不能抢前台"。
 我们是被用户点击触发的，通常有前台权限；但若失败，用

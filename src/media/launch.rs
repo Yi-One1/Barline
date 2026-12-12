@@ -1,6 +1,6 @@
 //! 点击封面 → 激活播放器主窗口（`ARCHITECTURE.md` §14.5 / R3 拍板 / T09 第 3 条）。
 //!
-//! ## 两级策略（按序尝试，全程 ≤ 1s；v1.1.16 起**没有网页回退**）
+//! ## 两级策略（按序尝试，通常 ≤ 1.5s，最坏 ~3s；v1.1.16 起**没有网页回退**）
 //!
 //! ```text
 //! a. 拿 PID（候选列表）：
@@ -10,7 +10,12 @@
 //!      ③ CreateToolhelp32Snapshot 按进程名反查
 //!    → EnumWindows 找该 PID 的「最像主窗口」的顶层窗口——
 //!      **隐藏窗口也参与**（托盘最小化 = 窗口被 Hide），可见窗口优先打分
-//!    → SW_RESTORE / SW_SHOW 恢复显示 + SetForegroundWindow（AttachThreadInput 重试 3 次）
+//!    → 可见窗口：SW_RESTORE + SetForegroundWindow（AttachThreadInput 重试 3 次）
+//!    → 托盘隐藏窗口：**不直接 ShowWindow**——Electron/CEF 的输入管线会留在
+//!      隐藏态，窗口能显示但整窗点不动。改为让应用自己恢复：
+//!        Electron（resources\app.asar 内含 second-instance）→ 再启动自身 exe，
+//!        由应用的单实例回调 show() 恢复；失败或非 Electron → 点它自己的
+//!        托盘图标（一次 SendInput 原子批次，光标立即回位）。
 //! b. 找不到窗口 → IApplicationActivationManager::ActivateApplication(aumid)
 //!      （打包应用 / UWP 的正规激活通道）
 //! ```
@@ -30,9 +35,10 @@
 //!
 //! 全部调用都在 UI 线程（T0）同步执行：没有 `IAsyncOperation::join()`，
 //! WASAPI 的 `Activate` 是同步 COM 调用，`EnumWindows` 也是同步的。
-//! 实测整个流程 5–40ms，不会卡消息泵。
+//! 可见窗口的成功路径 5–40ms；托盘隐藏态的恢复通道要等应用自己 show()，
+//! 单条通道最长 1.5s，两条都失败时最坏 ~3s（只在失败路径发生）。
 
-use windows::core::{Interface, PCWSTR};
+use windows::core::{Interface, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, MAX_PATH};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
@@ -41,8 +47,8 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
     TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::Threading::{
-    AttachThreadInput, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-    PROCESS_QUERY_LIMITED_INFORMATION,
+    AttachThreadInput, CreateProcessW, OpenProcess, QueryFullProcessImageNameW, CREATE_NO_WINDOW,
+    PROCESS_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, STARTUPINFOW,
 };
 use windows::Win32::UI::Shell::{
     ApplicationActivationManager, IApplicationActivationManager, ACTIVATEOPTIONS,
@@ -67,13 +73,20 @@ use windows::Win32::Media::Audio::{
 
 use crate::media::MediaSessionInfo;
 use core::time::Duration;
+use std::collections::HashMap;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 /// 激活结果（用于日志与验收）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Activation {
-    /// 找到了主窗口并成功置前
+    /// 找到了可见主窗口并成功置前
     Window,
-    /// 通过模拟托盘图标点击恢复（CEF/Electron 托盘恢复型应用）
+    /// 托盘隐藏态：再启动自身 exe，由应用的单实例回调恢复
+    SecondInstance,
+    /// 托盘隐藏态：点击应用自己的托盘图标恢复
     Tray,
     /// 走了 AUMID 激活
     Aumid,
@@ -85,30 +98,12 @@ impl Activation {
     pub fn as_str(self) -> &'static str {
         match self {
             Activation::Window => "window",
+            Activation::SecondInstance => "second-instance",
             Activation::Tray => "tray",
             Activation::Aumid => "aumid",
             Activation::Failed => "failed",
         }
     }
-}
-
-/// CEF/Electron「托盘恢复型」应用：窗口 Hide 到托盘后，**外部 `ShowWindow` +
-/// `SetForegroundWindow` 无论怎么组合都会让 CEF 输入管线挂起**——窗口显示、
-/// 甚至前台激活成功，但内容完全不可点击（`SendInput` 真实点击都无效），
-/// 只有用应用自己的托盘点击路径恢复才正常。
-///
-/// 这类应用走「模拟托盘图标点击」通道（[`tray_click_activate`]）：
-/// `Shell_NotifyIconGetRect` 精确定位**该进程注册的**托盘图标（按 hWnd+uID 匹配，
-/// 不会误点别的图标），`SendInput` 发一次真实左键单击——与应用被用户亲手点击
-/// 完全同源。v1.1.20 实测汽水音乐 3.1.x：恢复 + 前台 + 点击 × 验证全部正常。
-const TRAY_RECOVERY_APPS: &[&str] = &["sodamusic.exe"];
-
-/// 进程 / AUMID 是否命中托盘恢复型应用。
-fn is_tray_recovery_app(process_name: &str, aumid: &str) -> bool {
-    TRAY_RECOVERY_APPS
-        .iter()
-        .any(|n| process_name.eq_ignore_ascii_case(n))
-        || aumid == "汽水音乐"
 }
 
 /// 点击封面：把当前播放器拉到前台。永不 panic、永不返回错误。
@@ -125,49 +120,53 @@ pub fn activate_player(session: &MediaSessionInfo) -> Activation {
         pids
     );
 
-    // ---- 0. CEF/Electron 托盘恢复型应用（汽水）——用户裁决（2026-11-02）：搁置 ----
-    // 实测结论：这类应用 Hide 到托盘后，**任何外部 ShowWindow 都会让 CEF 输入
-    // 管线挂起**（窗口显示但内容不可点击，点 × 都无响应）；唯一可靠的恢复通道
-    // 是模拟托盘图标点击（[`tray_click_activate`]，实现保留），但 SendInput 会
-    // **抢鼠标**（光标被拉到托盘再回来），用户裁决不启用、以后再解决。
-    // 现行策略：窗口可见（非托盘态）时正常前台激活；托盘隐藏态**不做任何
-    // 激活**——不制造卡死窗口、不抢鼠标，由用户点汽水托盘自行恢复。
-    let tray_recovery = is_tray_recovery_app(&session.process_name, &session.aumid)
-        || pids.iter().any(|&pid| {
-            let name = process_image_name(pid);
-            is_tray_recovery_app(&name, "")
-        });
-    if tray_recovery {
-        for pid in &pids {
-            if let Some(hwnd) = find_main_window(*pid) {
-                let visible = unsafe { IsWindowVisible(hwnd).as_bool() };
-                if visible && show_and_foreground(hwnd) {
-                    crate::log_info!(
-                        "已激活播放器窗口 hwnd=0x{:X} pid={pid}（托盘恢复型：可见窗口）",
-                        hwnd.0 as usize
-                    );
-                    return Activation::Window;
-                }
-                if !visible {
-                    crate::log_info!(
-                        "汽水等托盘恢复型应用处于托盘隐藏态：激活暂禁用（缺陷搁置，待办 D），不制造卡死窗口"
-                    );
-                    return Activation::Failed;
-                }
-            }
-        }
-        crate::log_debug!("托盘恢复型应用未找到主窗口，继续窗口激活链");
-    }
-
     // ---- a. 按候选 PID 逐个找主窗口（含托盘最小化的隐藏窗口）----
     for pid in &pids {
-        if let Some(hwnd) = find_main_window(*pid) {
+        let Some(hwnd) = find_main_window(*pid) else {
+            continue;
+        };
+        // SAFETY: 标准窗口查询。
+        let visible = unsafe { IsWindowVisible(hwnd).as_bool() };
+
+        if visible {
             if show_and_foreground(hwnd) {
                 crate::log_info!("已激活播放器窗口 hwnd=0x{:X} pid={pid}", hwnd.0 as usize);
                 return Activation::Window;
             }
-            crate::log_debug!("pid={pid} 找到窗口但置前失败，继续下一个候选");
+            crate::log_debug!("pid={pid} 找到可见窗口但置前失败，继续下一个候选");
+            continue;
         }
+
+        // 托盘隐藏态：外部 ShowWindow 会让 Electron/CEF 的输入管线留在隐藏态
+        // （窗口能显示，但整窗点不动）。必须让应用自己走 show()。
+        crate::log_info!("pid={pid} 主窗口处于托盘隐藏态，走应用自身恢复通道");
+
+        if should_try_second_instance(*pid) && second_instance_activate(*pid) {
+            crate::log_info!("已通过 second-instance 唤起播放器 pid={pid}");
+            return Activation::SecondInstance;
+        }
+
+        if let Some(main) = tray_click_activate(*pid) {
+            crate::log_info!(
+                "已通过托盘图标点击恢复播放器 hwnd=0x{:X} pid={pid}",
+                main.0 as usize
+            );
+            return Activation::Tray;
+        }
+
+        // 非 Electron 应用保留旧的 ShowWindow 路径：多数 Win32 应用没有
+        // Chromium 的输入管线问题，隐藏窗口也能正常恢复。
+        if !is_electron_process(*pid) && show_and_foreground(hwnd) {
+            crate::log_info!(
+                "已通过 ShowWindow 恢复非 Electron 播放器 hwnd=0x{:X} pid={pid}",
+                hwnd.0 as usize
+            );
+            return Activation::Window;
+        }
+
+        crate::log_warn!(
+            "pid={pid} 隐藏窗口的应用自身通道与 ShowWindow 均未恢复，继续下一个候选"
+        );
     }
     crate::log_debug!("候选进程都没有可激活的主窗口，继续尝试 AUMID");
 
@@ -275,33 +274,38 @@ fn pids_from_audio_sessions(want_process: &str, want_aumid: &str) -> Vec<u32> {
     out
 }
 
-/// 取进程可执行文件名（小写）。v1.1.15 起 `wasapi` 的会话音量路径共用。
-pub(crate) fn process_image_name(pid: u32) -> String {
+/// 取进程可执行文件完整路径（UTF-16 → String）。失败返回 `None`。
+fn process_image_path(pid: u32) -> Option<String> {
     // SAFETY: OpenProcess 失败返回 Err；句柄在作用域结束前关闭。
     unsafe {
-        let handle: HANDLE = match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-            Ok(h) => h,
-            Err(_) => return String::new(),
-        };
+        let handle: HANDLE = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let mut buf = [0u16; MAX_PATH as usize];
         let mut size = buf.len() as u32;
         let ok = QueryFullProcessImageNameW(
             handle,
             PROCESS_NAME_WIN32,
-            windows::core::PWSTR(buf.as_mut_ptr()),
+            PWSTR(buf.as_mut_ptr()),
             &mut size,
         )
         .is_ok();
         let _ = CloseHandle(handle);
         if !ok {
-            return String::new();
+            return None;
         }
-        let full = String::from_utf16_lossy(&buf[..size as usize]);
-        full.rsplit(['\\', '/'])
-            .next()
-            .unwrap_or("")
-            .to_ascii_lowercase()
+        Some(String::from_utf16_lossy(&buf[..size as usize]))
     }
+}
+
+/// 取进程可执行文件名（小写）。v1.1.15 起 `wasapi` 的会话音量路径共用。
+pub(crate) fn process_image_name(pid: u32) -> String {
+    process_image_path(pid)
+        .map(|full| {
+            full.rsplit(['\\', '/'])
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase()
+        })
+        .unwrap_or_default()
 }
 
 /// Toolhelp 快照按进程名反查**全部** PID（最后一道兜底；v1.1.15 多进程应用友好）。
@@ -343,6 +347,165 @@ fn pids_from_snapshot(name: &str) -> Vec<u32> {
     out
 }
 
+// ---------------------------------------------------------------- Electron 自身恢复
+
+/// Electron 应用的 `resources` 目录：`app.asar` 或未打包的 `app\package.json`。
+fn electron_resources_dir(exe: &Path) -> Option<PathBuf> {
+    let dir = exe.parent()?.join("resources");
+    if dir.join("app.asar").is_file() {
+        return Some(dir);
+    }
+    if dir.join("app").join("package.json").is_file() {
+        return Some(dir);
+    }
+    None
+}
+
+/// 进程是不是 Electron 应用（exe 旁的 resources 布局是稳定特征）。
+fn is_electron_process(pid: u32) -> bool {
+    process_image_path(pid)
+        .map(|exe| electron_resources_dir(Path::new(&exe)).is_some())
+        .unwrap_or(false)
+}
+
+/// 该 Electron 应用是否声明了 `second-instance`（单实例恢复）。
+///
+/// 不只看扩展名：`app.asar` 里没有这个事件名的应用，重复启动可能开出第二个
+/// 实例，所以只对确认声明过的应用走这条通道。
+fn should_try_second_instance(pid: u32) -> bool {
+    let Some(exe) = process_image_path(pid) else {
+        return false;
+    };
+    let Some(resources) = electron_resources_dir(Path::new(&exe)) else {
+        return false;
+    };
+    let asar = resources.join("app.asar");
+    if !asar.is_file() {
+        return false;
+    }
+    let hit = cached_asar_has_second_instance(&asar);
+    crate::log_info!(
+        "second-instance 探测：pid={pid} asar={} 命中={hit}",
+        asar.display()
+    );
+    hit
+}
+
+static ASAR_SECOND_INSTANCE_CACHE: OnceLock<Mutex<HashMap<PathBuf, bool>>> = OnceLock::new();
+
+fn cached_asar_has_second_instance(path: &Path) -> bool {
+    let cache = ASAR_SECOND_INSTANCE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(map) = cache.lock() {
+        if let Some(&hit) = map.get(path) {
+            return hit;
+        }
+    }
+    let hit = file_contains(path, b"second-instance").unwrap_or(false);
+    if let Ok(mut map) = cache.lock() {
+        map.insert(path.to_path_buf(), hit);
+    }
+    hit
+}
+
+/// 在文件里找一段字节（分块读，处理跨块边界）；找不到返回 false。
+fn file_contains(path: &Path, needle: &[u8]) -> std::io::Result<bool> {
+    if needle.is_empty() {
+        return Ok(true);
+    }
+    let mut file = File::open(path)?;
+    let mut buf = [0u8; 64 * 1024];
+    let mut carry: Vec<u8> = Vec::new();
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            return Ok(false);
+        }
+        let mut window = Vec::with_capacity(carry.len() + n);
+        window.extend_from_slice(&carry);
+        window.extend_from_slice(&buf[..n]);
+        if window.windows(needle.len()).any(|w| w == needle) {
+            return Ok(true);
+        }
+        let keep = needle.len().saturating_sub(1).min(window.len());
+        carry.clear();
+        carry.extend_from_slice(&window[window.len() - keep..]);
+    }
+}
+
+/// 再启动一次应用自己的 exe，让它的 `second-instance` 回调把窗口 `show()` 出来。
+///
+/// 这是托盘隐藏态的**零鼠标**通道；`--hidden` 之类参数故意不复制（复制会把
+/// 窗口又藏回去）。新进程通常几百毫秒内发现已有实例并退出。
+fn second_instance_activate(pid: u32) -> bool {
+    let Some(exe) = process_image_path(pid) else {
+        return false;
+    };
+    let exe_path = Path::new(&exe);
+    let Some(dir) = exe_path.parent() else {
+        return false;
+    };
+
+    let exe_wide = crate::platform::wide::to_wide(&exe);
+    let mut cmd_wide = crate::platform::wide::to_wide(&format!("\"{exe}\""));
+    let dir_wide = crate::platform::wide::to_wide(&dir.to_string_lossy());
+
+    let si = STARTUPINFOW {
+        cb: core::mem::size_of::<STARTUPINFOW>() as u32,
+        ..Default::default()
+    };
+    let mut pi = PROCESS_INFORMATION::default();
+
+    crate::log_info!("托盘隐藏态：再启动自身 exe 触发 second-instance，pid={pid} exe={exe}");
+    // SAFETY: 所有宽字符串在调用期间有效；句柄在函数返回前关闭。
+    let launched = unsafe {
+        CreateProcessW(
+            PCWSTR(exe_wide.as_ptr()),
+            Some(PWSTR(cmd_wide.as_mut_ptr())),
+            None,
+            None,
+            false,
+            CREATE_NO_WINDOW,
+            None,
+            PCWSTR(dir_wide.as_ptr()),
+            &si,
+            &mut pi,
+        )
+        .is_ok()
+    };
+    if !launched {
+        crate::log_warn!("second-instance 启动失败 pid={pid}");
+        return false;
+    }
+    // SAFETY: CreateProcessW 成功时两个句柄都有效。
+    unsafe {
+        let _ = CloseHandle(pi.hThread);
+    }
+
+    for _ in 0..15 {
+        std::thread::sleep(Duration::from_millis(100));
+        if let Some(main) = find_main_window(pid) {
+            if unsafe { IsWindowVisible(main).as_bool() } {
+                let _ = try_foreground(main);
+                // SAFETY: 句柄由 CreateProcessW 填充，关闭一次。
+                unsafe {
+                    let _ = CloseHandle(pi.hProcess);
+                }
+                crate::log_info!(
+                    "second-instance 恢复成功 hwnd=0x{:X} pid={pid}",
+                    main.0 as usize
+                );
+                return true;
+            }
+        }
+    }
+    // SAFETY: 同上。
+    unsafe {
+        let _ = CloseHandle(pi.hProcess);
+    }
+    crate::log_warn!("second-instance 后 1.5s 内主窗口仍未显示 pid={pid}");
+    false
+}
+
 // ---------------------------------------------------------------- 托盘点击通道
 
 /// [`top_level_windows_of`] 的 EnumWindows 回调上下文。
@@ -373,21 +536,21 @@ unsafe extern "system" fn collect_proc(hwnd: HWND, lparam: LPARAM) -> windows::c
     windows::core::BOOL(1)
 }
 
-/// 模拟「用户点击系统托盘图标」恢复主窗口（托盘恢复型应用的唯一可靠通道）。
+/// 屏幕坐标 → `SendInput` 绝对坐标（0..65535）；span 至少 2，避免除零。
+fn absolute_coord(value: i32, origin: i32, span: i32) -> i32 {
+    let span = span.max(2) as i64;
+    (((value - origin) as i64 * 65535) / (span - 1)) as i32
+}
+
+/// 点击应用**自己的**托盘图标恢复主窗口（通用通道）。
 ///
-/// 步骤：枚举进程全部窗口 → 逐个试 `Shell_NotifyIconGetRect`（hWnd+uID 二元组
-/// 精确定位**该进程注册的**托盘图标，不会误点别人的）→ 记录光标位置 →
-/// `SendInput` 真实左键单击 → 恢复光标 → 等待主窗口重新可见。
+/// `Shell_NotifyIconGetRect(hWnd, uID)` 精确定位该进程注册的图标，不会误点别人的；
+/// `SendInput` 在一个批次里发「移到图标 → 左键按下 → 抬起 → 移回原位」四个事件，
+/// 中间不 sleep——光标通常来不及被绘制到托盘，视觉上接近无感。
 ///
-/// 返回恢复后的主窗口 hwnd。全程阻塞 ≤ ~3s（点击 ~0.3s + 等待上限 ~1.5s）。
-///
-/// **当前未启用**（用户裁决 2026-11-02）：SendInput 会把用户光标拉到托盘再
-/// 恢复，「抢鼠标」不可接受。续修方向（待办 D）：① 逆向托盘回调消息号直接
-/// `PostMessage`（零鼠标移动，Electron NotifyIconHost 的 WM_APP 消息）；②
-/// 探测汽水 deep-link / second-instance 无重启唤起通道；③ 仅在用户光标静止
-/// 时才模拟点击 + 光标恢复动画。实现经 diag 实测有效（恢复+点击×验证通过）。
-#[allow(dead_code)]
-fn tray_click_activate(pids: &[u32]) -> Option<HWND> {
+/// 只点第一个有效图标：同一进程若有多个图标，点错比点不到更糟。
+/// 返回恢复后的主窗口 hwnd；1.5s 内没恢复返回 None。
+fn tray_click_activate(pid: u32) -> Option<HWND> {
     use windows::Win32::UI::Shell::{Shell_NotifyIconGetRect, NOTIFYICONIDENTIFIER};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN,
@@ -404,75 +567,95 @@ fn tray_click_activate(pids: &[u32]) -> Option<HWND> {
             GetSystemMetrics(SM_XVIRTUALSCREEN),
             GetSystemMetrics(SM_YVIRTUALSCREEN),
         );
-        let (vw, vh) = (
-            GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1),
-            GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1),
-        );
+        let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN).max(2);
+        let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN).max(2);
 
-        for pid in pids {
-            for hwnd in top_level_windows_of(*pid) {
-                for uid in 0..64u32 {
-                    let ni = NOTIFYICONIDENTIFIER {
-                        cbSize: core::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
-                        hWnd: hwnd,
-                        uID: uid,
-                        guidItem: windows::core::GUID::zeroed(),
-                    };
-                    let Ok(rect) = Shell_NotifyIconGetRect(&ni) else {
-                        continue;
-                    };
-                    if rect.right <= rect.left || rect.bottom <= rect.top {
-                        continue;
-                    }
+        let mut origin = windows::Win32::Foundation::POINT::default();
+        if GetCursorPos(&mut origin).is_err() {
+            crate::log_debug!("托盘点击：读不到当前光标位置，放弃（避免把光标留在托盘）");
+            return None;
+        }
 
-                    let cx = (rect.left + rect.right) / 2;
-                    let cy = (rect.top + rect.bottom) / 2;
-                    crate::log_info!(
-                        "定位托盘图标：pid={pid} uID={uid} rect=({},{},{},{})，模拟点击 ({cx},{cy})",
-                        rect.left, rect.top, rect.right, rect.bottom
+        let mi = |cx: i32,
+                  cy: i32,
+                  flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS|
+         -> INPUT {
+            let ax = absolute_coord(cx, vx, vw);
+            let ay = absolute_coord(cy, vy, vh);
+            INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 {
+                    mi: MOUSEINPUT {
+                        dx: ax,
+                        dy: ay,
+                        mouseData: 0,
+                        dwFlags: flags | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            }
+        };
+
+        for hwnd in top_level_windows_of(pid) {
+            for uid in 0..64u32 {
+                let ni = NOTIFYICONIDENTIFIER {
+                    cbSize: core::mem::size_of::<NOTIFYICONIDENTIFIER>() as u32,
+                    hWnd: hwnd,
+                    uID: uid,
+                    guidItem: windows::core::GUID::zeroed(),
+                };
+                let Ok(rect) = Shell_NotifyIconGetRect(&ni) else {
+                    continue;
+                };
+                if rect.right <= rect.left || rect.bottom <= rect.top {
+                    continue;
+                }
+
+                let cx = (rect.left + rect.right) / 2;
+                let cy = (rect.top + rect.bottom) / 2;
+                crate::log_info!(
+                    "定位托盘图标：pid={pid} uID={uid} rect=({},{},{},{})，原子点击 ({cx},{cy}) 并回位",
+                    rect.left,
+                    rect.top,
+                    rect.right,
+                    rect.bottom
+                );
+
+                // 一个批次完成：移动 → 按下 → 抬起 → 回原位。中间没有 sleep，
+                // 光标通常不会在托盘位置被渲染出来。
+                let inputs = [
+                    mi(cx, cy, MOUSEEVENTF_MOVE),
+                    mi(cx, cy, MOUSEEVENTF_LEFTDOWN),
+                    mi(cx, cy, MOUSEEVENTF_LEFTUP),
+                    mi(origin.x, origin.y, MOUSEEVENTF_MOVE),
+                ];
+                let sent = SendInput(&inputs, core::mem::size_of::<INPUT>() as i32);
+                let _ = SetCursorPos(origin.x, origin.y);
+                if sent != inputs.len() as u32 {
+                    crate::log_warn!(
+                        "托盘点击：SendInput 只送入 {sent}/{} 个事件",
+                        inputs.len()
                     );
+                }
 
-                    // 虚拟屏坐标 → SendInput 绝对坐标（0..65535）
-                    let ax = ((cx - vx) * 65535) / (vw - 1);
-                    let ay = ((cy - vy) * 65535) / (vh - 1);
-                    let mi = |flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS| INPUT {
-                        r#type: INPUT_MOUSE,
-                        Anonymous: INPUT_0 {
-                            mi: MOUSEINPUT {
-                                dx: ax,
-                                dy: ay,
-                                mouseData: 0,
-                                dwFlags: flags | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
-                                time: 0,
-                                dwExtraInfo: 0,
-                            },
-                        },
-                    };
-
-                    // 记录光标 → 移动点击 → 恢复（尽量减少对用户操作的干扰）
-                    let mut origin = windows::Win32::Foundation::POINT::default();
-                    let _ = GetCursorPos(&mut origin);
-                    let _ = SendInput(&[mi(MOUSEEVENTF_MOVE)], core::mem::size_of::<INPUT>() as i32);
-                    std::thread::sleep(Duration::from_millis(90));
-                    let _ = SendInput(&[mi(MOUSEEVENTF_LEFTDOWN)], core::mem::size_of::<INPUT>() as i32);
-                    std::thread::sleep(Duration::from_millis(50));
-                    let _ = SendInput(&[mi(MOUSEEVENTF_LEFTUP)], core::mem::size_of::<INPUT>() as i32);
-                    let _ = SetCursorPos(origin.x, origin.y);
-
-                    // 等待主窗口重新可见（最多 1.5s，100ms 步进）
-                    for _ in 0..15 {
-                        std::thread::sleep(Duration::from_millis(100));
-                        if let Some(main) = find_main_window(*pid) {
-                            if IsWindowVisible(main).as_bool() {
-                                return Some(main);
-                            }
+                // 等待主窗口重新可见（最多 1.5s，100ms 步进）
+                for _ in 0..15 {
+                    std::thread::sleep(Duration::from_millis(100));
+                    if let Some(main) = find_main_window(pid) {
+                        if IsWindowVisible(main).as_bool() {
+                            return Some(main);
                         }
                     }
-                    crate::log_debug!("托盘图标 uID={uid} 点击后主窗口未恢复，继续尝试");
                 }
+                crate::log_warn!(
+                    "托盘图标 uID={uid} 点击后主窗口未恢复；停止继续点，避免误触其它图标"
+                );
+                return None;
             }
         }
     }
+    crate::log_info!("pid={pid} 没有可定位的托盘图标");
     None
 }
 
@@ -707,10 +890,65 @@ fn activate_by_aumid(aumid: &str) -> bool {
 mod tests {
     use super::*;
 
+    fn temp_root(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "barline-launch-test-{}-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("建临时目录");
+        dir
+    }
+
     #[test]
     fn activation_labels_are_stable() {
         assert_eq!(Activation::Window.as_str(), "window");
+        assert_eq!(Activation::SecondInstance.as_str(), "second-instance");
         assert_eq!(Activation::Tray.as_str(), "tray");
+        assert_eq!(Activation::Aumid.as_str(), "aumid");
         assert_eq!(Activation::Failed.as_str(), "failed");
+    }
+
+    /// Electron 判定只看 exe 旁的 resources 布局：app.asar 或未打包的 app/package.json。
+    #[test]
+    fn electron_resources_dir_accepts_asar_and_unpacked_app() {
+        let root = temp_root("electron");
+        let resources = root.join("resources");
+        std::fs::create_dir_all(&resources).expect("建 resources");
+        std::fs::write(resources.join("app.asar"), b"x").expect("写 asar");
+        assert!(electron_resources_dir(&root.join("player.exe")).is_some());
+
+        std::fs::remove_file(resources.join("app.asar")).expect("删 asar");
+        std::fs::create_dir_all(resources.join("app")).expect("建 app");
+        std::fs::write(resources.join("app").join("package.json"), b"{}")
+            .expect("写 package.json");
+        assert!(electron_resources_dir(&root.join("player.exe")).is_some());
+
+        std::fs::remove_dir_all(&root).expect("清临时目录");
+    }
+
+    /// `second-instance` 可能刚好跨 64KB 分块边界；carry 必须把它接起来。
+    #[test]
+    fn file_contains_handles_chunk_boundary() {
+        let root = temp_root("asar-scan");
+        let file = root.join("app.asar");
+        let mut bytes = vec![b'x'; 64 * 1024 - 4];
+        bytes.extend_from_slice(b"second-instance");
+        bytes.push(b'y');
+        std::fs::write(&file, &bytes).expect("写 asar");
+
+        assert!(file_contains(&file, b"second-instance").expect("扫描 asar"));
+        std::fs::write(&file, b"no marker here").expect("改写");
+        assert!(!file_contains(&file, b"second-instance").expect("扫描无标记文件"));
+        std::fs::remove_dir_all(&root).expect("清临时目录");
+    }
+
+    /// 绝对坐标两端必须精确落在 0 / 65535，负原点的多屏也要正确。
+    #[test]
+    fn absolute_coord_maps_both_edges() {
+        assert_eq!(absolute_coord(0, 0, 1920), 0);
+        assert_eq!(absolute_coord(1919, 0, 1920), 65535);
+        assert_eq!(absolute_coord(-1920, -1920, 3840), 0);
+        assert_eq!(absolute_coord(1919, -1920, 3840), 65535);
     }
 }
