@@ -1,38 +1,91 @@
-# 设计系统选型与 AI 设计规范笔记
+# 设计系统与 AI 软件设计执行规范
 
-> 用途：给 AI 的长期设计指令。先选平台基准，再套对应设计系统；不要混搭。
-> 整理日期：2026-12-12
-> 适用范围：Windows 桌面工具优先，兼顾 Web / Android / Apple 平台选型。
+> 版本：1.1
+> 更新：2026-12-12
+> 性质：跨项目基线，不绑定任何具体产品、公司或技术栈。
+> 用法：AI 首次读取先看第 0 节；时间紧时只看 0.4 的压缩指令。项目差异写到项目自己的 `PROJECT-DESIGN.md`，不要修改本文件。
+
+**如果只记住一句话：先定平台，选一套设计系统，所有视觉走 tokens，所有界面过可访问性，项目差异单独记录。**
 
 ---
 
-## 0. 先看校对结论
+## 0. AI 执行摘要（先读这一节）
 
-你收集的内容方向是对的，但有 10 处需要修正、6 处明显缺漏。
+### 0.1 七步工作流
 
-### 0.1 需要修正的地方
+AI 设计任何软件界面，都按这个顺序走，不要一上来就画控件。读到本文件时，先执行 0.1–0.4，再按需查后面章节；不要把第 2–3 节当成菜单从头到尾选一遍。
 
-| # | 原说法 | 问题 | 正确写法 |
-|---|---|---|---|
-| 1 | Fluent 是“Windows 全平台官方设计系统” | Fluent 2 是微软的跨平台设计系统，不只 Windows | Fluent 2 覆盖 Windows、Web、iOS、Android；Windows 原生实现是 WinUI 3 |
-| 2 | “Fluent 1（初代）” | 微软没有正式把旧版命名为 Fluent 1 | 写“早期 Fluent（常被民间称作 Fluent 1）”更准确 |
-| 3 | Fluent 标准字体栈是“Segoe UI Variable → Segoe UI → Microsoft YaHei UI → 微软雅黑 → 宋体” | 后面两级不是 Fluent 标准配置，而且会把“一个 UI 字体家族”变成多套字体 | 只保留 `Segoe UI Variable`（按字号取 Small / Text / Display）→ `Segoe UI`（Win10 回退）→ `Microsoft YaHei UI`（中文回退）→ `sans-serif` |
-| 4 | Fluent 图标就是 `Segoe Fluent Icons` | 这只说了一半 | Windows 系统字形用 `Segoe Fluent Icons`；应用内 SVG 图标用 `Fluent UI System Icons`（MIT），两者不是同一套资产 |
-| 5 | WinUI 3、WPF、WinForms 都“原生支持” Fluent | WPF .NET 9+ 有官方 Fluent 主题；WinForms 一直是有限支持（.NET 9 仅实验性深色模式），不是完整 Fluent | WinUI 3 是完整原生实现；WPF 是“官方 Fluent 主题 + 基础控件”；WinForms 只能算有限支持 |
-| 6 | Material UI（React）是 Material 3 的官方实现 | MUI 是第三方 React 组件库，不是 Google 官方 | 官方实现看 Jetpack Compose、Flutter、Material Web；MUI 只能算流行第三方实现 |
-| 7 | Ant Design 默认字体是“苹方 → 微软雅黑 → 宋体” | 不是它的官方字体栈，且“宋体”不属于常见 UI 字体栈 | Ant Design 默认是系统字体栈：`-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, ... 'Noto Sans', sans-serif`，中文由系统字体接管，不打包字体 |
-| 8 | Arco Design 标准字体“可选 Inter / HarmonyOS Sans” | 官方规范写的是 Nunito / Byte Number，代码版本默认又可能是 Inter，不能写成固定 HarmonyOS Sans | 写“以系统字体栈为主；官方规范用 Nunito / Byte Number，代码默认可能为 Inter + 系统中文字体，存在版本差异” |
-| 9 | Element Plus 是“饿了么（阿里）”持续维护 | 它起源于饿了么前端团队，但现在由 Element Plus 团队维护，不是阿里官方产品 | 写“起源于饿了么前端团队，现由 Element Plus 团队维护” |
-| 10 | Qt 的 Fusion 风格“更接近桌面原生观感” | Fusion 是跨平台中性风格，不是 Windows 11 原生 Fluent | Fusion 只能算“中性、跨平台一致”；要 Win11 Fluent 观感，Qt 需要自绘或第三方 Fluent 风格，成本较高 |
+1. **定平台**：Windows、Web、Android、Apple、Linux，还是跨平台。
+2. **定技术栈**：WinUI 3、WPF、WinForms、WebView2、Tauri/Electron、Qt、React/Vue、Compose、SwiftUI 等。
+3. **选一套设计系统**：一个项目只选一套视觉语言，不混搭。
+4. **建立 tokens**：颜色、字体、字号、行高、间距、圆角、阴影、动效、控件高度。
+5. **列组件与状态**：默认、悬停、按下、焦点、禁用、选中、错误、加载、空状态。
+6. **做可访问性**：键盘、焦点、对比度、缩放、减少动态、高对比度、语义。
+7. **输出验收步骤**：说明平台限制、设计选择、例外与理由。
 
-### 0.2 主要缺漏
+### 0.2 平台默认决策树
 
-1. **WCAG 2.2 AA**：所有设计系统都应把它当底线，不只是 Web；桌面软件同样要检查对比度、键盘、焦点、缩放、减少动态。
-2. **设计令牌标准 DTCG**：设计系统不只是文档，应该有一份可被工具消费的 token 文件；DTCG 是目前最通用的交换格式。
-3. **Fluent UI System Icons**：和 `Segoe Fluent Icons` 并列的另一套官方图标资产，做应用内 SVG 图标时用。
-4. **WPF / WinForms 的真实支持程度**：这决定技术选型，不能一句“原生支持”带过。
-5. **更多主流体系**：Adobe Spectrum、Shopify Polaris、GitHub Primer、Atlassian Design System、Salesforce Lightning、GOV.UK Design System、Semi Design、TDesign。
-6. **Linux 桌面规范**：GNOME HIG、KDE HIG；Linux 没有 Windows 那样的单一官方标准，不要默认套 Fluent。
+| 平台 | 默认设计系统 | UI 字体 | 中文回退 | 等宽 | 图标 |
+|---|---|---|---|---|---|
+| Windows 桌面 | **Fluent 2** | Segoe UI Variable | Microsoft YaHei UI | Cascadia Mono → Consolas | Segoe Fluent Icons；应用内 SVG 用 Fluent UI System Icons |
+| Android | **Material 3** | Roboto | Noto Sans SC | Roboto Mono | Material Symbols |
+| Apple | **Human Interface Guidelines** | SF Pro | PingFang SC | SF Mono | SF Symbols |
+| Web / 企业后台 | **Ant Design / Arco / Element Plus / Carbon 选一套，或自建 tokens + 组件** | 该体系默认系统字体栈 | 系统中文字体 | 该体系默认等宽 | 该体系图标库 |
+| Linux 桌面 | **GNOME HIG 或 KDE HIG** | 桌面环境默认字体 | 系统中文字体 | 桌面环境默认等宽 | 桌面环境图标 |
+| 跨平台 | **共享 tokens，平台各自原生组件** | 按平台切换 | 按平台切换 | 按平台切换 | 按平台切换 |
+
+规则：
+
+- **平台不明**：只问一个问题“目标平台是什么”；无法询问时，按当前运行环境推断。
+- **跨平台不是一套皮肤套所有平台**：品牌色、间距、字号可以共享；导航、控件、窗口装饰、手势必须跟平台走。
+- **不要混搭**：Windows 原生界面不套 Material / Ant Design 的视觉；macOS 不套 Fluent；Android 不套 HIG。
+- **设计系统只选一套**：组件库可以换实现，视觉语言不能换。
+- **用户明确要求其他风格时**：按用户要求执行，但在契约里写明例外与理由；不要在同一界面混两套视觉。
+
+### 0.3 AI 必须输出的设计契约
+
+每次做界面，先给这张表，再画图/写代码：
+
+```text
+平台：
+技术栈：
+设计系统：
+字体：
+图标：
+核心 tokens：
+组件清单：
+关键状态：
+可访问性检查：
+验收步骤：
+例外与理由：
+```
+
+没有这张表，就等于没有设计决策，只是在堆控件。新项目、新界面、新组件必须先给；小改动的文字/颜色修正可以简化为“变更点 + 影响面”。
+
+交付物最低要求：页面/窗口结构、组件清单、关键状态、token 表、可访问性检查、验收步骤。只给一张效果图不算交付。
+
+### 0.4 压缩系统指令（可直接放入 AI 系统提示）
+
+```text
+你是软件 UI 设计系统工程师。默认按以下顺序工作：定平台 → 定技术栈 → 选一套设计系统 → 建 tokens → 列组件与状态 → 做可访问性 → 给验收步骤。
+
+平台默认：
+- Windows 桌面：Fluent 2。WinUI 3 首选；WPF 只算“官方 Fluent 主题 + 基础控件”；WinForms 不是完整 Fluent；WebView2 / 自绘必须复用 Fluent tokens。
+- Android：Material 3，Jetpack Compose / Flutter。
+- Apple：HIG，SwiftUI / UIKit。
+- 企业 Web：Ant Design / Arco / Element Plus / Carbon 选一套，不混搭。
+- 跨平台：共享 tokens，平台各自原生组件。
+
+硬规则：
+1. 一个项目只用一个 UI 字体家族、一个等宽家族、一个图标家族。
+2. Windows 字体：Segoe UI Variable（≤12 Small / 13–18 Text / ≥20 Display）→ Segoe UI（Win10）→ Microsoft YaHei UI（中文）→ sans-serif。不要加微软雅黑/宋体，不打包系统字体。
+3. 图标：系统字形用 Segoe Fluent Icons → Segoe MDL2 Assets；应用内 SVG 用 Fluent UI System Icons；禁止 emoji、Unicode 字符图标、彩色位图。
+4. 字号（Windows/Fluent）：正文 14/20；说明 12/16；页标题 20/28/600；组标题 14/20/600；字重只用 400/600。其他平台用各自 type ramp。
+5. 颜色、间距、圆角、阴影、动画全部走 design tokens；代码里不写死颜色和 px。
+6. 每个界面必须检查：浅色/深色、键盘、焦点、高对比度、150%/200% 缩放、长文本省略、减少动态。
+7. 不堆多层兜底；平台兼容只保留必要的一级回退。
+8. 交付前给验收步骤，并说明哪些是平台限制、哪些是设计选择。
+```
 
 ---
 
@@ -54,7 +107,7 @@
 
 ## 2. 平台官方设计系统
 
-### 2.1 Microsoft Fluent 2（Windows 桌面首选）
+### 2.1 Microsoft Fluent 2（Windows 桌面首选，不用于 macOS / Linux 原生）
 
 - **出品方**：微软。
 - **定位**：微软跨平台设计系统，覆盖 Windows、Web、iOS、Android；Windows 11 原生方向对应 WinUI 3。
@@ -62,7 +115,7 @@
   - 早期 Fluent（常被民间称作 Fluent 1）：亚克力、Reveal Highlight、深度、动效。
   - **Fluent 2（当前主流）**：更简洁的层级、统一圆角、更强可访问性；Windows 11 侧重点包括 Mica 材质。
 - **字体**：
-  - Windows：`Segoe UI Variable`（可变字体，按字号自动取光学尺寸）。
+  - Windows：`Segoe UI Variable`（可变字体，按字号取光学尺寸）。
   - Web：`Segoe UI`。
   - 简体中文回退：`Microsoft YaHei UI`。
   - 不要额外加“微软雅黑 → 宋体”；`Microsoft YaHei` 是同一家族的非 UI 变体，不是第二套设计字体。
@@ -108,7 +161,7 @@
 - **适用场景**：Apple 生态原生应用。
 - **注意**：macOS 应用不要套 Fluent；iOS/macOS 的“原生感”来自 HIG + 系统控件，不是换一套颜色。
 
-### 2.4 Linux 桌面（补充）
+### 2.4 Linux 桌面
 
 - **GNOME HIG**：GNOME 桌面官方规范。
 - **KDE HIG**：KDE 桌面官方规范。
@@ -157,7 +210,7 @@
 - **适用场景**：大型企业系统、国际化 To B 产品。
 - **注意**：Carbon 的视觉品牌感很强，不适合直接套到消费级产品；优先学它的 token、无障碍和治理方式。
 
-### 3.5 补充名单（按领域，不必全学）
+### 3.5 其他常用体系
 
 | 体系 | 出品方 | 适用领域 | 备注 |
 |---|---|---|---|
@@ -179,6 +232,7 @@
 - 基线：**WCAG 2.2 AA**。
 - 桌面软件同样要检查：键盘可操作、焦点可见、对比度、语义标签、200% 缩放、减少动态、高对比度模式。
 - 不要只看“看起来好看”；可访问性是设计系统的一部分，不是附加项。
+- 点击目标：桌面不小于 32×32；触屏不小于 44×44。
 
 ### 4.2 设计令牌
 
@@ -187,7 +241,45 @@
 - 原则：**代码里不写死 `14px`、`#fff`、`8px`；只引用 token 名称。**
 - 一份 token 源，生成多端；不要让 CSS 和 Rust 各维护一份。
 
+默认 token 命名参考（以下偏向 Windows 桌面；Android、Apple、Web 按各自规范调整；值可按项目品牌覆盖）：
+
+```text
+color.bg.canvas
+color.bg.surface
+color.text.primary
+color.text.secondary
+color.text.disabled
+color.accent
+color.border
+color.focus
+color.danger
+
+font.family.ui
+font.family.mono
+font.size.caption
+font.size.body
+font.size.subtitle
+font.size.title
+font.weight.regular
+font.weight.semibold
+
+space.1 = 4
+space.2 = 8
+space.3 = 12
+space.4 = 16
+space.6 = 24
+space.8 = 32
+
+radius.control = 8
+radius.card = 12
+control.height = 32 / 40
+motion.fast = 120ms
+motion.normal = 200ms
+```
+
 ### 4.3 字体
+
+以下为 Windows / Fluent 的字体规则；Android、Apple、Web 按第 0.2 节的平台表切换，不要把 Windows 字体栈套到其他平台。
 
 - 一个 UI 字体家族，按字号取光学尺寸；一个等宽家族；一个图标家族。
 - Windows：`Segoe UI Variable`（Small ≤12 / Text 13–18 / Display ≥20）→ `Segoe UI`（Win10）→ `Microsoft YaHei UI`（中文）→ `sans-serif`。
@@ -207,6 +299,7 @@
 - 一套图标家族，统一描边/填充风格；不要混 emoji、Unicode 字符、彩色位图。
 - 应用图标、托盘图标、安装包图标使用同一个 `.ico` 的多尺寸版本。
 - 系统字形用字体图标；应用内自定义图标用 SVG；不要用字体图标画品牌 Logo。
+- 不要用 `Segoe UI Symbol` 当 UI 图标字体；它是旧版符号字体，不是 Fluent 图标体系。
 
 ### 4.5 动效
 
@@ -214,57 +307,76 @@
 - 常用缓动：ease-out；避免弹跳过多。
 - 尊重 `prefers-reduced-motion` / 系统“减少动画”设置。
 
+### 4.6 主题与缩放
+
+- 至少支持浅色、深色；Windows 还要检查高对比度主题。
+- 支持 150% / 200% 缩放；布局用弹性布局，不要写死像素宽度。
+- 文字用 token 字号，不要用图片代替文字。
+
 ---
 
-## 5. Windows 桌面技术栈选型
+## 5. 技术栈选型
 
 | 技术栈 | 推荐设计系统 | 说明 |
 |---|---|---|
-| WinUI 3 / Windows App SDK | Fluent 2 | 官方原生控件，观感一致性最高，首选 |
+| WinUI 3 / Windows App SDK | Fluent 2 | 官方原生控件，观感一致性最高，Windows 首选 |
 | WPF（.NET 9+） | Fluent 主题 + Fluent tokens | 官方 Fluent 主题覆盖基础控件；复杂控件需自建或第三方 |
 | WinForms（.NET 9+） | 有限支持 + 自建/第三方 | 不是完整 Fluent 2；.NET 9 仅实验性深色模式，不要宣称“原生完整支持” |
 | WebView2（React） | Fluent UI React v9 | 官方 Fluent 2 Web 实现 |
 | WebView2（Vue / Svelte / 原生） | Fluent UI Web Components + tokens | 框架无关，样式走 CSS 变量 |
 | Tauri / Electron | Windows：Fluent 2；Android：Material 3；Apple：HIG | 壳不是设计系统；UI 仍由前端框架决定，按平台切换，不要一个皮肤套所有 |
 | Qt Widgets / Qt Quick | Fusion 中性风格；Fluent 需自绘/第三方 | Fusion 是跨平台中性风格，不是 Win11 原生 Fluent；Material 适合跨平台统一 |
+| React / Vue Web | Ant Design / Arco / Element Plus / Carbon 选一套 | 企业后台优先；不要在同一页面混两套组件 |
+| Android | Material 3 + Jetpack Compose | 官方方向 |
+| Apple | HIG + SwiftUI / UIKit | 官方方向 |
+| Flutter | Material 3（或项目自定义主题） | 跨平台一致性好；上 Windows 仍需按 Fluent 调整观感 |
 
 ---
 
-## 6. 针对 Barline / 我的 Windows 工具：硬规则
+## 6. 项目落地：全局基线 + 项目覆盖
 
-1. **平台基准**：Windows 11 桌面统一 Fluent 2；不混 Material / Ant Design 的视觉。
-2. **技术路线**：能 WinUI 3 就 WinUI 3；自绘 D2D / WebView2 也可以，但必须复用 Fluent tokens。
-3. **字体**：只用一个 UI 家族 `Segoe UI Variable`；按字号取 Small / Text / Display；Win10 回退 `Segoe UI`；中文回退 `Microsoft YaHei UI`；不打包字体。
-4. **等宽**：`Cascadia Mono` → `Consolas`；只用于路径、进程名、快捷键键帽。
-5. **图标**：系统字形 `Segoe Fluent Icons` → `Segoe MDL2 Assets`；应用内 SVG 用 `Fluent UI System Icons`；禁止 emoji / 字符图标 / 彩色位图。
-6. **字号**：正文 14/20；说明 12/16；页标题 20/28/600；组标题 14/20/600；任务栏小组件标题 14、歌手 12、歌词 12（歌词不得大于歌手）。
-7. **字重**：只保留 400 / 600；不要 500、650 这类中间档。
-8. **颜色/间距/圆角**：全部走 token；间距只用 4 的倍数；卡片圆角 12；控件圆角 8。
-9. **可访问性**：浅/深色、键盘、焦点、高对比度、150% / 200% 缩放、减少动态都要过。
-10. **不堆兜底**：平台兼容回退只保留必要的一级；不要为了“保险”叠三四层字体/图标/逻辑回退。
+本文件是**全局基线**，不写任何具体产品的品牌色、组件尺寸和业务规则。每个项目只写自己的差异，避免复制整份规范。
 
----
+### 6.1 项目覆盖文件模板
 
-## 7. 给 AI 的固定指令（可直接复制）
+在项目根目录建 `PROJECT-DESIGN.md`：
 
 ```text
-你是我的 Windows 11 桌面软件 UI 设计师/工程师。默认遵循 Fluent 2 + Windows 11 设计指南，不要混搭其他设计系统的视觉。
+# 项目设计覆盖
 
-1. 先判断平台：Windows 桌面默认 Fluent 2；Android 默认 Material 3；Apple 默认 HIG；企业 Web 先选一套（Ant Design / Arco / Element Plus / Carbon 等），不要同时套多套。
-2. Windows 技术栈：WinUI 3 首选；WPF 只算“官方 Fluent 主题 + 基础控件”；WinForms 不是完整 Fluent；自绘 D2D / WebView2 必须复用 Fluent tokens。
-3. 字体：Windows 只用 Segoe UI Variable（≤12 Small / 13–18 Text / ≥20 Display）→ Segoe UI（Win10）→ Microsoft YaHei UI（中文）→ sans-serif。不要加微软雅黑/宋体，不打包系统字体。
-4. 等宽：Cascadia Mono → Consolas，只用于路径、进程名、快捷键键帽。
-5. 图标：系统字形用 Segoe Fluent Icons → Segoe MDL2 Assets；应用内 SVG 用 Fluent UI System Icons；禁止 emoji、Unicode 字符图标、彩色位图。
-6. 字号：正文 14/20；说明 12/16；页标题 20/28/600；组标题 14/20/600；字重只用 400/600。
-7. 颜色、间距、圆角、阴影、动画全部走 design tokens；代码里不写死颜色和 px。
-8. 每个界面必须检查：浅色/深色、键盘、焦点、高对比度、150%/200% 缩放、长文本省略、减少动态。
-9. 不堆多层兜底；平台兼容只保留必要的一级回退。
-10. 交付前给验收步骤，并说明哪些地方是平台限制、哪些是设计选择。
+- 基线版本：设计系统与 AI 软件设计执行规范 v1.1
+- 平台：
+- 技术栈：
+- 设计系统：
+- 品牌主色：
+- 品牌辅助色：
+- UI 字体：
+- 等宽字体：
+- 图标库：
+- 组件库：
+- 核心 tokens 文件：
+- 与基线的差异：
+- 例外与理由：
+- 验收人：
 ```
+
+### 6.2 覆盖规则
+
+1. **能不改就不改**：项目优先继承基线，只写真正不同的地方。
+2. **改必须记录**：每个差异写清“为什么”，不要默默改。
+3. **品牌色可以变，结构不能乱**：颜色、圆角、间距可以按品牌调整；字体家族数量、图标体系、可访问性底线不能降。
+4. **项目不复制整份基线**：复制会让版本漂移；用“基线版本 + 差异”的方式引用。
+5. **基线升级要回归**：基线升版后，项目按差异表逐项检查，不自动全量覆盖。
+
+### 6.3 版本与治理
+
+- 本文件用语义化版本：`主版本.次版本.修订号`。破坏性规则变更升主版本，新增规则/体系升次版本，澄清与修正升修订号。
+- 项目覆盖文件记录所依赖的基线版本。
+- 每次设计评审只看三件事：是否符合基线、差异是否有理由、验收是否可复现。
 
 ---
 
-## 8. 验收清单
+## 7. 验收清单
 
 - [ ] 全软件只有一个 UI 字体家族、一个等宽家族、一个图标家族。
 - [ ] 没有 emoji / Unicode 字符图标 / 彩色位图当图标。
@@ -276,7 +388,31 @@
 - [ ] 高对比度模式、减少动态设置下可用。
 - [ ] 应用图标 / 托盘 / 安装包使用同一套 `.ico`。
 - [ ] 没有混用两套设计系统的组件或视觉语言。
+- [ ] 桌面点击目标不小于 32×32；触屏不小于 44×44。
 - [ ] 文档写清平台基准、token 来源、例外与理由。
+- [ ] 项目覆盖文件记录了基线版本与差异。
+
+---
+
+## 8. 常见错误（校对结论）
+
+| # | 常见说法 | 问题 | 正确做法 |
+|---|---|---|---|
+| 1 | “Fluent 是 Windows 全平台官方设计系统” | Fluent 2 是微软跨平台设计系统，不只 Windows | Fluent 2 覆盖 Windows、Web、iOS、Android；Windows 原生实现是 WinUI 3 |
+| 2 | “Fluent 1（初代）” | 微软没有正式把旧版命名为 Fluent 1 | 写“早期 Fluent（常被民间称作 Fluent 1）” |
+| 3 | Fluent 字体栈加“微软雅黑 → 宋体” | 会把一个 UI 字体家族变成多套字体 | 只保留 Segoe UI Variable → Segoe UI → Microsoft YaHei UI → sans-serif |
+| 4 | “Fluent 图标就是 Segoe Fluent Icons” | 只说了一半 | 系统字形用 Segoe Fluent Icons；应用内 SVG 用 Fluent UI System Icons |
+| 5 | “WinUI 3、WPF、WinForms 都原生支持 Fluent” | 三者支持程度不同 | WinUI 3 完整；WPF 是官方 Fluent 主题 + 基础控件；WinForms 有限 |
+| 6 | “MUI 是 Material 3 官方实现” | MUI 是第三方 React 组件库 | 官方实现看 Jetpack Compose、Flutter、Material Web |
+| 7 | Ant Design 默认字体“苹方 → 微软雅黑 → 宋体” | 不是官方字体栈 | 默认是系统字体栈，中文由系统字体接管 |
+| 8 | Arco 标准字体“固定 HarmonyOS Sans” | 官方规范与代码默认存在版本差异 | 官方规范 Nunito / Byte Number；代码可能 Inter + 系统中文字体 |
+| 9 | Element Plus 是“阿里官方持续维护” | 归属不准确 | 起源于饿了么前端团队，现由 Element Plus 团队维护 |
+| 10 | Qt Fusion“更接近桌面原生观感” | Fusion 是跨平台中性风格 | 要 Win11 Fluent 观感需自绘或第三方风格 |
+| 11 | “Material 全球使用最广 / Ant Design 国内第一 / Element Plus 使用率最高” | 排名主观、不可验证 | 改成“使用最广的开源设计系统之一”“国内 B 端常见选择之一” |
+| 12 | Apple HIG 标准字体只有 SF Pro | 漏了中文与等宽 | 西文 SF Pro、中文 PingFang SC、等宽 SF Mono |
+| 13 | “仅调用系统字体完全符合授权要求” | 太绝对 | 不打包系统字体通常不涉及再分发，但商用/跨平台分发仍需确认许可 |
+| 14 | “组件库就是设计系统” | 混淆代码层与体系 | 设计系统 = 原则 + 规范 + 交互 + 组件 + tokens + 可访问性 + 治理 |
+| 15 | “多套字体/图标回退更保险” | 会让软件臃肿、风格漂移 | 平台兼容只保留必要的一级回退 |
 
 ---
 
@@ -302,6 +438,12 @@
 - Arco Design 样式指南：https://arco.design/docs/spec/style-guideline
 - Element Plus Design：https://element-plus.org/en-US/guide/design.html
 - Carbon Design System：https://www.carbondesignsystem.com/
+- Adobe Spectrum：https://spectrum.adobe.com/
+- Shopify Polaris：https://polaris.shopify.com/
+- GitHub Primer：https://primer.style/
+- Atlassian Design System：https://atlassian.design/
+- Salesforce Lightning：https://www.lightningdesignsystem.com/
+- GOV.UK Design System：https://design-system.service.gov.uk/
 - Semi Design：https://semi.design/
 - TDesign：https://tdesign.tencent.com/
 

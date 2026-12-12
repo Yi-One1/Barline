@@ -159,7 +159,7 @@ v1.0 → v2.1.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1.
 - [x] F3 构建预览页 + README / PRD / ARCHITECTURE / progress：随本提交一并更新。
 - [x] 全量 `-Task test` + `-Task clippy`：**871 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - [x] 验收修正：歌词从 14px 降到 12px，与歌手同档（靠 600 字重区分），同宽多显示约 15% 字符；48px 高度不变。技能、PRD、ARCHITECTURE 与 `widget_type_ramp_matches_fluent` 同步。
-- [x] 设计系统选型笔记：`docs/DESIGN-SYSTEMS.md`，含校对结论、平台体系、技术栈选型表、AI 固定指令与验收清单。
+- [x] 设计系统规范：`docs/DESIGN-SYSTEMS.md`，已通用化为跨项目基线，含 AI 执行摘要、平台决策树、技术栈选型、项目覆盖模板、常见错误与验收清单。
 - [ ] 用户真人验收：重点看设置页中英文混排、名单行、小组件歌名 / 歌手 / 歌词、托盘菜单。验收通过后才进入版本号与发布流程。
 
 ### 3.2 上次收尾（v2.2.1）
