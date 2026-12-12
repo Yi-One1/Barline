@@ -3050,7 +3050,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **单一 UI 家族**：`Segoe UI Variable`，按字号取光学尺寸——≤12px `Small`、13–18px `Text`、≥20px `Display`；历史 `Segoe UI` 只作 Win10 回退，不参与设计。
 - **字号梯度**：正文 14/20、说明 12/16、页标题 20/28/600、组标题 14/20/600；字重只保留 Regular 400 / Semibold 600。小组件 48px 高度不变：歌名 / 歌手 / 歌词 / HUD 统一 12px，歌名 600、歌手与歌词 400；歌词靠全亮色与扫光区分；托盘菜单文字 14px、图标 15px。
 - **小组件垂直对齐（v2.3.0）**：两行各 16px（合计 32px = 封面高度），歌名行上沿贴封面顶、歌词行下沿贴封面底；封面、文字块、三键中心线均为条带高度一半。歌词不再上移，`LYRIC_LIFT` 已删除；进度条是独立状态指示，仍贴条带底部。
-- **歌词未唱可读性**：未唱部分固定 `0xA6`（65%），已唱保持 100%，两者拉开清晰进度差。55% 在浅色壁纸发虚、78%（`theme.dim_alpha` 下限）又与已唱太接近，65% 是视觉优先的登记例外；若未来要求 WCAG AA，再切回 `theme.dim_alpha`。
+- **歌词未唱可读性**：未唱部分固定 `0x99`（60%），已唱保持 100%，两者拉开清晰进度差。55% 在浅色壁纸发虚、65% 仍与已唱偏近，60% 是当前选定的视觉折中；若未来要求 WCAG AA，再切回 `theme.dim_alpha`（≥78%）。
 - **等宽**：`Cascadia Mono` → `Consolas`，只用于路径、进程名、快捷键键帽；名单行中文回到 UI 字体，不再整行继承 Consolas。
 - **图标**：`Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级，删除 `Segoe UI Symbol` 第三级。
 - **实现**：设置页 CSS 变量 `--font-small` / `--font` / `--font-display` / `--font-mono`；DirectWrite `TextFormats` 按 Small / Text 创建，缺失时只回退一次 `Segoe UI`；构建期图标预览页同步字体栈。

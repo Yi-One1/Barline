@@ -89,11 +89,11 @@ struct Pill<'a> {
 const VOLUME_PILL_W: f32 = 64.0;
 /// 音量 HUD：胶囊高度。
 const VOLUME_PILL_H: f32 = 16.0;
-/// 歌词未唱部分透明度：65%。
+/// 歌词未唱部分透明度：60%。
 ///
-/// 视觉优先的登记例外：55% 在浅色壁纸发虚，78%（`theme.dim_alpha` 下限）
-/// 又与已唱 100% 太接近。65% 取中间值，保留卡拉OK进度差。
-const LYRIC_UNSUNG_ALPHA: u8 = 0xA6;
+/// 视觉优先的登记例外：55% 在浅色壁纸发虚，65% 仍与已唱 100% 偏接近；
+/// 60% 取中间值，保留卡拉OK进度差。
+const LYRIC_UNSUNG_ALPHA: u8 = 0x99;
 /// Segoe Fluent Icons / MDL2 的「音量」字形（U+E767）。
 const VOLUME_ICON: &str = "\u{E767}";
 
@@ -1074,7 +1074,7 @@ fn draw_lyrics(
         unsafe {
             rt.PushAxisAlignedClip(&d2d_rect(rect.x, rect.y, rect.w, rect.h), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         }
-        // 未唱部分：固定 65%（见 LYRIC_UNSUNG_ALPHA），与已唱 100% 拉开差距。
+        // 未唱部分：固定 60%（见 LYRIC_UNSUNG_ALPHA），与已唱 100% 拉开差距。
         let unsung = draw_line(
             rt,
             frame,
@@ -1138,7 +1138,7 @@ fn draw_lyrics(
 
     // ---- 普通路径（未超宽 / 滚动关闭）：未唱部分 ----
     // v1.1.4：右缘渐隐带已删——实色绘制，放不下的部分被视口硬裁。
-    // v2.3.0：固定 65%，不再用 55%（发虚）或 78%（与已唱太接近）。
+    // v2.3.0：固定 60%，不再用 55%（发虚）或 65%（与已唱还偏近）。
     let unsung = Rgba::from_rgb(theme.text_dim, scale_a(LYRIC_UNSUNG_ALPHA));
     draw_line(
         rt,
