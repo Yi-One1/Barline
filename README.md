@@ -27,7 +27,7 @@
   <img src="assets/screenshots/settings.png" alt="曲栏 Barline 设置页" width="760">
 </p>
 
-<p align="center"><sub>主界面（设置页）。截图基于 v1.19.0；当前版本布局不变，音量页、筛选文案与字体有更新。</sub></p>
+<p align="center"><sub>截图基于 v1.19.0；当前版本的页头、控件几何与字体已更新。</sub></p>
 
 界面字体统一为 Windows 11 Fluent 方案：同一个 `Segoe UI Variable` 可变字体，按字号使用 Small / Text / Display 三档完整族名（WebView2/Chromium 必须这样写，裸名会回退）；Win10 自动回退 `Segoe UI`。路径、进程名这类等宽文本使用 `Cascadia Mono` → `Consolas`。图标使用 `Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级回退。
 
@@ -155,6 +155,8 @@ pwsh -NoProfile -File scripts\build.ps1 -Task package    # release + NSIS 安装
 - [架构说明](docs/ARCHITECTURE.md)
 - [数据与存储](docs/DATA-STORAGE.md)
 - [设计系统选型指南](docs/DESIGN-SYSTEMS.md)
+- [项目设计记录](PROJECT-DESIGN.md)
+- [界面设计验收单](docs/UI-ACCEPTANCE.md)
 - [开发交接](progress.md)
 
 ## 致谢

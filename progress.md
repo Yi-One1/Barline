@@ -69,8 +69,8 @@
 | G1 | 已完成（`0225f1d`） | 明确三档 `Segoe UI Variable` 族名是同一个可变字体的必要写法；README / PRD / ARCHITECTURE / 本文件同步；新增 DirectWrite 解析回归测试。 |
 | G2 | 已完成（`896a5cc`） | 页头改为 `.page-head` 两列，去掉恢复按钮的绝对定位；页头下边距 24；组间距 12；卡片去阴影；主题磁贴间距 8。 |
 | G3 | 已完成（`8ef3fa8`） | 容器 12 / 控件 6 / 内嵌 4；按钮 30→32；主题卡、预览、色块改为 44×26/6，模态标题 18/24、说明 14/20。 |
-| G4 | 已完成（本次提交） | 720×520 / 1000×720 × 100/125/150/200% 逐页回归；页头中心差 0、行对齐 ≤1px、组间距 12；小组件与托盘菜单四档 DPI 测试；胶囊 / 目录标签 / 更新提示保持槽位。 |
-| G5 | 待开始 | 建立 `PROJECT-DESIGN.md`，更新验收材料并交用户验收。 |
+| G4 | 已完成（`622977c`） | 720×520 / 1000×720 × 100/125/150/200% 逐页回归；页头中心差 0、行对齐 ≤1px、组间距 12；小组件与托盘菜单四档 DPI 测试；胶囊 / 目录标签 / 更新提示保持槽位。 |
+| G5 | 已交付验收（等待用户确认） | 新增 `PROJECT-DESIGN.md` 与 `docs/UI-ACCEPTANCE.md`，README 补文档入口；验收单见 `docs/UI-ACCEPTANCE.md`。 |
 
 ## 2. 铁律与不变量
 
@@ -172,7 +172,8 @@
 ## 6. 文档地图
 
 - **现行文档（与当前实现同步）**：`README.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DATA-STORAGE.md`、本文件。
-- **设计选型**：`docs/DESIGN-SYSTEMS.md`，只回答“该用哪套设计系统”，具体值以对应官方文档为准。
+- **设计选型**：`docs/DESIGN-SYSTEMS.md` 只回答“该用哪套设计系统”，具体值以对应官方文档为准；本项目已登记的选型与例外见 `PROJECT-DESIGN.md`。
+- **本轮验收**：`docs/UI-ACCEPTANCE.md`，按页面顺序列出验收步骤与预期结果。
 - **历史归档（只作追溯，不与现行实现同步）**：`docs/ARCH-G7-*`、`docs/PRD-G7-*`、`docs/ARCH-v1.8.0-*`、`docs/PRD-v1.8.0-*`、`docs/M1–M4-REPORT.md`、`docs/QA-M*-REPORT.md`、`docs/TASKS.md`、`docs/spike-taskbar-child-2026-11-22.md`、`docs/class-diagram.mermaid`、`docs/sequence-diagram.mermaid`。
 - 历史文档若与现行实现冲突，以现行文档和源码为准；不要按旧报告回滚。
 
