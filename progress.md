@@ -49,7 +49,7 @@
 
 - 本地 `dist\` 文件名：`曲栏Barline-v2.3.0-setup.exe` / `曲栏Barline-v2.3.0-portable.exe`；上传 GitHub 后中文前缀会被过滤为上面的主资产名。
 - 本次不附旧版兼容别名。
-- 发布 URL：`https://github.com/Yi-One1/Barline/releases/tag/v2.3.0`；tag `v2.3.0` 指向收尾提交，以 `git rev-list -n1 v2.3.0` 为准。
+- 发布 URL：`https://github.com/Yi-One1/Barline/releases/tag/v2.3.0`（**Release 尚未创建**；tag 已推送）。tag `v2.3.0` 指向 `469a37a`（收尾提交）。
 - 版本判定：新增设计系统文档与字体/排版能力，配置格式与存储布局不变 → **MINOR**，`v2.2.1 → v2.3.0`。
 
 ### 1.3 上一版基线 v2.2.1
@@ -110,9 +110,10 @@
 - [x] 全量 `-Task test` + `-Task clippy`：**871 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - [x] 升版本 v2.3.0（`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi` / README / 现行文档）。
 - [x] 打包：`target\nsis\曲栏Barline-v2.3.0-setup.exe`；便携版已放 `dist\`，字节与 SHA-256 见 §1.2。
-- [ ] 推送 `main`；建 tag `v2.3.0` 并推送。
-- [ ] 创建 GitHub Release，上传两个资产，核对资产名 / digest / notes。
-- [ ] 清理项目与 C 盘临时文件：先列完整清单并征得用户授权（本轮收尾最后一步）。
+- [x] 推送 `main`；建 tag `v2.3.0` 并推送（tag 指向 `469a37a`）。
+- [x] 仓库体检：已跟踪文件无 token / 私钥 / 密码；`dist`、`target`、本机记录均被忽略。
+- [ ] 创建 GitHub Release 并上传两个资产：当前环境没有 `gh`、GitHub API token；SSH 只能推 git。需按 `dist\GITHUB-RELEASE-HOWTO-v2.3.0.md` 在网页手动创建。
+- [ ] Release 发布后回填实际结果；清理清单已生成（`dist\CLEANUP-MANIFEST-v2.3.0.txt`），等用户授权后执行。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
