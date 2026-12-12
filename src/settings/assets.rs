@@ -1708,8 +1708,8 @@ mod tests {
         );
     }
 
-    /// **v2.3.0 字体统一**：设置页只保留一套 UI 家族（三个光学尺寸）、
-    /// 一套等宽和两档标准字重；名单行中文不再继承 Consolas。
+    /// **v2.3.0 字体统一**：设置页使用同一个可变字体的三档完整族名
+    /// （WebView2/Chromium 不解析裸名）、一套等宽和两档标准字重；名单行中文不再继承 Consolas。
     #[test]
     fn fluent_font_tokens_and_type_ramp_are_locked() {
         let block = |selector: &str| -> String {

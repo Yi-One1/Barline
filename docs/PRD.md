@@ -81,7 +81,7 @@
 | 歌名 | 12px / SemiBold / 单行省略（上行左侧，靠字重保持视觉主导） |
 | 歌手 | 12px / Regular / 主题灰度 / 单行省略（**紧凑排列**：左缘 = 歌名右缘 + 6px，v1.1.2 起不再锚定信息区右端；仅紧凑总宽超上限时歌名省略、歌手钳到一半保持可见） |
 | 垂直对齐 | 上行 16px + 下行 16px = 封面 32px；封面、文字块、三键中心线均落在条带高度一半（48px 时为 y=24）。进度条是独立状态指示，仍贴条带底部 |
-| 字体 | UI 统一 `Segoe UI Variable`（≤12px 用 Small、13–18px 用 Text、≥20px 用 Display）；Win10 回退 `Segoe UI`；等宽 `Cascadia Mono` → `Consolas`；图标 `Segoe Fluent Icons` → `Segoe MDL2 Assets` |
+| 字体 | UI 统一使用 `Segoe UI Variable` 可变字体（≤12px 用 Small、13–19px 用 Text、≥20px 用 Display 三档完整族名；WebView2/Chromium 不解析裸名）；Win10 回退 `Segoe UI`；等宽 `Cascadia Mono` → `Consolas`；图标 `Segoe Fluent Icons` → `Segoe MDL2 Assets` |
 | 按钮 | 3 个，图标 16×16px，命中区 28×28px，间距 6px |
 | 进度条 | 未悬停 2px 纯色（强调色），悬停 4px，拖动时右侧浮现 `01:12 / 03:45` 气泡 |
 | 歌词 | **单行**（v1.1.1 起删除双行显示，设置页与右键菜单不再有行数项）：12px / Regular、紧接歌名歌手行下方，底边与封面下沿对齐（v2.3.0 起取消 3.5px 上移）、逐字扫光保留；与歌手同字号同字重，靠全亮色与扫光区分，不得大于歌手；未唱部分固定 **60%**（`0x99`），与已唱 100% 拉开进度差；这是视觉优先的登记例外（低于 78% 自动对比度下限） |

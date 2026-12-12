@@ -13,8 +13,10 @@
    ============================================================ */
 :root {
   color-scheme: light;
-  /* 字体：一个 Segoe UI Variable 家族，按字号取光学尺寸。
-     Small ≤12px / Text 13–18px / Display ≥20px；Win10 回退 Segoe UI。 */
+  /* 字体：同一个 Segoe UI Variable 可变字体，按字号选三个带后缀的实例族名。
+     Small ≤12px / Text 13–19px / Display ≥20px；WebView2/Chromium 不解析裸名
+     "Segoe UI Variable"（会回退到 Segoe UI），三档全名是必须写法，不是第二套字体。
+     Win10 没有该字体，回退 Segoe UI。 */
   --font-small: "Segoe UI Variable Small", "Segoe UI", "Microsoft YaHei UI", sans-serif;
   --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
   --font-display: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif;

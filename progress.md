@@ -32,7 +32,7 @@
 
 **关键决策**
 
-- UI 只有一个家族：`Segoe UI Variable`，按字号取 `Small`（≤12）/ `Text`（13–18）/ `Display`（≥20）光学尺寸。
+- UI 设计上只有一个字体家族（同一个 `SegUIVar.ttf` 可变字体）。WebView2/Chromium 实际以三个带后缀的族名暴露它：`Segoe UI Variable Small`（≤12）/ `Text`（13–19）/ `Display`（≥20）；三档全名是必须写法，裸名会回退 `Segoe UI`，不是第二套字体。
 - `Segoe UI` 仅作 Win10 回退；`Microsoft YaHei UI` 仅作中文回退；`Cascadia Mono` → `Consolas` 仅用于等宽文本。这些是平台兼容，不是第二套设计字体。
 - 字重只保留 400 / 600；不再使用 500、650。
 - 图标只保留 `Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级，删除 `Segoe UI Symbol`。
@@ -86,7 +86,7 @@
 10. **窗口宿主**：默认挂成 `Shell_TrayWnd` 的 `WS_CHILD` 子窗口；`BARLINE_WIDGET_HOST=popup` 回退旧顶层窗口；Explorer 重启靠 1s 心跳自愈；单实例互斥体 `Local\Barline.SingleInstance.v1`。
 11. **自动更新安全**：只接受本仓库 Release 资产、文件名精确匹配、版本必须更高；校验优先 digest，缺失才回退 `.sha256`；校验失败删半成品并拒绝执行。
 12. **音量 HUD**：固定 1.5s；独立胶囊（图标 + 百分比）；**进度条永远只表示歌曲进度**，音量状态不改其高度 / 填充 / 拖动圆点。
-13. **字体**：全 UI 只用 `Segoe UI Variable` 一个家族，按字号取 Small / Text / Display；`Segoe UI` 仅 Win10 回退；等宽只用 `Cascadia Mono` → `Consolas`；图标只用 `Segoe Fluent Icons` → `Segoe MDL2 Assets`。
+13. **字体**：UI 设计上只用同一个 `Segoe UI Variable` 可变字体，按字号使用 Small / Text / Display 三档完整族名（裸名在 WebView2 中会回退，不是第二套字体）；`Segoe UI` 仅 Win10 回退；等宽只用 `Cascadia Mono` → `Consolas`；图标只用 `Segoe Fluent Icons` → `Segoe MDL2 Assets`。
 
 ### 2.3 已废弃 / 别重犯
 

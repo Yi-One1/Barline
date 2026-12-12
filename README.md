@@ -29,7 +29,7 @@
 
 <p align="center"><sub>主界面（设置页）。截图基于 v1.19.0；当前版本布局不变，音量页、筛选文案与字体有更新。</sub></p>
 
-界面字体统一为 Windows 11 Fluent 方案：`Segoe UI Variable` 按字号取 Small / Text / Display 光学尺寸，Win10 自动回退 `Segoe UI`；路径、进程名这类等宽文本使用 `Cascadia Mono` → `Consolas`。图标使用 `Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级回退。
+界面字体统一为 Windows 11 Fluent 方案：同一个 `Segoe UI Variable` 可变字体，按字号使用 Small / Text / Display 三档完整族名（WebView2/Chromium 必须这样写，裸名会回退）；Win10 自动回退 `Segoe UI`。路径、进程名这类等宽文本使用 `Cascadia Mono` → `Consolas`。图标使用 `Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级回退。
 
 任务栏小组件内歌名 12px/600，歌手与歌词 12px/400；两行各 16px，合计与 32px 封面同高，歌名行上沿贴封面顶、歌词行下沿贴封面底。
 

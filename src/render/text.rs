@@ -22,9 +22,10 @@ use windows::Win32::Graphics::DirectWrite::{
 use crate::config::defaults::limits;
 use crate::platform::wide::to_utf16;
 
-/// UI 正文（13–18px）：Segoe UI Variable 的 Text 光学尺寸。
+/// UI 正文（13–19px）：同一个可变字体的 Text 命名实例。
+/// DirectWrite 用完整族名解析；WebView2/Chromium 也必须写 `… Text`，裸名会回退。
 pub const FONT_FAMILY: PCWSTR = w!("Segoe UI Variable Text");
-/// UI 小字（≤12px）：Segoe UI Variable 的 Small 光学尺寸。
+/// UI 小字（≤12px）：同一个可变字体的 Small 命名实例。
 pub const FONT_FAMILY_SMALL: PCWSTR = w!("Segoe UI Variable Small");
 /// Win10 没有 Segoe UI Variable，统一回退到系统原有的 Segoe UI。
 pub const FONT_FAMILY_FALLBACK: PCWSTR = w!("Segoe UI");
@@ -368,5 +369,47 @@ mod tests {
     #[test]
     fn ellipsis_char_is_single_glyph() {
         assert_eq!(ELLIPSIS.chars().count(), 1);
+    }
+
+    /// WebView2/Chromium 不能只写裸名；DirectWrite 这边同样要能解析三档完整族名。
+    /// Win10 没有 Segoe UI Variable，跳过；回退路径由 `create` 覆盖。
+    #[test]
+    fn variable_font_family_names_resolve_to_directwrite_instances() {
+        use std::path::PathBuf;
+        use windows::Win32::Graphics::DirectWrite::{
+            DWriteCreateFactory, DWRITE_FACTORY_TYPE_SHARED,
+        };
+
+        let windir = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        if !windir.join("Fonts").join("SegUIVar.ttf").exists() {
+            return;
+        }
+
+        let dwrite: IDWriteFactory =
+            unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }.unwrap();
+        for (family, expected) in [
+            (FONT_FAMILY, "Segoe UI Variable Text"),
+            (FONT_FAMILY_SMALL, "Segoe UI Variable Small"),
+        ] {
+            let format = create_with_family(
+                &dwrite,
+                family,
+                12.0,
+                DWRITE_FONT_WEIGHT_NORMAL,
+                DWRITE_TEXT_ALIGNMENT_LEADING,
+                DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+            )
+            .expect("Segoe UI Variable 字体存在时必须能建 TextFormat");
+            let len = unsafe { format.GetFontFamilyNameLength() } as usize;
+            let mut buf = vec![0u16; len + 1];
+            unsafe { format.GetFontFamilyName(&mut buf) }.unwrap();
+            assert_eq!(
+                String::from_utf16_lossy(&buf[..len]),
+                expected,
+                "DirectWrite 没有解析到对应的 Variable 实例"
+            );
+        }
     }
 }
