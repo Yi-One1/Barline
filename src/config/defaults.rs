@@ -138,7 +138,7 @@ pub mod limits {
     pub const TITLE_PX: f32 = 12.0;
     /// 歌手字号（Fluent 说明 12px，Small 光学尺寸）
     pub const ARTIST_PX: f32 = 12.0;
-    /// 歌词字号（与歌手同档 12px，靠 600 字重区分；比 14px 多显示约 15% 字符）
+    /// 歌词字号（与歌手同档 12px Regular；靠全亮色、扫光与高亮区分，不再加粗）
     pub const LYRIC_PX: f32 = 12.0;
     /// HUD / 气泡字号（Fluent 说明 12px）
     pub const HUD_PX: f32 = 12.0;
@@ -593,14 +593,14 @@ mod tests {
     }
 
     /// **v2.3.0 字体统一**：小组件按 Fluent 正文 / 说明两档字号，
-    /// 小组件歌名 / 歌手 / 歌词统一 12px（歌名与歌词 600、歌手 400）；48px 条带高度不变。
+    /// 小组件歌名 / 歌手 / 歌词统一 12px（歌名 600，歌手/歌词 400）；48px 条带高度不变。
     #[test]
     fn widget_type_ramp_matches_fluent() {
         assert_eq!(limits::TITLE_PX, 12.0);
         assert_eq!(limits::ARTIST_PX, 12.0);
         assert_eq!(limits::LYRIC_PX, 12.0);
         assert_eq!(limits::HUD_PX, 12.0);
-        // 小组件内部不再用三档字号；标题/歌词靠 600、歌手靠 400 区分层级。
+        // 小组件内部不再用三档字号；歌名靠 600、歌手/歌词靠 400，歌词再用扫光与全亮色区分。
         assert_eq!(limits::TITLE_PX, limits::ARTIST_PX);
         assert_eq!(limits::LYRIC_PX, limits::ARTIST_PX);
     }

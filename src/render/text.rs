@@ -53,7 +53,7 @@ pub struct TextFormats {
     pub title: IDWriteTextFormat,
     /// 歌手：12px Regular @ 60% 不透明度（alpha 在 painter 里给，Small 光学尺寸）
     pub artist: IDWriteTextFormat,
-    /// 歌词当前行：12px SemiBold（Small 光学尺寸，靠字重区分）
+    /// 歌词当前行：12px Regular（Small 光学尺寸，靠全亮色与扫光区分）
     pub lyric: IDWriteTextFormat,
     /// HUD 居中版（气泡里的时间 / 音量百分比都居中，省掉每帧测量）
     pub hud_center: IDWriteTextFormat,
@@ -85,7 +85,7 @@ impl TextFormats {
             dwrite,
             FONT_FAMILY_SMALL,
             limits::LYRIC_PX * s,
-            DWRITE_FONT_WEIGHT_SEMI_BOLD,
+            DWRITE_FONT_WEIGHT_NORMAL,
             DWRITE_TEXT_ALIGNMENT_LEADING,
             DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
         )?;

@@ -24,7 +24,7 @@
 | 组 | 内容 | 关键改动 |
 | --- | --- | --- |
 | F1 | 设置页字体令牌与字号 | `assets/ui/index.html` 新增 `--font-small` / `--font` / `--font-display` / `--font-mono`；正文 14/20、说明 12/16、标题 20/28/600、组标题 14/20/600；删除 650/500 字重；名单行中文回到 UI 字体，进程名单独等宽。`src/settings/assets.rs` 新增 `fluent_font_tokens_and_type_ramp_are_locked`。 |
-| F2 | 小组件与托盘菜单 | 小组件歌名 / 歌手 / 歌词 / HUD 统一 `12px`（歌名、歌词 600，歌手 400），全部用 Small 光学尺寸；两行各 16px，文字块与 32px 封面同高（v2.3.0）。菜单文字 14px、图标 15px，图标只留 Fluent → MDL2。新增 `widget_type_ramp_matches_fluent`、`menu_type_and_icon_chain_are_fluent`。 |
+| F2 | 小组件与托盘菜单 | 小组件歌名 / 歌手 / 歌词 / HUD 统一 `12px`（歌名 600，歌手/歌词 400），全部用 Small 光学尺寸；两行各 16px，文字块与 32px 封面同高（v2.3.0）。菜单文字 14px、图标 15px，图标只留 Fluent → MDL2。新增 `widget_type_ramp_matches_fluent`、`menu_type_and_icon_chain_are_fluent`。 |
 | F3 | 构建预览页、文档与全量验证 | `build.rs` 图标预览页字体栈同步；README / PRD / ARCHITECTURE / 本文件更新；跑全量 test + clippy。 |
 | F4 | 字体改后排版回归 | 720×520 / 1000×720、中英文逐行量 DOM：无溢出、重叠、裁切，行标签与右侧控件中心差 ≤1px。只发现胶囊标签沿用旧字体的上内边距，导致 12px 文字偏低 0.5～1px；改为下内边距（`0 7px 1px` / `0 7.5px 1px 8.5px`），实测与 14px 标签墨迹中心齐平。 |
 | F5 | 小组件两行文字与封面同高 | `TITLE_PX 14→12`、`LYRIC_LINE_H 22→16`、删除 `LYRIC_LIFT`；标题格式改用 `Segoe UI Variable Small`。歌名行上沿贴封面顶、歌词行下沿贴封面底，封面/文字块/三键中心线一致；新增 `cover_text_block_and_buttons_share_the_centerline`，覆盖 1.0/1.25/1.5/2.0 缩放。 |
@@ -160,7 +160,7 @@ v1.0 → v2.1.0 的逐版细节见 `docs/` 历史报告和 GitHub Releases。v1.
 - [x] F2 小组件与托盘菜单：已提交 `98414f5`。
 - [x] F3 构建预览页 + README / PRD / ARCHITECTURE / progress：随本提交一并更新。
 - [x] 全量 `-Task test` + `-Task clippy`：**871 passed / 0 failed / 1 ignored**，clippy 0 警告。
-- [x] 验收修正：歌词从 14px 降到 12px，与歌手同档（靠 600 字重区分），同宽多显示约 15% 字符；48px 高度不变。技能、PRD、ARCHITECTURE 与 `widget_type_ramp_matches_fluent` 同步。
+- [x] 验收修正：歌词从 14px 降到 12px，与歌手同字号；字重降到 400，靠全亮色与扫光区分；同宽多显示约 15% 字符；48px 高度不变。技能、PRD、ARCHITECTURE 与 `widget_type_ramp_matches_fluent` 同步。
 - [x] 字体改后排版回归：最小窗 / 默认窗、中英文全量 DOM 量测；修正胶囊标签的旧字体光学内边距，`drag_handle_and_pill_labels_are_centered` 同步。
 - [x] 设计系统选型指南：`docs/DESIGN-SYSTEMS.md`，只回答“该用哪套设计系统”，具体字号、颜色、组件与可访问性以对应官方文档为准。
 - [ ] 用户真人验收：重点看设置页中英文混排、名单行、小组件歌名 / 歌手 / 歌词、托盘菜单。验收通过后才进入版本号与发布流程。
