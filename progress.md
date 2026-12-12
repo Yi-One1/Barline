@@ -46,9 +46,9 @@
 | `Barline-v2.3.1-portable.exe`（便携版） | 1,408,512 | `DD8CCC93E66BF385AAB6754F20B1D56C034DB436F688234909E2CD89CADE7A01` |
 
 - 本地 `dist\` 文件名：`曲栏Barline-v2.3.1-setup.exe` / `曲栏Barline-v2.3.1-portable.exe`；上传 GitHub 后中文前缀会被过滤为上面的主资产名。
-- 发布材料：`dist\RELEASE-NOTES-v2.3.1.md`、`dist\GITHUB-RELEASE-HOWTO-v2.3.1.md`。
-- 发布 URL：`https://github.com/Yi-One1/Barline/releases/tag/v2.3.1`（状态见 §3.1）。
-- `dist\历史版本\` 保留全部旧版本 exe（含 v2.3.0 的 setup / portable）；根目录只放当前 v2.3.1。
+- 发布材料：`dist\RELEASE-NOTES-v2.3.1.md`；手动兜底步骤保留在 `dist\GITHUB-RELEASE-HOWTO-v2.3.1.md`。
+- **已发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.3.1>（2026-12-12，非 Draft；两个资产已上传，GitHub digest 与上表一致）。
+- `dist\历史版本\` 保留 84 个历史 exe（含 v2.3.0 的 setup / portable）；根目录只放当前 v2.3.1，合计 86 个 exe。
 
 ### 1.3 v2.3.0 基线（已发布）
 
@@ -114,9 +114,9 @@
 - [x] 升版本 v2.3.1（`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi` / README / 现行文档）。
 - [x] 打包并放 `dist\`：v2.3.1 setup / portable；旧 v2.3.0 已移入 `dist\历史版本\`。
 - [x] 仓库体检、提交并推送 `main`：`3edb24a`；已建并推送 tag `v2.3.1`（指向 `3edb24a`）。
-- [ ] 创建 GitHub Release 并上传两个资产：本机没有 `gh` / API token；SSH 只能推 git，需按 `dist\GITHUB-RELEASE-HOWTO-v2.3.1.md` 在网页操作。
-- [x] 清理候选清单已生成：`dist\CLEANUP-MANIFEST-v2.3.1.txt`（约 1,102 MB，主要是 `%TEMP%\barline-review`）；等待用户授权后执行。
-- [ ] Release 发布后回填实际结果（页面 URL、资产是否齐全）。
+- [x] GitHub Release 已创建并上传两个资产：`gh` 在 `G:\50_Dev\Env\Toolchains\gh\bin\gh.exe`，需把 `C:\Program Files\Git\cmd` 一并加入 PATH；发布 URL 与资产见 §1.2。
+- [x] 清理候选清单已生成并执行：`dist\CLEANUP-MANIFEST-v2.3.1.txt`；用户授权后删除 A 部分 40 项，约 1,102 MB；`dist\CLEANUP-REPORT-v2.3.1.txt` 已回填。
+- [x] Release 结果已回填；`main` 最新提交是进度文档提交，tag 仍指版本提交 `3edb24a`。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
