@@ -74,7 +74,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::media::Rgb;
 use crate::render::d2d::{d2d_rect, rounded, D2d, Frame, HdcBuf};
-use crate::render::text::{FONT_FAMILY, LOCALE};
+use crate::render::text::{
+    FONT_FAMILY, FONT_FAMILY_FALLBACK, ICON_FONT, ICON_FONT_FALLBACK, LOCALE,
+};
 use crate::render::theme::Rgba;
 use crate::taskbar::geometry::TaskbarGeometry;
 use crate::ui::menu::{
@@ -87,8 +89,6 @@ const CLASS_NAME: PCWSTR = w!("BarlineMenuFlyout");
 /// 动画帧间隔（毫秒）。8ms ≈ 125fps，靠合成器自然合帧；再慢（16ms）在 180ms 里
 /// 只剩 11 帧，滑入会看出台阶。
 const FRAME_MS: u32 = 8;
-/// 图标字体：Win11 是 Segoe Fluent Icons，Win10 是 Segoe MDL2 Assets，码位一致。
-const ICON_FONT: PCWSTR = w!("Segoe Fluent Icons");
 /// 勾选态字形：Segoe Fluent Icons / MDL2 的 CheckMark（E73E）。
 /// **不要**用 U+2713：这两个字体里没有该码位，会画成豆腐块（v1.20.0 真机验收问题）。
 const ICON_CHECK: &str = "\u{E73E}";
@@ -191,11 +191,12 @@ impl PopupState {
     ) -> windows::core::Result<Self> {
         let scale = crate::platform::dpi::scale_for(geom.dpi);
         let d2d = D2d::new()?;
-        let normal = make_format(&d2d.dwrite, FONT_FAMILY, 13.0 * scale)?;
-        // 图标字体缺失时退回资源管理器菜单用的符号字体，至少不崩。
+        let normal = make_format(&d2d.dwrite, FONT_FAMILY, 14.0 * scale).or_else(|_| {
+            make_format(&d2d.dwrite, FONT_FAMILY_FALLBACK, 14.0 * scale)
+        })?;
+        // 图标字体缺失时退回 Win10 的 MDL2，码位一致；不再保留第三套符号字体。
         let icon = make_format(&d2d.dwrite, ICON_FONT, 15.0 * scale)
-            .or_else(|_| make_format(&d2d.dwrite, w!("Segoe MDL2 Assets"), 15.0 * scale))
-            .or_else(|_| make_format(&d2d.dwrite, w!("Segoe UI Symbol"), 14.0 * scale))?;
+            .or_else(|_| make_format(&d2d.dwrite, ICON_FONT_FALLBACK, 15.0 * scale))?;
 
         let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
         let measure = |s: &str| measure_text(&d2d.dwrite, &normal, s, scale);
@@ -1197,6 +1198,24 @@ mod tests {
         assert!((ease_out_cubic(1.0) - 1.0).abs() < 1e-6);
         // 前 1/3 时间走完过半位移，才是「先快后慢」的观感。
         assert!(ease_out_cubic(1.0 / 3.0) > 0.6);
+    }
+
+    /// v2.3.0 字体统一：菜单正文 14px，图标 15px，图标只保留 Fluent → MDL2
+    /// 两级回退，不再带第三套 `Segoe UI Symbol`。
+    #[test]
+    fn menu_type_and_icon_chain_are_fluent() {
+        let full = include_str!("flyout.rs");
+        let head = &full[..full.find("#[cfg(test)]").expect("必须有测试模块")];
+        assert!(head.contains("FONT_FAMILY, 14.0 * scale"), "菜单正文必须 14px");
+        assert!(head.contains("ICON_FONT, 15.0 * scale"), "菜单图标必须 15px");
+        assert!(
+            head.contains("ICON_FONT_FALLBACK, 15.0 * scale"),
+            "图标回退必须保持 15px"
+        );
+        assert!(
+            !head.contains("Segoe UI Symbol"),
+            "图标字体不允许第三级回退"
+        );
     }
 
     /// v1.20.0 真机修正：勾选态必须用图标字体自带的 CheckMark 码位（E73E）。

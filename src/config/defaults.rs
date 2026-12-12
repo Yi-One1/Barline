@@ -136,13 +136,13 @@ pub mod limits {
     pub const BTN_HIT: f32 = 28.0;
     /// 按钮间距
     pub const BTN_GAP: f32 = 6.0;
-    /// 歌名字号（v1.1.1：两行结构内歌名最大、歌词略小、歌手最小偏灰）
-    pub const TITLE_PX: f32 = 12.0;
-    /// 歌手字号
-    pub const ARTIST_PX: f32 = 10.0;
-    /// 歌词字号（v1.1.1 单行大字：7 → 11px，用户核心诉求「歌词大一点」）
-    pub const LYRIC_PX: f32 = 11.0;
-    /// HUD / 气泡字号
+    /// 歌名字号（Fluent 正文 14px，Text 光学尺寸）
+    pub const TITLE_PX: f32 = 14.0;
+    /// 歌手字号（Fluent 说明 12px，Small 光学尺寸）
+    pub const ARTIST_PX: f32 = 12.0;
+    /// 歌词字号（与歌名同档 14px，保证任务栏可读性）
+    pub const LYRIC_PX: f32 = 14.0;
+    /// HUD / 气泡字号（Fluent 说明 12px）
     pub const HUD_PX: f32 = 12.0;
     /// 进度条静止高度
     pub const PROGRESS_H_IDLE: f32 = 2.0;
@@ -592,6 +592,18 @@ mod tests {
         assert!(limits::WIDGET_MIN_W < limits::WIDGET_MAX_W);
         assert!(limits::TRAY_GAP > 0.0);
         assert_eq!(limits::LOG_MAX_BYTES, crate::log::LOG_MAX_BYTES);
+    }
+
+    /// **v2.3.0 字体统一**：小组件按 Fluent 正文 / 说明两档字号，
+    /// 标题与歌词同为 14，歌手与 HUD 为 12；48px 条带高度不变。
+    #[test]
+    fn widget_type_ramp_matches_fluent() {
+        assert_eq!(limits::TITLE_PX, 14.0);
+        assert_eq!(limits::ARTIST_PX, 12.0);
+        assert_eq!(limits::LYRIC_PX, 14.0);
+        assert_eq!(limits::HUD_PX, 12.0);
+        assert_eq!(limits::TITLE_PX, limits::LYRIC_PX);
+        assert!(limits::ARTIST_PX < limits::TITLE_PX);
     }
 
     /// **v1.19.0 / G4 需求 12、14**：通用页两个新默认值。

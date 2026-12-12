@@ -22,11 +22,15 @@ use windows::Win32::Graphics::DirectWrite::{
 use crate::config::defaults::limits;
 use crate::platform::wide::to_utf16;
 
-/// 字体族。Win11 一定有 `Segoe UI`；`Segoe UI Variable Text` 不是所有版本都在。
-pub const FONT_FAMILY: PCWSTR = w!("Segoe UI");
+/// UI 正文（13–18px）：Segoe UI Variable 的 Text 光学尺寸。
+pub const FONT_FAMILY: PCWSTR = w!("Segoe UI Variable Text");
+/// UI 小字（≤12px）：Segoe UI Variable 的 Small 光学尺寸。
+pub const FONT_FAMILY_SMALL: PCWSTR = w!("Segoe UI Variable Small");
+/// Win10 没有 Segoe UI Variable，统一回退到系统原有的 Segoe UI。
+pub const FONT_FAMILY_FALLBACK: PCWSTR = w!("Segoe UI");
 /// 图标字体：Win11 是 Segoe Fluent Icons，Win10 是 Segoe MDL2 Assets，码位一致。
-const ICON_FONT: PCWSTR = w!("Segoe Fluent Icons");
-const ICON_FONT_FALLBACK: PCWSTR = w!("Segoe MDL2 Assets");
+pub(crate) const ICON_FONT: PCWSTR = w!("Segoe Fluent Icons");
+pub(crate) const ICON_FONT_FALLBACK: PCWSTR = w!("Segoe MDL2 Assets");
 /// 中英文混排的 locale，影响回退字体的选择（中文优先用微软雅黑族）。
 pub const LOCALE: PCWSTR = w!("zh-CN");
 
@@ -45,11 +49,11 @@ pub enum TextKind {
 ///
 /// 只在 DPI / 尺寸变化时重建（`Renderer::ensure` 里做），不在渲染热路径创建。
 pub struct TextFormats {
-    /// 歌名：14px SemiBold
+    /// 歌名：14px SemiBold（Text 光学尺寸）
     pub title: IDWriteTextFormat,
-    /// 歌手：11px Regular @ 60% 不透明度（alpha 在 painter 里给）
+    /// 歌手：12px Regular @ 60% 不透明度（alpha 在 painter 里给，Small 光学尺寸）
     pub artist: IDWriteTextFormat,
-    /// 歌词当前行 / 下一行：7px（v1.1 双行压缩，两行压进 48px 条带）
+    /// 歌词当前行：14px SemiBold（Text 光学尺寸）
     pub lyric: IDWriteTextFormat,
     /// HUD 居中版（气泡里的时间 / 音量百分比都居中，省掉每帧测量）
     pub hud_center: IDWriteTextFormat,
@@ -63,6 +67,7 @@ impl TextFormats {
         let s = if scale > 0.0 { scale } else { 1.0 };
         let title = create(
             dwrite,
+            FONT_FAMILY,
             limits::TITLE_PX * s,
             DWRITE_FONT_WEIGHT_SEMI_BOLD,
             DWRITE_TEXT_ALIGNMENT_LEADING,
@@ -70,6 +75,7 @@ impl TextFormats {
         )?;
         let artist = create(
             dwrite,
+            FONT_FAMILY_SMALL,
             limits::ARTIST_PX * s,
             DWRITE_FONT_WEIGHT_NORMAL,
             DWRITE_TEXT_ALIGNMENT_LEADING,
@@ -77,6 +83,7 @@ impl TextFormats {
         )?;
         let lyric = create(
             dwrite,
+            FONT_FAMILY,
             limits::LYRIC_PX * s,
             DWRITE_FONT_WEIGHT_SEMI_BOLD,
             DWRITE_TEXT_ALIGNMENT_LEADING,
@@ -84,6 +91,7 @@ impl TextFormats {
         )?;
         let hud_center = create(
             dwrite,
+            FONT_FAMILY_SMALL,
             limits::HUD_PX * s,
             DWRITE_FONT_WEIGHT_NORMAL,
             DWRITE_TEXT_ALIGNMENT_CENTER,
@@ -290,12 +298,22 @@ pub(crate) fn metrics_width(layout: &IDWriteTextLayout) -> f32 {
 
 fn create(
     dwrite: &IDWriteFactory,
+    family: PCWSTR,
     size: f32,
     weight: windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT,
     align: windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_ALIGNMENT,
     paragraph: windows::Win32::Graphics::DirectWrite::DWRITE_PARAGRAPH_ALIGNMENT,
 ) -> Result<IDWriteTextFormat> {
-    create_with_family(dwrite, FONT_FAMILY, size, weight, align, paragraph)
+    create_with_family(dwrite, family, size, weight, align, paragraph).or_else(|_| {
+        create_with_family(
+            dwrite,
+            FONT_FAMILY_FALLBACK,
+            size,
+            weight,
+            align,
+            paragraph,
+        )
+    })
 }
 
 /// 按指定字体族建格式（图标字体需要走这条）。
@@ -334,9 +352,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn font_family_is_not_null() {
-        assert!(!FONT_FAMILY.is_null());
-        assert!(!LOCALE.is_null());
+    fn font_families_and_locale_are_not_null() {
+        for family in [
+            FONT_FAMILY,
+            FONT_FAMILY_SMALL,
+            FONT_FAMILY_FALLBACK,
+            ICON_FONT,
+            ICON_FONT_FALLBACK,
+            LOCALE,
+        ] {
+            assert!(!family.is_null());
+        }
     }
 
     #[test]
