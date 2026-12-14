@@ -1,6 +1,6 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
-> 最后更新：2026-12-14 ｜ 当前分支：`main` ｜ 当前版本：**v2.3.2**
+> 最后更新：2026-12-15 ｜ 当前分支：`main` ｜ 当前版本：**v2.4.0**
 > 新对话先读本文件，再执行 `git status` / `git log --oneline -8` 核对现场；文档与源码冲突时，以源码、测试和 `git` 记录为准。
 
 ## 0. 项目速览
@@ -17,56 +17,45 @@
 
 ## 1. 当前状态
 
-### 1.1 v2.3.2 预览启动器、光标语义与恢复默认按钮（已完成、已验收、已打包）
-
-本轮把开发验收链路和设置页的两处交互细节收口：预览启动器换成 PowerShell，开关悬停恢复手型，页头「恢复默认设置」对齐 BarWright。
+### 1.1 v2.4.0 本轮改动（已完成、已验收）
 
 | 组 | 提交 | 核心改动 |
 | --- | --- | --- |
-| G0 | `d4cf334` | 删除 `1. 一键启动预览.bat` 与 `scripts/preview-log.ps1`；新增中文 `1. 一键启动预览.ps1`：关旧实例、构建、启动最新版、实时跟随日志，关窗联动退出。 |
-| G1 | `3b6d9bc` | 设置页光标语义统一：开关的 `.track` / `.knob` 设 `pointer-events: none`，透明 input 成为唯一命中目标；补分段禁用态与 `select` 手型。 |
-| G2 | `5824ef2` | 六个页头「恢复默认设置」从 24px 紧凑按钮改为 `.btn` 32px 常规描边按钮，去掉 ↺ 图标，顶端与标题对齐；行为锚点改用 `data-reset`。 |
+| G1 | `2538266` | 设置窗口四边 / 四角拖拽缩放；页头按钮与分段控件不再压缩换行。 |
+| G2 | `bc09c25` | 「缓存占用」合并行；删除「长歌词滚动」设置；「每次步进」默认 5%。 |
+| G3 | `70f3335` | 任务栏播控三键悬停轻微放大（1.08 / 120ms / 160ms）。 |
+| 文案 | `458be97` | 清空缓存弹窗标题与正文不重复；DATA-STORAGE 补字段说明。 |
 
-收尾提交：`0bf00d6`（版本号、CHANGELOG、README、progress 与现行文档）；tag `v2.3.2` 指向它。
+六项需求对应关系：
 
-**关键决策**
+1. **窗口缩放**：页面八块透明热区（四边 6px、四角 12px）按下时发 `windowResizeStart:<edge>`，Rust 侧 `begin_resize()` 映射 `HT*` 后发 `WM_NCLBUTTONDOWN`，交给系统原生缩放 / Aero Snap。最小 720×520；最大化时页面加 `window-maximized` 隐藏热区，Rust 侧再用 `IsZoomed` 兜底。
+2. **按钮不换行**：`.btn` / `.seg button` 加 `flex: 0 0 auto; white-space: nowrap`，修掉媒体筛选页头「恢复默认设置」在窄窗口断成两行；六个页头与音量分段一并覆盖。
+3. **缓存占用**：原「歌词磁盘缓存」「缓存位置」合并为一行；路径仍可点开，动态占用行为「当前占用 x MB · n 个文件」，静态说明写清「存了什么 / 30 天过期 / 超 5 MB 清最旧」；右侧只留「清空」，确认改为应用内居中 `.modal-backdrop` 弹窗。
+4. **长歌词滚动**：设置项删除，行为固定开启；`lyrics.scroll` 字段、前端控件、i18n、bridge 分支、`marquee_frame` 的 `enabled` 入参全部删除；旧配置里的 `scroll` 由 serde 忽略、新配置不再写出。
+5. **每次步进**：`volume.step` 默认 `0.02 → 0.05`；**只改新装 / 恢复默认**，已有配置保留原值，不做迁移（用户拍板）。
+6. **三键悬停**：`Interaction::button_hover: [f32; 3]` 在 16ms 帧内线性推进（进 120ms / 出 160ms），`ButtonVisual::hover_t` 只放大绘制（1.0 → 1.08）；28×28 命中区不变，按下 0.94 优先；动画结束 `animating=false` 停表。
 
-- **光标口径**：设置页是 WebView2 页面，内容区可点控件用 `pointer`，禁用态与标题栏系统按钮用 `default`，可编辑文本 `text`，拖动柄 `grab` / `grabbing`；不按原生 WinUI 全箭头的口径。
-- **开关根因**：`.track` / `.knob` 盖在透明 `<input>` 之上，input 上的 `cursor: pointer` 永远不生效；按 Fluent UI React Switch 的做法把装饰层设为指针透明。
-- **恢复默认按钮**：完全照 BarWright 的页头按钮——32px 高、14px 字、12px 内边距、无图标、顶端对齐；按钮比 28px 标题行高 4px，底部与副标题顶齐平。行内「↺」小按钮不动。
-- **预览启动器**：`.ps1` 用 UTF-8 BOM + CRLF；被 PowerShell 5.1 打开时转交 `pwsh` 7。日志按 `<exe 同级>\data\barline.log` 查找，不再依赖 `%LOCALAPPDATA%` 的旧路径。
-- **版本判定**：只改 UI 交互与开发脚本，配置格式、存储布局、播控 / 歌词 / 音量行为不变 → **PATCH**，`v2.3.1 → v2.3.2`。
+### 1.2 关键决策及理由
 
-### 1.2 v2.3.2 发布资产
+- **拖边为什么走页面热区**：WebView2 子窗口覆盖整个客户区，父窗口运行期收不到边缘的 `WM_NCHITTEST`；标题栏拖动早已改成页面 `mousedown → begin_drag()`，缩放沿用同一条桥接最稳。未采用「给 WebView2 子窗口 `SetWindowSubclass` 返回 `HTTRANSPARENT`」（碰 Chromium 内部窗口，偏脆）和「inset WebView2 bounds」（页面四周会露出 6px 底色带）。
+- **按钮换行**：`min-width: 168px` + `flex-shrink: 1` 的 `.right` 会在窄窗口压扁按钮，中文两行、英文更糟；`nowrap` 比调宽度更直接，也覆盖其它页头与分段。
+- **缓存合并**：一行承载「路径 + 占用 + 规则 + 清空」，信息密度与 Win11 存储页一致；动态占用行不带 `data-i18n`，避免语言切换把实时数字冲掉。系统 `window.confirm` 固定贴窗口顶部，改用现有 `.modal-backdrop` 居中弹窗。
+- **删长歌词滚动**：选择彻底删除而非保留死开关；配置格式不变，旧字段 serde 忽略，避免「开关没了、字段还在」的半状态。
+- **步进只改默认**：用户明确选择不迁移，老配置继续 2%，避免升级时静默改用户设置；验收时用「恢复默认」或手点 5% 验证。
+- **悬停参数**：1.08 是「能感知但不抢眼」的折中；120ms 进入比退出快，符合按钮反馈惯例；只改绘制不改命中，避免边缘点击失效；结束即停表，保持空闲 CPU≈0。
+- **版本判定**：新增窗口缩放与悬停反馈、删除一个设置项，配置格式未变 → **MINOR**，`v2.3.2 → v2.4.0`。
 
-| 资产 | 字节 | SHA-256 |
-| --- | ---: | --- |
-| `Barline-v2.3.2-setup.exe`（主安装包） | 622,451 | `74349FAD5E7DCE27492025ECB40F056CA3E5D1C7FD25A269CCA725B674998D6D` |
-| `Barline-v2.3.2-portable.exe`（便携版） | 1,406,464 | `2C5F445896BE8A5EB6B8D46BB68E0605B4B9DB4BA609012CC22AF051A2B59044` |
+### 1.3 发布资产（v2.4.0）
 
-- 本地 `dist\` 文件名：`曲栏Barline-v2.3.2-setup.exe` / `曲栏Barline-v2.3.2-portable.exe`；上传 GitHub 后中文前缀会被过滤为上面的主资产名。
-- 本地 SHA-256 已记录；GitHub Release 资产 digest 已核对一致（小写形式）。
-- 发布材料：`dist\RELEASE-NOTES-v2.3.2.md`；手动兜底步骤：`dist\GITHUB-RELEASE-HOWTO-v2.3.2.md`；清理材料：`dist\CLEANUP-MANIFEST-v2.3.2.txt` / `dist\CLEANUP-REPORT-v2.3.2.txt`。
-- **已发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.3.2>（2026-12-14，非 Draft；两个资产已上传，GitHub digest 与上表一致）。
+- 打包后回填：`dist\曲栏Barline-v2.4.0-setup.exe` / `dist\曲栏Barline-v2.4.0-portable.exe`，以及 GitHub Release 资产名、字节数与 digest。
+- 旧版 `v2.3.2` 的 setup / portable 将移入 `dist\历史版本\`，历史包全部保留。
 
-### 1.3 v2.3.1 基线（已发布）
+### 1.4 历史版本
 
-- 发布页：<https://github.com/Yi-One1/Barline/releases/tag/v2.3.1>（2026-12-12）；tag `v2.3.1` 指向 `3edb24a`。
-- 资产：`Barline-v2.3.1-setup.exe`（622,815 字节）/ `Barline-v2.3.1-portable.exe`（1,408,512 字节）；本地 `dist\历史版本\` 保留其 setup / portable。
-- v2.3.1 是设置页 Fluent 布局精修：页头两列、组间距 12px、卡片 12px 圆角无阴影、控件 32px / 6px 圆角、主题色块 44×26；新增 `PROJECT-DESIGN.md`、`docs/DESIGN-SYSTEMS.md`、`docs/UI-ACCEPTANCE.md`。
-- `-Task test` 基线：876 passed / 0 failed / 1 ignored。
-
-### 1.4 v2.3.0 基线（已发布）
-
-- Fluent 字体统一、设置页字号 / 字重收敛、小组件两行文字与 32px 封面同高、歌词未唱 60%、胶囊光学居中。
-- 发布页：`https://github.com/Yi-One1/Barline/releases/tag/v2.3.0`；tag `v2.3.0` 指向 `469a37a`。
-- v2.3.0 的 `-Task test` 基线为 871 passed / 1 ignored。
-
-### 1.5 历史基线（v2.2.1 及更早）
-
-- 托盘隐藏的 Electron 播放器只走 `Electron_NotifyIconHostWindow` 的 `WM_APP+1` / `WM_LBUTTONDOWN`；图标 id 用 `Shell_NotifyIconGetRect` 现场探测，不写死、不模拟点击托盘图标、不重启自身。
-- 非 Electron 隐藏窗口才用 `ShowWindow` + 前台轮换；封面单击立即派发，250ms 内第二下吞掉。
-- v2.0.0 起配置格式为 v3；v2.1.0 及以上可直接覆盖升级。
+- `v2.3.2`（2026-12-14）：预览启动器换 PowerShell、开关光标语义、恢复默认按钮对齐 BarWright。发布页 <https://github.com/Yi-One1/Barline/releases/tag/v2.3.2>。
+- `v2.3.1`（2026-12-12）：设置页 Fluent 布局精修，新增设计系统文档与验收单。
+- `v2.3.0`（2026-12-12）：Fluent 字体统一、小组件两行文字与 32px 封面同高。
+- `v2.2.1` 及更早：详见 [CHANGELOG](CHANGELOG.md) 与 [GitHub Releases](https://github.com/Yi-One1/Barline/releases)；本地历史安装包在 `dist\历史版本\`。
 
 ## 2. 铁律与不变量
 
@@ -96,12 +85,15 @@
 12. **音量 HUD**：固定 1.5s；独立胶囊（图标 + 百分比）；**进度条永远只表示歌曲进度**，音量状态不改其高度 / 填充 / 拖动圆点。
 13. **字体**：UI 设计上只用同一个 `Segoe UI Variable` 可变字体，按字号使用 Small / Text / Display 三档完整族名（裸名在 WebView2 中会回退，不是第二套字体）；`Segoe UI` 仅 Win10 回退；等宽只用 `Cascadia Mono` → `Consolas`；图标只用 `Segoe Fluent Icons` → `Segoe MDL2 Assets`。
 14. **设置页几何**：页头两列、组间距 12、卡片 1px 无阴影、容器 / 控件 / 内嵌圆角 12 / 6 / 4；不要在项目里重新引入组件库或多套视觉语言。
+15. **窗口缩放**：只走「页面 8 块热区 → `begin_resize` → `WM_NCLBUTTONDOWN`」；热区四边 6px / 四角 12px、`z-index: 300`；最大化必须隐藏热区；最小 720×520。
+16. **缓存占用**：一行承载路径 / 占用 / 规则 / 清空，右侧只许一个「清空」；确认框必须居中，不用 `window.confirm`。
+17. **播控悬停**：`BUTTON_HOVER_SCALE=1.08`、进 120ms / 出 160ms；只放大绘制，28×28 命中区不变；按下 0.94 优先；动画结束停表。
 
 ### 2.3 已废弃 / 别重犯
 
 - 不把在线歌词查询放回主循环同步执行。
 - 不叠第三个抗抖器；不右缘渐隐、不阴影描边兜底、不自动降级快捷键；`ui_scale` 已删除。
-- 不写回已删除的 `config.window`、`accent_source`、`accent_custom`、`LyricsConfig.mode`、`general.widget_hidden`、`lyrics.local_dirs`、`volume.hud_ms`。
+- 不写回已删除的 `config.window`、`accent_source`、`accent_custom`、`LyricsConfig.mode`、`general.widget_hidden`、`lyrics.local_dirs`、`volume.hud_ms`、`lyrics.scroll`。
 - 不把 `<exe 同级>\lyrics` 当默认歌词目录：v2.0.0 起彻底废弃，不读不写不主动删。
 - 菜单不用系统原生 `TrackPopupMenuEx`，不自建 `PeekMessage` 模态循环；滚轮低级钩子必须独立线程。
 - 打包不再生成 `.sha256`；发布主资产是 `-setup.exe` 与 `-portable.exe`；v2.3.0 起不再生成 `_setup` 旧版兼容别名。
@@ -114,19 +106,23 @@
 - 不恢复 `1. 一键启动预览.bat` / `scripts/preview-log.ps1`；预览启动器只维护 `.ps1`。
 - 不把页头「恢复默认设置」改回 24px 紧凑按钮或加回 ↺ 图标；它复用 `.btn`，行为锚点是 `data-reset`。
 - 不把开关的 `.track` / `.knob` 改回可接收指针事件，否则 input 上的 `cursor: pointer` 又会失效。
+- 不把窗口缩放改回「只靠父窗口 `WM_NCHITTEST`」，也不给 WebView2 子窗口 `SetWindowSubclass` 返回 `HTTRANSPARENT`；运行期父窗口收不到边缘命中。
+- 不把「缓存占用」拆回两行，不在「清空」旁边加回「打开文件夹」，不用系统 `window.confirm`。
+- 不恢复 `lyrics.scroll` 字段 / 开关；长歌词滚动固定开启。
+- 不把「每次步进」默认值改回 2%。
+- 不把三键 hover 的命中区跟着放大，也不让按下态比 hover 更大。
 
 ## 3. 未完成待办
 
-### 3.1 本次收尾
+### 3.1 本次收尾（v2.4.0）
 
-- [x] 升版本 v2.3.2（`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi` / README / 现行文档）。
-- [x] 全量 `-Task test` + `-Task clippy`：**877 passed / 0 failed / 1 ignored**，clippy 0 警告。
-- [x] 文档收尾：`progress.md` / `README.md` / `CHANGELOG.md` / `PROJECT-DESIGN.md` / `docs/ARCHITECTURE.md` / `docs/PRD.md` / `docs/DATA-STORAGE.md` / `docs/UI-ACCEPTANCE.md`。
-- [x] 打包 v2.3.2 setup / portable 并放 `dist\`；v2.3.1 移入 `dist\历史版本\`。
-- [x] 仓库体检、提交并推送 `main`；创建并推送 tag `v2.3.2`（指向 `0bf00d6`）。
-- [x] GitHub Release 创建并上传两个资产；GitHub digest 与本地一致。
-- [x] 清理已执行：A 部分 14 项全部删除，共 57,596,814 字节；`dist\CLEANUP-REPORT-v2.3.2.txt` 已回填。
-- [x] 用户手动删除未跟踪截图 `assets\screenshots\PixPin_2026-12-14_01-07-16.png`；工作区干净。
+- [x] 升版本 `v2.4.0`（`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi` / README / 现行文档）。
+- [x] 全量 `-Task test` + `-Task clippy`：**882 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- [ ] 文档收尾提交：`progress.md` / `README.md` / `CHANGELOG.md` / `docs/UI-ACCEPTANCE.md` / `docs/ARCHITECTURE.md` / `docs/PRD.md` / `docs/DATA-STORAGE.md`。
+- [ ] 仓库体检、提交并推送 `main`。
+- [ ] 打包 v2.4.0 setup / portable 并放 `dist\`；v2.3.2 移入 `dist\历史版本\`。
+- [ ] 创建并推送 tag `v2.4.0`，GitHub Release 上传两个资产并核对 digest。
+- [ ] 清理清单：先列完整清单与删除建议，等用户确认后执行。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
@@ -144,16 +140,19 @@
 - 不做自动隐藏任务栏 ≤100ms 同步、竖排任务栏旋转、多显示器同时显示、歌词手动偏移校准、备用歌词源（P2）。
 - 副任务栏首期只接管主任务栏，其余用 popup 模式兜底。
 - 不做未知播放器的品牌名自动猜测（Windows 无接口）。
+- 长歌词滚动不再提供开关，固定开启。
 
 ## 4. 测试与验收
 
 - 单测覆盖纯逻辑：布局、主题/亮度状态机、歌词清洗与择优、配置迁移、SMTC 分层节奏/退避/锚点、perf 阈值、全屏判定、限流器、抓屏统计、心跳门控、更新校验、菜单几何与动画契约、歌词目录归一化/迁移/索引缓存、音量范围/别名归一化、未知播放器识别判据、封面单击立即派发、Electron 托盘消息常量、字体令牌/字号梯度/胶囊光学居中/小组件对齐、页头与控件几何、四档 DPI 排版。
-- v2.3.2 追加：光标语义（开关命中层、禁用态、文本 / 拖动柄）与恢复默认按钮（`.btn` + `data-reset` + 无图标 + 32/14/顶端对齐）契约；当前基线 **877 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- v2.4.0 追加：拖边热区到 `HT*` 映射、`windowResizeStart` 源码锁、按钮 `nowrap` 契约、缓存占用行只有「清空」、长歌词滚动设置消失且旧字段被忽略、步进默认 5%、三键 hover 缩放的进入/退出/切换/停表真值表。
+- 当前基线 **882 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - 渲染像素、真实热键、卡顿体感必须用户真机看；截图需先征得同意。
 - 每组交付前自己跑 `-Task test` / `-Task clippy` 并读汇总，不信自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时正常跳过。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 - `cargo fmt --check` 在仓库基线上有大量既存格式差异，不能直接全局 `cargo fmt`；当前质量门禁是 test + clippy。
+- 本轮界面验收记录见 `docs/UI-ACCEPTANCE.md` 第八节，2026-12-15 用户确认「没问题」。
 
 ## 5. 诊断与踩坑
 
@@ -167,6 +166,7 @@
 - **文件编码**：`.ps1` 预览启动器用 UTF-8 BOM + CRLF；`.nsi` 必须 UTF-8 BOM（NSIS 3 读中文要求）；两者有字节级测试锁住。
 - **预览启动器**：先 `Stop-Process -Name barline -Force` 等互斥体释放，再 `-Task build`；日志按 `<exe 同级>\data\barline.log` 找，先给尾部 20 行，之后每 250ms 增量读。
 - **预览目录**：`target\release\` 可能残留验收配置/歌词靶子；预览版与正式版共用源码、不同配置根，任何迁移在预览下必须短路。
+- **拖边无反应**：先确认页面根元素是否带 `window-maximized`（最大化时热区被隐藏）；再确认 `.win-resize` 是否被其它 fixed 元素盖住；正常路径是页面发 `windowResizeStart:left` 等，Rust `begin_resize()` 发 `WM_NCLBUTTONDOWN`。
 - **未知播放器识别**：失败时日志 `会话音量：没有匹配的音频会话（…候选=[进程名(pid,peak=…,aumid=…)]）`。LX Music 案例：AUMID `cn.toside.music.desktop`、进程 `lx-music-desktop.exe`、窗口无 AUMID、进程 AUMID 接口返回无身份，最终靠「唯一出声」接管；品牌名另靠静态表。
 - **托盘唤醒**：日志看 `点击封面 → 激活结果=… 耗时=…ms`。成功应为 `tray-message`、`uID=3`、约 20ms；若 `tray-message` 超时，先核对 `uID` 是否现场探测到、主窗口是否真的从隐藏变可见；**不要**改回写死 2 或点托盘图标。
 
@@ -174,7 +174,8 @@
 
 - **现行文档（与当前实现同步）**：`README.md`、`CHANGELOG.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DATA-STORAGE.md`、本文件。
 - **设计选型**：`docs/DESIGN-SYSTEMS.md` 只回答“该用哪套设计系统”，具体值以对应官方文档为准；本项目已登记的选型与例外见 `PROJECT-DESIGN.md`。
-- **验收记录**：`docs/UI-ACCEPTANCE.md`，v2.3.2 已于 2026-12-14 由用户验收通过。
+- **2026-12-15 文档检查**：`PROJECT-DESIGN.md`、`docs/DESIGN-SYSTEMS.md` 未受 v2.4.0 影响，已检查、无需修改；`assets/screenshots/` 两张 README 截图只含程序界面与示例歌曲信息，无本地绝对路径、个人信息或 Token；历史归档文档不随现行实现同步。
+- **验收记录**：`docs/UI-ACCEPTANCE.md`，v2.4.0 六项于 2026-12-15 由用户验收通过。
 - **历史归档（只作追溯，不与现行实现同步）**：`docs/ARCH-G7-*`、`docs/PRD-G7-*`、`docs/ARCH-v1.8.0-*`、`docs/PRD-v1.8.0-*`、`docs/M1–M4-REPORT.md`、`docs/QA-M*-REPORT.md`、`docs/TASKS.md`、`docs/spike-taskbar-child-2026-11-22.md`、`docs/class-diagram.mermaid`、`docs/sequence-diagram.mermaid`。
 - 历史文档若与现行实现冲突，以现行文档和源码为准；不要按旧报告回滚。
 
@@ -183,5 +184,5 @@
 1. 读本文件 → `git status` / `git log --oneline -8` / `git tag --sort=-v:refname | Select-Object -First 5` 核对现场。
 2. 检查 `gh auth status`、`git remote -v`；推送优先 SSH。
 3. 新任务先分组，再按「实现 → 补测试 → `-Task test` + `-Task clippy` → 更新文档 → 单提交 → 给验收步骤」推进。
-4. 用户说「没问题」后才进入下一组或收尾；收尾顺序：全量测试 → 文档 → 仓库体检/推送 → 版本升级/打包/tag/Release → 清理清单授权。
+4. 用户说「没问题」后才进入下一组或收尾；收尾顺序：版本 → 全量测试 → 文档 → 仓库体检/推送 → 打包/tag/Release → 清理清单授权。
 5. 不自行启动 exe、不动 `dist\`、不擅自清理；提交、出包、发布由主理人执行。
