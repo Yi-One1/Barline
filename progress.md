@@ -1,6 +1,6 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
-> 最后更新：2026-12-12 ｜ 当前分支：`main` ｜ 当前版本：**v2.3.1**
+> 最后更新：2026-12-14 ｜ 当前分支：`main` ｜ 当前版本：**v2.3.2**
 > 新对话先读本文件，再执行 `git status` / `git log --oneline -8` 核对现场；文档与源码冲突时，以源码、测试和 `git` 记录为准。
 
 ## 0. 项目速览
@@ -17,46 +17,50 @@
 
 ## 1. 当前状态
 
-### 1.1 v2.3.1 设置页 Fluent 布局精修（已完成、已验收、已打包）
+### 1.1 v2.3.2 预览启动器、光标语义与恢复默认按钮（已完成、已验收、已打包）
 
-在 v2.3.0 的 Fluent 字体与小组件排版基础上，按 `win11-desktop-ui-standards` 校准设置页的页头、节奏、圆角和控件几何；参考 BarWright 的壳与节奏，保留 Barline 的功能分组与信息架构。
+本轮把开发验收链路和设置页的两处交互细节收口：预览启动器换成 PowerShell，开关悬停恢复手型，页头「恢复默认设置」对齐 BarWright。
 
 | 组 | 提交 | 核心改动 |
 | --- | --- | --- |
-| G1 | `0225f1d` | 明确三档 `Segoe UI Variable` 族名是同一个可变字体的必要写法；README / PRD / ARCHITECTURE 同步；新增 DirectWrite 解析回归测试。 |
-| G2 | `896a5cc` | 页头改为 `.page-head` 两列，去掉恢复按钮的绝对定位；页头下边距 24；组间距 12；卡片去阴影；主题磁贴间距 8。 |
-| G3 | `8ef3fa8` | 容器 12 / 控件 6 / 内嵌 4；按钮 30→32；主题卡、预览、色块改为 44×26/6；模态标题 18/24、说明 14/20。 |
-| G4 | `622977c` | 720×520 / 1000×720 × 100/125/150/200% 逐页回归；页头中心差 0、行对齐 ≤1px、组间距 12；小组件与托盘菜单四档 DPI 测试；胶囊 / 目录标签 / 更新提示保持槽位。 |
-| G5 | `54bf913`、`21e3583` | 新增 `PROJECT-DESIGN.md` 与 `docs/UI-ACCEPTANCE.md`；README 补文档入口；验收单补充启动前退出旧实例。 |
+| G0 | `d4cf334` | 删除 `1. 一键启动预览.bat` 与 `scripts/preview-log.ps1`；新增中文 `1. 一键启动预览.ps1`：关旧实例、构建、启动最新版、实时跟随日志，关窗联动退出。 |
+| G1 | `3b6d9bc` | 设置页光标语义统一：开关的 `.track` / `.knob` 设 `pointer-events: none`，透明 input 成为唯一命中目标；补分段禁用态与 `select` 手型。 |
+| G2 | `5824ef2` | 六个页头「恢复默认设置」从 24px 紧凑按钮改为 `.btn` 32px 常规描边按钮，去掉 ↺ 图标，顶端与标题对齐；行为锚点改用 `data-reset`。 |
 
 **关键决策**
 
-- **设计系统**：Windows 桌面统一 Fluent 2 / Windows 11 观感，自绘近似 WinUI 3，不引入 Fluent 组件库。
-- **几何**：卡片 12px、控件 6px、内嵌预览 4px；常规按钮 32px（紧凑 24px）；页头两列、组间距 12px、卡片 1px 边框无阴影。
-- **字体**：同一个 `Segoe UI Variable` 可变字体，按字号使用 Small（≤12px）/ Text（13–19px）/ Display（≥20px）三档完整族名；裸名在 WebView2 会回退，不是第二套字体。Win10 才回退 `Segoe UI`；等宽只用 `Cascadia Mono` → `Consolas`；图标只用 `Segoe Fluent Icons` → `Segoe MDL2 Assets`。
-- **小组件保持不变**：12px 字号、歌名 600 / 歌手与歌词 400、未唱 60%、两行各 16px 与 32px 封面同高；本轮只校准设置页。
-- **设计文档**：`docs/DESIGN-SYSTEMS.md` 是跨项目选型指南，只回答“选哪套、去哪查”，不写死会过期的官方数值；`PROJECT-DESIGN.md` 只记录本项目差异，避免把通用指南变成项目专属。
-- **版本判定**：只改设置页视觉与布局，并补文档；配置格式、存储布局、播控 / 歌词 / 音量行为不变 → **PATCH**，`v2.3.0 → v2.3.1`。
+- **光标口径**：设置页是 WebView2 页面，内容区可点控件用 `pointer`，禁用态与标题栏系统按钮用 `default`，可编辑文本 `text`，拖动柄 `grab` / `grabbing`；不按原生 WinUI 全箭头的口径。
+- **开关根因**：`.track` / `.knob` 盖在透明 `<input>` 之上，input 上的 `cursor: pointer` 永远不生效；按 Fluent UI React Switch 的做法把装饰层设为指针透明。
+- **恢复默认按钮**：完全照 BarWright 的页头按钮——32px 高、14px 字、12px 内边距、无图标、顶端对齐；按钮比 28px 标题行高 4px，底部与副标题顶齐平。行内「↺」小按钮不动。
+- **预览启动器**：`.ps1` 用 UTF-8 BOM + CRLF；被 PowerShell 5.1 打开时转交 `pwsh` 7。日志按 `<exe 同级>\data\barline.log` 查找，不再依赖 `%LOCALAPPDATA%` 的旧路径。
+- **版本判定**：只改 UI 交互与开发脚本，配置格式、存储布局、播控 / 歌词 / 音量行为不变 → **PATCH**，`v2.3.1 → v2.3.2`。
 
-### 1.2 v2.3.1 发布资产
+### 1.2 v2.3.2 发布资产
 
 | 资产 | 字节 | SHA-256 |
 | --- | ---: | --- |
-| `Barline-v2.3.1-setup.exe`（主安装包） | 622,815 | `6FC0C40F4979BB245D1C9A3E18AFFC720AA8087E6623CE3A1115F9A147F29E50` |
-| `Barline-v2.3.1-portable.exe`（便携版） | 1,408,512 | `DD8CCC93E66BF385AAB6754F20B1D56C034DB436F688234909E2CD89CADE7A01` |
+| `Barline-v2.3.2-setup.exe`（主安装包） | 622,451 | `74349FAD5E7DCE27492025ECB40F056CA3E5D1C7FD25A269CCA725B674998D6D` |
+| `Barline-v2.3.2-portable.exe`（便携版） | 1,406,464 | `2C5F445896BE8A5EB6B8D46BB68E0605B4B9DB4BA609012CC22AF051A2B59044` |
 
-- 本地 `dist\` 文件名：`曲栏Barline-v2.3.1-setup.exe` / `曲栏Barline-v2.3.1-portable.exe`；上传 GitHub 后中文前缀会被过滤为上面的主资产名。
-- 发布材料：`dist\RELEASE-NOTES-v2.3.1.md`；手动兜底步骤保留在 `dist\GITHUB-RELEASE-HOWTO-v2.3.1.md`。
-- **已发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.3.1>（2026-12-12，非 Draft；两个资产已上传，GitHub digest 与上表一致）。
-- `dist\历史版本\` 保留 84 个历史 exe（含 v2.3.0 的 setup / portable）；根目录只放当前 v2.3.1，合计 86 个 exe。
+- 本地 `dist\` 文件名：`曲栏Barline-v2.3.2-setup.exe` / `曲栏Barline-v2.3.2-portable.exe`；上传 GitHub 后中文前缀会被过滤为上面的主资产名。
+- 本地 SHA-256 已记录；上传后以 GitHub Release 资产详情的 digest 为准（应一致）。
+- 发布材料：`dist\RELEASE-NOTES-v2.3.2.md`；手动兜底步骤：`dist\GITHUB-RELEASE-HOWTO-v2.3.2.md`。
+- **待发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.3.2>。
 
-### 1.3 v2.3.0 基线（已发布）
+### 1.3 v2.3.1 基线（已发布）
+
+- 发布页：<https://github.com/Yi-One1/Barline/releases/tag/v2.3.1>（2026-12-12）；tag `v2.3.1` 指向 `3edb24a`。
+- 资产：`Barline-v2.3.1-setup.exe`（622,815 字节）/ `Barline-v2.3.1-portable.exe`（1,408,512 字节）；本地 `dist\历史版本\` 保留其 setup / portable。
+- v2.3.1 是设置页 Fluent 布局精修：页头两列、组间距 12px、卡片 12px 圆角无阴影、控件 32px / 6px 圆角、主题色块 44×26；新增 `PROJECT-DESIGN.md`、`docs/DESIGN-SYSTEMS.md`、`docs/UI-ACCEPTANCE.md`。
+- `-Task test` 基线：876 passed / 0 failed / 1 ignored。
+
+### 1.4 v2.3.0 基线（已发布）
 
 - Fluent 字体统一、设置页字号 / 字重收敛、小组件两行文字与 32px 封面同高、歌词未唱 60%、胶囊光学居中。
 - 发布页：`https://github.com/Yi-One1/Barline/releases/tag/v2.3.0`；tag `v2.3.0` 指向 `469a37a`。
 - v2.3.0 的 `-Task test` 基线为 871 passed / 1 ignored。
 
-### 1.4 历史基线（v2.2.1 及更早）
+### 1.5 历史基线（v2.2.1 及更早）
 
 - 托盘隐藏的 Electron 播放器只走 `Electron_NotifyIconHostWindow` 的 `WM_APP+1` / `WM_LBUTTONDOWN`；图标 id 用 `Shell_NotifyIconGetRect` 现场探测，不写死、不模拟点击托盘图标、不重启自身。
 - 非 Electron 隐藏窗口才用 `ShowWindow` + 前台轮换；封面单击立即派发，250ms 内第二下吞掉。
@@ -105,18 +109,21 @@
 - 不新增第三套图标字体；不把名单行整行设成 Consolas；不使用 500 / 650 等中间字重。
 - 不把小组件歌词未唱透明度改回 55% 或 `theme.dim_alpha`；60% 是已验收的视觉折中。
 - 不把 `.page-head` 改回绝对定位，不给卡片加阴影，不把全局字体改回裸名 `"Segoe UI Variable"`。
+- 不恢复 `1. 一键启动预览.bat` / `scripts/preview-log.ps1`；预览启动器只维护 `.ps1`。
+- 不把页头「恢复默认设置」改回 24px 紧凑按钮或加回 ↺ 图标；它复用 `.btn`，行为锚点是 `data-reset`。
+- 不把开关的 `.track` / `.knob` 改回可接收指针事件，否则 input 上的 `cursor: pointer` 又会失效。
 
 ## 3. 未完成待办
 
 ### 3.1 本次收尾
 
-- [x] 全量 `-Task test` + `-Task clippy`：**876 passed / 0 failed / 1 ignored**，clippy 0 警告。
-- [x] 升版本 v2.3.1（`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi` / README / 现行文档）。
-- [x] 打包并放 `dist\`：v2.3.1 setup / portable；旧 v2.3.0 已移入 `dist\历史版本\`。
-- [x] 仓库体检、提交并推送 `main`：`3edb24a`；已建并推送 tag `v2.3.1`（指向 `3edb24a`）。
-- [x] GitHub Release 已创建并上传两个资产：`gh` 在 `G:\50_Dev\Env\Toolchains\gh\bin\gh.exe`，需把 `C:\Program Files\Git\cmd` 一并加入 PATH；发布 URL 与资产见 §1.2。
-- [x] 清理候选清单已生成并执行：`dist\CLEANUP-MANIFEST-v2.3.1.txt`；用户授权后删除 A 部分 40 项，约 1,102 MB；`dist\CLEANUP-REPORT-v2.3.1.txt` 已回填。
-- [x] Release 结果已回填；`main` 最新提交是进度文档提交，tag 仍指版本提交 `3edb24a`。
+- [x] 升版本 v2.3.2（`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi` / README / 现行文档）。
+- [x] 全量 `-Task test` + `-Task clippy`：**877 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- [x] 文档收尾：`progress.md` / `README.md` / `CHANGELOG.md` / `PROJECT-DESIGN.md` / `docs/ARCHITECTURE.md` / `docs/PRD.md` / `docs/DATA-STORAGE.md` / `docs/UI-ACCEPTANCE.md`。
+- [ ] 打包 v2.3.2 setup / portable 并放 `dist\`；v2.3.1 移入 `dist\历史版本\`。
+- [ ] 仓库体检、提交并推送 `main`；创建并推送 tag `v2.3.2`。
+- [ ] GitHub Release 创建并上传两个资产；回填 GitHub digest。
+- [ ] 清理清单生成并执行（等用户确认）。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
@@ -138,6 +145,7 @@
 ## 4. 测试与验收
 
 - 单测覆盖纯逻辑：布局、主题/亮度状态机、歌词清洗与择优、配置迁移、SMTC 分层节奏/退避/锚点、perf 阈值、全屏判定、限流器、抓屏统计、心跳门控、更新校验、菜单几何与动画契约、歌词目录归一化/迁移/索引缓存、音量范围/别名归一化、未知播放器识别判据、封面单击立即派发、Electron 托盘消息常量、字体令牌/字号梯度/胶囊光学居中/小组件对齐、页头与控件几何、四档 DPI 排版。
+- v2.3.2 追加：光标语义（开关命中层、禁用态、文本 / 拖动柄）与恢复默认按钮（`.btn` + `data-reset` + 无图标 + 32/14/顶端对齐）契约；当前基线 **877 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - 渲染像素、真实热键、卡顿体感必须用户真机看；截图需先征得同意。
 - 每组交付前自己跑 `-Task test` / `-Task clippy` 并读汇总，不信自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时正常跳过。
@@ -153,16 +161,17 @@
 - **构建**：PowerShell 7 跑 `build.ps1`；若报 `NativeCommandError`，手工注入 MSVC 环境。
 - **构建中断**：关机 / 强杀可能留下损坏 PDB（`LNK1285`）；删掉报错指向的 `target\release\build\barline\...\out\*.pdb` 再编译。
 - **推送**：HTTPS 代理可能 502，优先 SSH。
-- **文件编码**：`.bat` 必须 CRLF 无 BOM；`.nsi` 必须 UTF-8 BOM（NSIS 3 读中文要求）；两者有字节级测试锁住。
+- **文件编码**：`.ps1` 预览启动器用 UTF-8 BOM + CRLF；`.nsi` 必须 UTF-8 BOM（NSIS 3 读中文要求）；两者有字节级测试锁住。
+- **预览启动器**：先 `Stop-Process -Name barline -Force` 等互斥体释放，再 `-Task build`；日志按 `<exe 同级>\data\barline.log` 找，先给尾部 20 行，之后每 250ms 增量读。
 - **预览目录**：`target\release\` 可能残留验收配置/歌词靶子；预览版与正式版共用源码、不同配置根，任何迁移在预览下必须短路。
 - **未知播放器识别**：失败时日志 `会话音量：没有匹配的音频会话（…候选=[进程名(pid,peak=…,aumid=…)]）`。LX Music 案例：AUMID `cn.toside.music.desktop`、进程 `lx-music-desktop.exe`、窗口无 AUMID、进程 AUMID 接口返回无身份，最终靠「唯一出声」接管；品牌名另靠静态表。
 - **托盘唤醒**：日志看 `点击封面 → 激活结果=… 耗时=…ms`。成功应为 `tray-message`、`uID=3`、约 20ms；若 `tray-message` 超时，先核对 `uID` 是否现场探测到、主窗口是否真的从隐藏变可见；**不要**改回写死 2 或点托盘图标。
 
 ## 6. 文档地图
 
-- **现行文档（与当前实现同步）**：`README.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DATA-STORAGE.md`、本文件。
+- **现行文档（与当前实现同步）**：`README.md`、`CHANGELOG.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DATA-STORAGE.md`、本文件。
 - **设计选型**：`docs/DESIGN-SYSTEMS.md` 只回答“该用哪套设计系统”，具体值以对应官方文档为准；本项目已登记的选型与例外见 `PROJECT-DESIGN.md`。
-- **验收记录**：`docs/UI-ACCEPTANCE.md`，本轮已由用户验收通过。
+- **验收记录**：`docs/UI-ACCEPTANCE.md`，v2.3.2 已于 2026-12-14 由用户验收通过。
 - **历史归档（只作追溯，不与现行实现同步）**：`docs/ARCH-G7-*`、`docs/PRD-G7-*`、`docs/ARCH-v1.8.0-*`、`docs/PRD-v1.8.0-*`、`docs/M1–M4-REPORT.md`、`docs/QA-M*-REPORT.md`、`docs/TASKS.md`、`docs/spike-taskbar-child-2026-11-22.md`、`docs/class-diagram.mermaid`、`docs/sequence-diagram.mermaid`。
 - 历史文档若与现行实现冲突，以现行文档和源码为准；不要按旧报告回滚。
 

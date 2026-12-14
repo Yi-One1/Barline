@@ -219,7 +219,7 @@ cargo build --profile release:                     退出码 0,零 warning,barli
 | --- | --- |
 | 开关落盘 | 点「显示歌词」→ config.json 0.80s 内 `lyrics.enabled: true→false`;小组件高度 94→48 收合;再点恢复 true、高度 94(`m4-qa2-20-lyrics-toggled.bmp`) |
 | 语言切 English | 下拉选 English → config 0.x 秒内 `general.language='en'`;重开设置页整页英文(`m4-qa2-18-english-reopen.bmp`:Barline / Appearance / Lyrics / Volume / Hotkeys / General / About);切回 system 落盘恢复(`m4-qa2-19-restored-zh.bmp`) |
-| 打开日志目录 | 关于页点链接 → 日志「设置页：打开日志目录 C:\Users\...\Barline」+ Explorer 窗口弹出(CabinetWClass) |
+| 打开日志目录 | 关于页点链接 → 日志「设置页：打开日志目录 <用户目录>\Barline」+ Explorer 窗口弹出(CabinetWClass) |
 | 快捷键录制挂起 | 点「录制」→ 日志「全局快捷键已挂起（录制中）」;挂起期间按 Ctrl+Alt+Shift+P **0 次触发**;页面录到同值组合 → 宿主重注册 6 组 +「全局快捷键已恢复」;恢复后再按 → 「热键触发：PlayPause」(`m4-qa2-21-record-done.bmp`) |
 
 **残留 P2-a(缺陷 #4,不阻塞)**:改项后页面不即时重刷。根因:`app.rs` `Incoming::Set` 分支只发 `SaveConfig`,不把新 state 推回页面(`settings.push`);页面 `render()` 本身每次 state 都会重刷 i18n,所以**重开设置页后一切生效**(已实证),只是开着的窗口内语言切换不即时。修复建议:Set 成功后追加 `self.settings.push(&self.settings_state_json())`(约一行)。注:配置项的值控件(开关/下拉回显)同样依赖 state 推送,当前 UI 靠自身 change 事件保持一致,暂无不一致案例。

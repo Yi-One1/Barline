@@ -110,7 +110,7 @@ taskkill /F /IM barline.exe
 
 ```text
 2026-11-01 20:23:05.1xx [INFO ] [barline] ================ 曲栏 Barline v0.0.1 启动 ================
-2026-11-01 20:23:05.1xx [INFO ] [barline] 构建：profile=release rustc=x86_64-pc-windows-msvc 数据目录=C:\Users\...\AppData\Local\Barline
+2026-11-01 20:23:05.1xx [INFO ] [barline] 构建：profile=release rustc=x86_64-pc-windows-msvc 数据目录=<用户目录>\AppData\Local\Barline
 2026-11-01 20:23:05.1xx [INFO ] [barline] SetProcessDpiAwarenessContext(PER_MONITOR_AWARE_V2) = 成功
 2026-11-01 20:23:05.1xx [INFO ] [platform] 单实例互斥体创建成功，本进程是主实例
 2026-11-01 20:23:05.1xx [INFO ] [barline] CoInitializeEx(STA) 成功
