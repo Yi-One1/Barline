@@ -75,6 +75,11 @@ pub struct Interaction {
     /// 它是「悬停目标」的**唯一**出处，不要再开第二份状态。
     /// （v1.19.0 / G4b：原第四个目标「关闭 ×」已删除，只剩播控三键与封面）
     pub hover_target: Option<HitTarget>,
+    /// **v2.4.0** 播控三键的悬停放大进度 0.0..=1.0：`[上一首, 播放/暂停, 下一首]`。
+    ///
+    /// 与 `hover_target` 同源（目标改变时由 16ms 帧推进），不另设第二份目标状态。
+    /// 只驱动绘制缩放；命中区仍是 28×28，不随进度变化。
+    pub button_hover: [f32; 3],
     down: Option<DownState>,
     pending: Option<PendingClick>,
     /// **空白区（信息区 / 歌词区 / 真空白）最近一次「完整单击」的时刻**
@@ -118,6 +123,7 @@ impl Interaction {
             hover_alpha: 0.0,
             pressed: None,
             hover_target: None,
+            button_hover: [0.0; 3],
             down: None,
             pending: None,
             last_blank_click: None,
@@ -136,6 +142,7 @@ impl Interaction {
         self.hover_alpha = 0.0;
         self.pressed = None;
         self.hover_target = None;
+        self.button_hover = [0.0; 3];
         self.down = None;
         self.pending = None;
         self.last_blank_click = None;
@@ -539,7 +546,37 @@ impl Interaction {
             }
         }
 
-        self.animating = (self.hover_alpha - target).abs() > 0.001 || self.hud_left_ms > 0;
+        // 3. 播控三键悬停放大（v2.4.0）：目标键 120ms 涨到 1，离开 160ms 回落。
+        //    同一帧换键（Prev → Next）两边同时走，视觉上是「一个缩、一个涨」；
+        //    进/出都按线性步进，和背景 alpha 的既有节奏一致（不引额外的缓动表）。
+        let mut scaling = false;
+        for (slot, btn) in [HitTarget::Prev, HitTarget::Toggle, HitTarget::Next]
+            .into_iter()
+            .enumerate()
+        {
+            let goal = if self.hover_target == Some(btn) { 1.0 } else { 0.0 };
+            let cur = self.button_hover[slot];
+            if (cur - goal).abs() > 0.001 {
+                let fade_ms = if goal > cur {
+                    limits::BUTTON_HOVER_IN_MS
+                } else {
+                    limits::BUTTON_HOVER_OUT_MS
+                };
+                let step = dt_ms as f32 / fade_ms as f32;
+                self.button_hover[slot] = if goal > cur {
+                    (cur + step).min(1.0)
+                } else {
+                    (cur - step).max(0.0)
+                };
+                if (self.button_hover[slot] - goal).abs() > 0.001 {
+                    scaling = true;
+                }
+            } else {
+                self.button_hover[slot] = goal;
+            }
+        }
+
+        self.animating = (self.hover_alpha - target).abs() > 0.001 || self.hud_left_ms > 0 || scaling;
         out
     }
 }
@@ -902,6 +939,43 @@ mod tests {
         assert!(!i.animating(), "同一目标内移动不得触发重绘");
         i.on_move(&l, 2.0, 2.0);
         assert!(i.animating(), "目标变化必须触发一帧");
+    }
+
+    /// **v2.4.0**：播控三键的悬停放大进度——目标键 120ms 涨满、离开 160ms 回落，
+/// 换键时一边缩一边涨；回落后必须停掉 16ms 定时器（空闲 CPU 约束）。
+    #[test]
+    fn button_hover_scale_ramps_switches_and_settles() {
+        let l = layout();
+        let mut i = Interaction::new();
+
+        let (cx, cy) = l.btn_toggle.center();
+        i.on_move(&l, cx, cy);
+        assert_eq!(i.hover_target, Some(HitTarget::Toggle));
+
+        i.on_anim_tick(60);
+        assert!(
+            (i.button_hover[1] - 0.5).abs() < 0.01,
+            "120ms 进：半程应约 0.5，实际 {}",
+            i.button_hover[1]
+        );
+        assert!(i.animating(), "放大途中必须继续跑动画帧");
+
+        i.on_anim_tick(60);
+        assert!((i.button_hover[1] - 1.0).abs() < 1e-6);
+
+        // 直接换到「下一首」：上一首缩、下一首涨，同一帧都在动
+        let (nx, ny) = l.btn_next.center();
+        i.on_move(&l, nx, ny);
+        i.on_anim_tick(160);
+        assert!((i.button_hover[2] - 1.0).abs() < 1e-6);
+        assert!(i.button_hover[1].abs() < 1e-6);
+        assert!(i.button_hover[0].abs() < 1e-6, "非目标键必须保持 0");
+
+        // 离开窗口：三键全部回落，动画结束后定时器停掉
+        i.on_leave();
+        i.on_anim_tick(200);
+        assert_eq!(i.button_hover, [0.0; 3]);
+        assert!(!i.animating(), "缩回原尺寸后必须停掉 16ms 定时器");
     }
 
     /// 右侧留白（原 × 的位置）按下不产生按下态，也不会派发任何「收起」动作。

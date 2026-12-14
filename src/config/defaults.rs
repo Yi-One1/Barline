@@ -218,6 +218,14 @@ pub mod limits {
     /// 按下时图标等比缩到 94%，并整体下沉 1 逻辑像素。
     pub const BUTTON_PRESSED_SCALE: f32 = 0.94;
     pub const BUTTON_PRESSED_SINK: f32 = 1.0;
+    /// **v2.4.0**：播控三键悬停放大上限与进出时长。
+    ///
+    /// 主流做法是 1.05–1.10 的轻微放大（Spotify / YouTube / Material 的水波
+    /// 都在这档），配 100–160ms 缓出；再大就会在 48px 条带里碰到进度条与文字。
+    /// 只放大绘制，**28×28 命中区不变**，所以不会出现「看起来变大、点边角没反应」。
+    pub const BUTTON_HOVER_SCALE: f32 = 1.08;
+    pub const BUTTON_HOVER_IN_MS: u32 = 120;
+    pub const BUTTON_HOVER_OUT_MS: u32 = 160;
     /// 封面悬停：恒暗蒙层 + 恒亮双箭头（边界说明见 `painter::draw_cover`）。
     /// Q5 蒙层暗度微调钩子：真人验收可在 `[0x40, 0x80]` 内调整，本轮保持 0x5A。
     pub const COVER_HOVER_DIM: u8 = 0x5A;

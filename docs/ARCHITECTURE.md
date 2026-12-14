@@ -3073,6 +3073,15 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **禁用态**：走 `.btn:disabled`（`opacity: .5` + `cursor: default`），不再有独立的 `.section-reset:disabled`。
 - **测试**：`section_reset_buttons_and_confirm_are_wired` 锁六个按钮的 `.btn` + `data-reset` + 无 `<svg>`；`page_headers_and_group_rhythm_are_locked` 锁 32px 按钮 / 28px 标题 / 顶端对齐；`layout_details_are_locked` 锁 `.btn` 的常显描边与禁用态；`cursor_semantics_are_locked` 删掉 `.section-reset` 项（由 `.btn` 覆盖）。
 
+### 13.25 v2.4.0：窗口缩放、设置页精简与三键悬停
+
+- **设置窗口拖边缩放**：页面八块 `data-edge` 热区（四边 6px / 四角 12px，`z-index: 300`）在左键按下时发 `windowResizeStart:<edge>`；`begin_resize()` 白名单映射 `HT*`，`ReleaseCapture` 后用**当前光标位置**发 `WM_NCLBUTTONDOWN`（`lParam` 按 i16 打包，兼容负坐标多显示器），原生缩放 / Aero Snap 交给系统循环。最大化时热区随 `window-maximized` 隐藏，Rust 侧再按 `IsZoomed` 兜底；`WM_NCHITTEST` 只覆盖 WebView2 未就绪的启动阶段。
+- **按钮不换行**：`.btn` / `.seg button` 加 `flex: 0 0 auto; white-space: nowrap`，修掉媒体筛选页头「恢复默认设置」在窄窗口被拆成两行。
+- **缓存占用**：原「歌词磁盘缓存」「缓存位置」两行合并为一行；路径仍可点开，动态占用 `#lyrics-cache-usage` 不带 `data-i18n`，静态说明给「存了什么 / 30 天过期 / 5 MB 清理最旧」；右侧只留「清空」，确认改用 `.modal-backdrop` 居中弹窗（不再 `window.confirm`）。
+- **删长歌词滚动**：`lyrics.scroll` 字段与页面开关一起删除，`marquee_frame` 不再收 `enabled`；旧配置里的 `scroll` 由 serde 忽略、新配置不再写出，行为固定开启。
+- **步进默认**：`volume.step` 默认 `0.02` → `0.05`，仅新装 / 恢复默认；已有配置保留原值（不做迁移）。
+- **三键悬停放大**：`Interaction::button_hover: [f32; 3]` 由 16ms 帧推进（进 120ms / 出 160ms，线性），`ButtonVisual::hover_t` 只放大绘制（1.0 → 1.08），28×28 命中区不变；按下优先（94%），帧指纹按 1/64 量化，动画结束即停表。
+
 ---
 
 ## 14. 横切关注点

@@ -52,6 +52,19 @@ impl HitTarget {
         self.is_button()
     }
 
+    /// 播控三键在悬停动画数组里的下标（v2.4.0）：Prev=0 / Toggle=1 / Next=2。
+    ///
+    /// 顺序就是 `AppState::button_hover` 的顺序；非按钮目标返回 `None`，
+    /// 调用方不要给它编一个 0——那会让封面/进度条误吃「上一首」的放大进度。
+    pub fn button_slot(self) -> Option<usize> {
+        match self {
+            HitTarget::Prev => Some(0),
+            HitTarget::Toggle => Some(1),
+            HitTarget::Next => Some(2),
+            _ => None,
+        }
+    }
+
     /// 日志友好名。
     pub fn as_str(self) -> &'static str {
         match self {

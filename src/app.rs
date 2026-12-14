@@ -115,6 +115,9 @@ pub struct AppState {
     /// `sync_interaction` 每帧拷进来，painter 只读。`None` = 指针不在任何控件上。
     /// （v1.19.0 / G4b：右上角 × 已删除，可悬停目标只剩播控三键与封面）
     pub hover_target: Option<HitTarget>,
+    /// 播控三键的悬停放大进度 0.0..=1.0（v2.4.0）：`[上一首, 播放/暂停, 下一首]`。
+    /// 由 `Interaction` 的 16ms 动画帧推进，painter 只读；命中区不随缩放变化。
+    pub button_hover: [f32; 3],
     /// 任务栏自动隐藏且已收起（门控 2）
     pub taskbar_collapsed: bool,
     /// 最终可见性
@@ -3387,6 +3390,11 @@ impl App {
         // v1.6.0 / G4：三 target 共用双层光晕（alpha 随 hover_bg.a 缩放 + 极淡保底），
         // 透明档也有反馈，结论不变 —— hover_target 仍必须进指纹。
         st.hover_target.map(target_key).hash(&mut h);
+        // v2.4.0：三键悬停放大进度。按 1/64 量化——16ms 一帧的步进远大于这个
+        // 粒度，不会漏帧；又不至于让浮点尾数把「静止」误判成「还在动」。
+        for p in st.button_hover {
+            ((p.clamp(0.0, 1.0) * 64.0) as u32).hash(&mut h);
+        }
 
         // ---- 播放态 ----
         st.playing.track_id.hash(&mut h);
@@ -3570,6 +3578,7 @@ impl App {
         self.state.hover_alpha = self.interact.hover_alpha;
         self.state.pressed = self.interact.pressed;
         self.state.hover_target = self.interact.hover_target;
+        self.state.button_hover = self.interact.button_hover;
         self.state.volume_hud_left_ms = self.interact.hud_left_ms;
 
         // v1.14.1（真人验收 Bug 1）诊断：图标态下「底板还亮着就掉了」是那条 bug

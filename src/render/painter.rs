@@ -505,10 +505,12 @@ fn draw_line(
 /// G4 的统一反馈纪律：三键都只经 [`ButtonVisual::new`] 读状态、只经
 /// [`draw_button_feedback`] 画光晕，不再各写一份 `if hovering`。
 /// （v1.19.0 / G4b：原来的第四目标「关闭 ×」已随隐藏功能整体删除。）
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct ButtonVisual {
     hovering: bool,
     pressed: bool,
+    /// 悬停放大进度 0.0..=1.0（v2.4.0，由 `Interaction` 的 16ms 帧推进）
+    hover_t: f32,
 }
 
 impl ButtonVisual {
@@ -516,6 +518,9 @@ impl ButtonVisual {
         Self {
             hovering: state.hover_target == Some(target),
             pressed: state.pressed == Some(target),
+            hover_t: target
+                .button_slot()
+                .map_or(0.0, |slot| state.button_hover[slot]),
         }
     }
 
@@ -534,12 +539,15 @@ impl ButtonVisual {
         }
     }
 
-    /// 按下时图标等比缩放系数（1.0 = 原尺寸）。
+    /// 图标等比缩放系数（1.0 = 原尺寸）。
+    ///
+    /// **v2.4.0**：悬停时按进度从 1.0 涨到 [`limits::BUTTON_HOVER_SCALE`]；
+    /// 按下优先（按下态不再叠悬停放大，避免 94% × 108% 反而变大）。
     fn icon_scale(self) -> f32 {
         if self.pressed {
             limits::BUTTON_PRESSED_SCALE
         } else {
-            1.0
+            1.0 + (limits::BUTTON_HOVER_SCALE - 1.0) * self.hover_t.clamp(0.0, 1.0)
         }
     }
 }
@@ -1536,21 +1544,46 @@ mod tests {
         }
     }
 
-    /// 按钮交互态：只有按下才下沉 / 缩放，悬停本身不改图标几何。
+    /// 按钮交互态：悬停按进度放大，按下优先下沉 / 缩到 94%。
     #[test]
     fn button_visual_sink_and_scale_truth_table() {
-        for (hovering, pressed) in [(false, false), (true, false), (false, true), (true, true)] {
-            let v = ButtonVisual { hovering, pressed };
-            assert_eq!(v.glowing(), hovering || pressed);
-            assert_eq!(
-                v.icon_scale(),
-                if pressed { limits::BUTTON_PRESSED_SCALE } else { 1.0 }
-            );
-            assert_eq!(
-                v.sink(2.0),
-                if pressed { limits::BUTTON_PRESSED_SINK * 2.0 } else { 0.0 }
-            );
-        }
+        let idle = ButtonVisual {
+            hovering: false,
+            pressed: false,
+            hover_t: 0.0,
+        };
+        assert!(!idle.glowing());
+        assert_eq!(idle.icon_scale(), 1.0);
+        assert_eq!(idle.sink(2.0), 0.0);
+
+        let mid = ButtonVisual {
+            hovering: true,
+            pressed: false,
+            hover_t: 0.5,
+        };
+        assert!(mid.glowing());
+        let want = 1.0 + (limits::BUTTON_HOVER_SCALE - 1.0) * 0.5;
+        assert!((mid.icon_scale() - want).abs() < 1e-6, "半途缩放应插值");
+
+        let full = ButtonVisual {
+            hovering: true,
+            pressed: false,
+            hover_t: 1.0,
+        };
+        assert!((full.icon_scale() - limits::BUTTON_HOVER_SCALE).abs() < 1e-6);
+
+        let pressed = ButtonVisual {
+            hovering: true,
+            pressed: true,
+            hover_t: 1.0,
+        };
+        assert!(pressed.glowing());
+        assert_eq!(
+            pressed.icon_scale(),
+            limits::BUTTON_PRESSED_SCALE,
+            "按下优先：不再叠悬停放大（94% × 108% 会反而变大）"
+        );
+        assert_eq!(pressed.sink(2.0), limits::BUTTON_PRESSED_SINK * 2.0);
     }
 
     /// 常量自洽：外层恒淡于内层、按下加深并收紧、Q1 保底 / 椭圆几何 / Q4 / Q5。
@@ -1573,6 +1606,10 @@ mod tests {
         assert!(limits::GLOW_RADIUS_BUTTON + limits::GLOW_GROW_BUTTON <= 14.0);
         assert!((0.90..1.0).contains(&limits::BUTTON_PRESSED_SCALE));
         assert!(limits::BUTTON_PRESSED_SINK > 0.0);
+        // v2.4.0：悬停放大是「略微」——1.04..=1.12，进出 80–200ms
+        assert!((1.04..=1.12).contains(&limits::BUTTON_HOVER_SCALE));
+        assert!((80..=200).contains(&limits::BUTTON_HOVER_IN_MS));
+        assert!((80..=200).contains(&limits::BUTTON_HOVER_OUT_MS));
         // Q4：本轮只实现 0/1 两个对角朝向；Q5：蒙层暗度微调区间 [0x40, 0x80]
         assert!(limits::COVER_ARROW_ORIENTATION <= 1, "只做 0/1 两个对角朝向");
         assert!((0x40..=0x80).contains(&limits::COVER_HOVER_DIM), "Q5 区间");
