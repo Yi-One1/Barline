@@ -2891,7 +2891,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 
 ### 13.5 v1.16.0 设置窗口重做（G1–G6）
 
-- **窗口壳**：保留 `WS_OVERLAPPEDWINDOW`，`WM_NCCALCSIZE` 去掉系统非客户区；`WM_NCHITTEST` 把四边 / 四角 8px 映射回 `HT*` 缩放区；页面自绘 40px 标题栏。拖动走页面 `mousedown` → `windowDragStart` → `begin_drag()`（`ReleaseCapture` + `WM_NCLBUTTONDOWN / HTCAPTION`），双击用两次 `mousedown` 500ms 间隔判定；`WM_GETMINMAXINFO` 最小 720×520（按 DPI 换算），默认 880×620。
+- **窗口壳**：保留 `WS_OVERLAPPEDWINDOW`，`WM_NCCALCSIZE` 去掉系统非客户区；页面自绘 40px 标题栏。拖动走页面 `mousedown` → `windowDragStart` → `begin_drag()`（`ReleaseCapture` + `WM_NCLBUTTONDOWN / HTCAPTION`），双击用两次 `mousedown` 500ms 间隔判定；`WM_GETMINMAXINFO` 最小 720×520（按 DPI 换算），默认 880×620。**v2.4.0 修边**：WebView2 子窗口覆盖整个客户区，父窗口的 `WM_NCHITTEST` 只对「WebView2 还没建好」的窗口有效，拖边必须先由页面给出八块 `data-edge` 热区 → `windowResizeStart:<edge>` → `begin_resize()`（`WM_NCLBUTTONDOWN / HTLEFT…` + 当前光标位置）；最大化时热区隐藏，Rust 侧再按 `IsZoomed` 兜一道。`WM_NCHITTEST` 仍保留，负责 WebView2 未就绪时的启动阶段。
 - **两页结构**：功能页（歌词 / 音量 / 媒体筛选）+ 设置页（**通用 / 外观 / 快捷键 / 关于**，2026-12-07 起「通用」排第一），左侧 186px 导航；7 个 section id、全部设置项与中英双语保留。
 - **窗口主题**：`config.ui.theme` = `follow / light / dark / custom`；`ui.accent` = `orange / pink / green / blue / purple`（仅 `custom` 生效）。页面由 `[data-theme]` 驱动，Rust 同步 DWM 明暗；只写 `cfg.ui`，不碰小组件 `cfg.appearance`。
 - **搜索**：`Ctrl+F` 聚焦设置页搜索框，只过滤分区（不拆卡片）；匹配分区标题 / 副标题 / 组标题 / 行标签与说明。

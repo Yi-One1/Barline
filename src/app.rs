@@ -2177,6 +2177,12 @@ impl App {
             }
             _ => {}
         }
+        // v2.4.0：设置窗口边缘缩放。八个方向由页面热区上报，Rust 只认白名单
+        // （`settings::resize_hit`），再走原生缩放循环。
+        if let Some(edge) = action.strip_prefix("windowResizeStart:") {
+            self.settings.begin_resize(edge);
+            return;
+        }
         // 歌词目录逐行「更改…」：browseLyricsDir:<idx>
         if let Some(idx) = action
             .strip_prefix("browseLyricsDir:")
@@ -5179,6 +5185,7 @@ mod tests {
             concat!("\"windowMini", "mize\""),
             concat!("\"windowMaximize", "Toggle\""),
             concat!("\"windowDrag", "Start\""),
+            concat!("\"windowResize", "Start:\""),
             concat!("\"window", "Close\""),
         ] {
             assert!(src.contains(needle), "设置页窗口控制缺少分支：{needle}");
@@ -5186,11 +5193,12 @@ mod tests {
         let at = src
             .find("fn run_settings_action(")
             .expect("找不到 run_settings_action");
-        let body = &src[at..(at + 1200).min(src.len())];
+        let body = &src[at..(at + 1600).min(src.len())];
         assert!(
             body.contains("self.settings.minimize()")
                 && body.contains("self.settings.toggle_maximize()")
-                && body.contains("self.settings.begin_drag()"),
+                && body.contains("self.settings.begin_drag()")
+                && body.contains("self.settings.begin_resize(edge)"),
             "窗口控制动作必须真的调到 SettingsService 的入口"
         );
     }

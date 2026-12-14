@@ -18,17 +18,17 @@ pub mod bridge;
 pub mod webview;
 
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW, GetWindowRect,
-    IsIconic, IsWindow, IsZoomed, LoadIconW, RegisterClassW, SendMessageW, SetWindowLongPtrW,
-    ShowWindow, GWLP_USERDATA, HTCAPTION, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCLIENT, HTLEFT,
-    HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, MINMAXINFO, NCCALCSIZE_PARAMS, SM_CXPADDEDBORDER,
-    SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_GETMINMAXINFO, WM_NCCALCSIZE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetCursorPos, GetWindowLongPtrW,
+    GetWindowRect, IsIconic, IsWindow, IsZoomed, LoadIconW, RegisterClassW, SendMessageW,
+    SetWindowLongPtrW, ShowWindow, GWLP_USERDATA, HTCAPTION, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT,
+    HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, MINMAXINFO, NCCALCSIZE_PARAMS,
+    SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
+    SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_GETMINMAXINFO, WM_NCCALCSIZE,
     WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 
@@ -130,6 +130,24 @@ pub fn hit_test(x: i32, y: i32, rect: RECT, border: i32, maximized: bool) -> u32
         (_, _, _, true) => HTBOTTOM,
         _ => HTCLIENT,
     }
+}
+
+/// 页面缩放热区名 → `HT*` 命中码（纯函数，便于单测）。
+///
+/// 页面只能发这八个名字（四边 + 四角），其余一律丢弃。白名单化是必要的：
+/// 这个值最终进 `WM_NCLBUTTONDOWN` 的 `wParam`，不能让页面自行指定命中码。
+pub fn resize_hit(edge: &str) -> Option<u32> {
+    Some(match edge {
+        "left" => HTLEFT,
+        "right" => HTRIGHT,
+        "top" => HTTOP,
+        "bottom" => HTBOTTOM,
+        "top-left" => HTTOPLEFT,
+        "top-right" => HTTOPRIGHT,
+        "bottom-left" => HTBOTTOMLEFT,
+        "bottom-right" => HTBOTTOMRIGHT,
+        _ => return None,
+    })
 }
 
 /// 设置页服务。
@@ -337,6 +355,47 @@ impl SettingsService {
                     Some(LPARAM(0)),
                 );
             }
+        }
+    }
+
+    /// 启动系统原生边框缩放（页面在八块缩放热区 mousedown 时调用）。
+    ///
+    /// 与 [`Self::begin_drag`] 同一条路：WebView2 子窗口覆盖整个客户区，
+    /// 父窗口的 `WM_NCHITTEST` 收不到边缘命中，所以这里把页面的按下转成
+    /// `WM_NCLBUTTONDOWN / HTLEFT…`，拖边缩放、Aero Snap 全由系统的原生
+    /// 缩放循环处理。
+    ///
+    /// 命中点用**当前光标**位置而不是 `(0, 0)`：多显示器下坐标可能为负，
+    /// 必须按 `lParam` 的有符号约定（低 16 位 x / 高 16 位 y）打包。
+    pub fn begin_resize(&self, edge: &str) {
+        let Some(hit) = resize_hit(edge) else {
+            crate::log_debug!("设置页上报了未知的缩放方向：{edge}");
+            return;
+        };
+        let Some(h) = self.hwnd else {
+            return;
+        };
+        // 最大化态不可拖边：页面已隐藏热区，这里再兜一道。
+        // SAFETY: 两个查询都只读。
+        if !unsafe_is_window(h) || unsafe { IsZoomed(h).as_bool() } {
+            return;
+        }
+        let mut pt = POINT::default();
+        // SAFETY: pt 是本地栈变量；GetCursorPos 只写它，ReleaseCapture 失败也无害。
+        unsafe {
+            let _ = GetCursorPos(&mut pt);
+        }
+        let x = pt.x as i16 as u16 as usize;
+        let y = pt.y as i16 as u16 as usize;
+        // SAFETY: h 是有效窗口；wParam 只取白名单里的 HT*，lParam 是屏幕坐标。
+        unsafe {
+            let _ = ReleaseCapture();
+            SendMessageW(
+                h,
+                WM_NCLBUTTONDOWN,
+                Some(WPARAM(hit as usize)),
+                Some(LPARAM(((y << 16) | x) as isize)),
+            );
         }
     }
 
@@ -699,6 +758,29 @@ mod tests {
         assert_eq!(hit_test(102, 52, rect, b, true), HTCLIENT);
     }
 
+    /// **v2.4.0**：设置页八块缩放热区 → `HT*` 命中码的白名单。
+    ///
+    /// 这个值直接进 `WM_NCLBUTTONDOWN` 的 `wParam`，所以「页面发什么就转什么」
+    /// 是不允许的；未知方向必须返回 `None`，由调用方丢弃。
+    #[test]
+    fn resize_hit_maps_page_edges_to_ht_codes() {
+        for (edge, code) in [
+            ("left", HTLEFT),
+            ("right", HTRIGHT),
+            ("top", HTTOP),
+            ("bottom", HTBOTTOM),
+            ("top-left", HTTOPLEFT),
+            ("top-right", HTTOPRIGHT),
+            ("bottom-left", HTBOTTOMLEFT),
+            ("bottom-right", HTBOTTOMRIGHT),
+        ] {
+            assert_eq!(resize_hit(edge), Some(code), "方向 {edge} 映射错误");
+        }
+        for bad in ["", "center", "LEFT", "top left", "resize:left", "caption"] {
+            assert_eq!(resize_hit(bad), None, "未知方向 {bad} 必须丢弃");
+        }
+    }
+
     /// **G1 源码锁**：三个窗口外壳消息与默认尺寸必须在 WndProc 里接上。
     ///
     /// 用 `concat!` 拆开 needle，避免测试自己的字符串把断言喂饱。
@@ -727,6 +809,7 @@ mod tests {
             concat!("pub fn mini", "mize"),
             concat!("pub fn toggle_", "maximize"),
             concat!("pub fn begin_", "drag"),
+            concat!("pub fn begin_", "resize"),
             concat!("WM_NCLBUTTON", "DOWN"),
         ] {
             assert!(src.contains(needle), "缺少窗口控制入口 {needle}");

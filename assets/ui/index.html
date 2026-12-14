@@ -122,6 +122,20 @@ html, body {
 }
 .app { display: flex; flex-direction: column; height: 100%; }
 
+/* 窗口缩放热区（v2.4.0）：WebView2 子窗口覆盖整个客户区，父窗口的
+   WM_NCHITTEST 收不到边缘命中。八块透明热区只负责两件事：给出缩放光标、
+   把按下转成 windowResizeStart（Rust 再走原生缩放循环）。最大化时隐藏。 */
+.win-resize { position: fixed; z-index: 300; }
+.win-resize[data-edge="top"] { top: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
+.win-resize[data-edge="bottom"] { bottom: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
+.win-resize[data-edge="left"] { left: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
+.win-resize[data-edge="right"] { right: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
+.win-resize[data-edge="top-left"] { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.win-resize[data-edge="top-right"] { top: 0; right: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.win-resize[data-edge="bottom-left"] { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.win-resize[data-edge="bottom-right"] { bottom: 0; right: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.window-maximized .win-resize { display: none; }
+
 /* G4：Win11 键盘焦点与减少动效（全局一次定义，组件不再各写一套） */
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .win-btn:focus-visible { outline-offset: -2px; }
@@ -471,6 +485,8 @@ select:disabled { cursor: default; }
   height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-ctl);
   background: transparent; color: var(--text-2);
   font-family: var(--font-small); font-size: 12px; cursor: pointer;
+  /* v2.4.0：分段按钮同样不许换行 / 被压扁（英文长选项在窄窗口下会拆行）。 */
+  flex: 0 0 auto; white-space: nowrap;
 }
 .seg button:hover { background: var(--nav-hover); color: var(--text); }
 /* v2.3.2：CSS 的 pointer 会盖掉浏览器给 disabled 按钮的默认箭头，这里显式回落 */
@@ -527,6 +543,9 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
   display: inline-flex; align-items: center; justify-content: center;
   border-radius: var(--radius-ctl); border: 1px solid var(--ctl-border);
   background: var(--ctl); color: var(--text); cursor: pointer;
+  /* v2.4.0：按钮永不被 flex 压扁、也不把文案拆成两行——页头「恢复默认设置」
+     在窄窗口下曾被挤成「恢复默认 / 设置」两行。 */
+  flex: 0 0 auto; white-space: nowrap;
 }
 .btn:hover { background: var(--nav-hover); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -1315,6 +1334,17 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
     </div>
   </div>
 </div>
+
+<!-- v2.4.0：窗口缩放热区。WebView2 覆盖整个客户区，父窗口收不到边缘命中；
+     与标题栏拖动同一条路：页面 mousedown → Rust 原生缩放循环。 -->
+<div class="win-resize" data-edge="top-left"></div>
+<div class="win-resize" data-edge="top"></div>
+<div class="win-resize" data-edge="top-right"></div>
+<div class="win-resize" data-edge="left"></div>
+<div class="win-resize" data-edge="right"></div>
+<div class="win-resize" data-edge="bottom-left"></div>
+<div class="win-resize" data-edge="bottom"></div>
+<div class="win-resize" data-edge="bottom-right"></div>
 
 <script>
 /* ============================================================
@@ -3183,6 +3213,8 @@ document.getElementById("detected-refresh").addEventListener("click", requestDet
 function setMaximized(maximized) {
   const btn = document.getElementById("win-max");
   if (!btn) return;
+  // v2.4.0：最大化时隐藏八块缩放热区（原生窗口最大化后也不可拖边）
+  document.documentElement.classList.toggle("window-maximized", maximized);
   const maxIco = btn.querySelector(".ico-max");
   const restoreIco = btn.querySelector(".ico-restore");
   if (maxIco) {
@@ -3198,6 +3230,17 @@ function setMaximized(maximized) {
 document.getElementById("win-min").addEventListener("click", () => post({ type: "action", payload: "windowMinimize" }));
 document.getElementById("win-max").addEventListener("click", () => post({ type: "action", payload: "windowMaximizeToggle" }));
 document.getElementById("win-close").addEventListener("click", () => post({ type: "action", payload: "windowClose" }));
+
+/* 窗口边缘缩放（v2.4.0）：与标题栏拖动同一套桥接。八块热区只在左键按下时
+   发一条 action，真正的大小变化由 Rust 的 WM_NCLBUTTONDOWN 原生循环完成；
+   拖动中 WebView2 不再收到鼠标事件，所以这里不需要额外的状态。 */
+document.querySelectorAll(".win-resize").forEach((el) => {
+  el.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    post({ type: "action", payload: "windowResizeStart:" + el.dataset.edge });
+  });
+});
 
 /* 标题栏拖动 / 双击最大化（G1 验收修复）：
    WebView2 子窗口覆盖整个客户区，父窗口的 WM_NCHITTEST 收不到标题栏命中，

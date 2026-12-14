@@ -2443,6 +2443,77 @@ mod tests {
         );
     }
 
+    /// **v2.4.0**：设置窗口边缘缩放与按钮不换行。
+    ///
+    /// ① 页面必须给出八块热区（四边 + 四角），都带 `data-edge`；
+    /// ② 按下只发 `windowResizeStart:<edge>`，由 Rust 走原生缩放循环；
+    /// ③ 最大化时热区消失；
+    /// ④ `.btn` / `.seg button` 不许被 flex 压扁、也不许把文案拆成两行——
+    ///    媒体筛选页头「恢复默认设置」被挤成两行，根因就是缺这两条。
+    #[test]
+    fn window_edge_resize_and_nowrap_buttons_are_locked() {
+        let edges = [
+            "top-left",
+            "top",
+            "top-right",
+            "left",
+            "right",
+            "bottom-left",
+            "bottom",
+            "bottom-right",
+        ];
+        assert_eq!(
+            INDEX_HTML.matches("class=\"win-resize\"").count(),
+            8,
+            "缩放热区必须恰好八块（四边 + 四角）"
+        );
+        for edge in edges {
+            assert!(
+                INDEX_HTML.contains(&format!("data-edge=\"{edge}\"")),
+                "缺缩放热区 data-edge={edge}"
+            );
+        }
+        assert!(
+            INDEX_HTML.contains(".win-resize { position: fixed; z-index: 300; }"),
+            "热区必须固定定位并盖在页面内容之上"
+        );
+        assert!(
+            INDEX_HTML.contains(".window-maximized .win-resize { display: none; }"),
+            "最大化时必须隐藏缩放热区（原生最大化窗口也不可拖边）"
+        );
+        assert!(
+            INDEX_HTML.contains("payload: \"windowResizeStart:\" + el.dataset.edge"),
+            "热区按下必须上报 windowResizeStart:<edge>"
+        );
+        assert!(
+            INDEX_HTML.contains(
+                "document.documentElement.classList.toggle(\"window-maximized\", maximized)"
+            ),
+            "windowState 必须同步最大化类名"
+        );
+
+        let block = |selector: &str| -> String {
+            let start = INDEX_HTML
+                .find(&format!("\n{selector} {{"))
+                .unwrap_or_else(|| panic!("找不到样式块：{selector}"))
+                + 1;
+            let end = INDEX_HTML[start..]
+                .find('}')
+                .unwrap_or_else(|| panic!("样式块没有闭合：{selector}"));
+            INDEX_HTML[start..start + end + 1].to_string()
+        };
+        let btn = block(".btn");
+        assert!(
+            btn.contains("flex: 0 0 auto; white-space: nowrap;"),
+            "按钮必须禁止压缩与换行：{btn}"
+        );
+        let seg = block(".seg button");
+        assert!(
+            seg.contains("white-space: nowrap;"),
+            "分段按钮同样禁止换行：{seg}"
+        );
+    }
+
     /// ③ 左下「设置」按钮不再撑满 186px 左栏，且离底边更远；
     /// ④ 不透明度数值在滑轨右侧（不再挂在左侧标签下方）；
     /// ⑤ 快捷键卡的「全部恢复默认」按钮已删除。
