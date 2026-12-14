@@ -223,7 +223,6 @@ mod tests {
         // 内容区可点控件一律手型。
         for selector in [
             ".btn",
-            ".section-reset",
             ".seg button",
             ".theme-tile",
             ".accent-swatch",
@@ -240,7 +239,6 @@ mod tests {
         // 禁用态一律回落系统箭头（含 CSS 覆盖了浏览器默认值的分段按钮）。
         for selector in [
             ".btn:disabled",
-            ".section-reset:disabled",
             ".seg button:disabled",
             "select:disabled",
         ] {
@@ -330,13 +328,24 @@ mod tests {
             "group-hotkeys",
             "group-general",
         ] {
+            let needle = format!("class=\"btn\" data-reset=\"{g}\"");
+            assert!(INDEX_HTML.contains(&needle), "缺少 {g} 的恢复按钮");
+            let at = INDEX_HTML.find(&needle).expect("刚断言过");
+            let end = at + INDEX_HTML[at..].find("</button>").expect("按钮没有闭合");
             assert!(
-                INDEX_HTML.contains(&format!(
-                    "class=\"section-reset\" data-reset=\"{g}\""
-                )),
-                "缺少 {g} 的恢复按钮"
+                !INDEX_HTML[at..end].contains("<svg"),
+                "{g} 的恢复按钮不再带图标"
             );
         }
+        assert!(
+            !INDEX_HTML.contains("section-reset"),
+            "旧的 .section-reset 紧凑样式已删除"
+        );
+        assert_eq!(
+            INDEX_HTML.matches("querySelectorAll(\"[data-reset]\")").count(),
+            2,
+            "同步置灰与点击绑定都要用 data-reset"
+        );
         assert!(!INDEX_HTML.contains("data-reset=\"group-about\""));
         assert!(INDEX_HTML.contains("id=\"reset-confirm\""));
         assert!(INDEX_HTML.contains("id=\"reset-ok\""));
@@ -1707,7 +1716,7 @@ mod tests {
         );
         // 回修（v1.21.0）：右上角「恢复默认设置」不归总开关管，只按 atDefaults 判据。
         assert!(
-            !body.contains("section-reset"),
+            !body.contains("data-reset"),
             "总开关不许再接管「恢复默认设置」——关掉后它仍要能点来整页复原"
         );
         assert!(
@@ -2356,7 +2365,7 @@ mod tests {
     /// 全是观感改动，行为测试抓不到；用 DOM/CSS 契约锁住「改成了什么样」，
     /// 避免以后有人改别的样式时顺手把这里的约定带回去：
     /// ① 自定义主题下左栏选中态是白底卡片（不是主题色 tint）；
-    /// ② 「恢复默认设置」常显描边按钮（hover 才出现实心边框是旧行为）；
+    /// ② 「恢复默认设置」用 BarWright 同款 32px 常规描边按钮（无图标、顶端对齐）；
     /// **G2**：页头是两列结构，恢复按钮不再绝对定位；组间距与卡片层级收紧。
     #[test]
     fn page_headers_and_group_rhythm_are_locked() {
@@ -2398,15 +2407,24 @@ mod tests {
             "页头必须是标题左、恢复按钮右的两列布局"
         );
 
-        let reset_at = INDEX_HTML.find(".section-reset {").expect("缺 .section-reset 规则");
-        let reset = &INDEX_HTML[reset_at..(reset_at + 400).min(INDEX_HTML.len())];
+        // v2.3.2：恢复按钮直接用 .btn（BarWright 同款 32px 常规按钮），
+        // 页头 flex-start 顶端对齐；32px 比 28px 标题行高 4px，底部正好落在副标题上方。
         assert!(
-            !reset.contains("position: absolute"),
-            "恢复按钮不能再绝对定位，否则会和标题中心错位"
+            !INDEX_HTML.contains(".section-reset"),
+            "恢复按钮不再单独定义紧凑样式"
         );
         assert!(
-            INDEX_HTML.contains(".page-head .section-reset { margin-top: 2px; }"),
-            "按钮要下移 2px，才能和 28px 标题行中心对齐"
+            !INDEX_HTML.contains(".page-head .btn"),
+            "恢复按钮不要单独加 margin，保持 BarWright 的顶端对齐"
+        );
+        let btn_at = INDEX_HTML.find(".btn {").expect("缺 .btn 规则");
+        let btn = &INDEX_HTML[btn_at..(btn_at + 260).min(INDEX_HTML.len())];
+        assert!(btn.contains("height: 32px"), "恢复按钮用 32px 常规按钮");
+        assert!(btn.contains("padding: 0 12px"), "左右内边距 12px");
+        assert!(btn.contains("font-size: 14px"), "文字 14px");
+        assert!(
+            INDEX_HTML.contains("h1 { font-family: var(--font-display); font-size: 20px; line-height: 28px;"),
+            "标题行高 28px，比 32px 按钮矮 4px 是 BarWright 的预期"
         );
         assert!(
             INDEX_HTML.contains(".group + .group { margin-top: var(--s3); }"),
@@ -2441,19 +2459,19 @@ mod tests {
             );
         }
 
-        // ② 恢复默认按钮：常显（有底色 + 描边），禁用在默认值态只降不透明度
-        let reset_at = INDEX_HTML.find(".section-reset {").expect("缺 .section-reset 规则");
-        let reset = &INDEX_HTML[reset_at..(reset_at + 400).min(INDEX_HTML.len())];
+        // ② 恢复默认按钮复用 .btn：常显描边与底色；禁用走 .btn:disabled。
+        let btn_at = INDEX_HTML.find(".btn {").expect("缺 .btn 规则");
+        let btn = &INDEX_HTML[btn_at..(btn_at + 260).min(INDEX_HTML.len())];
         assert!(
-            reset.contains("border: 1px solid var(--ctl-border)"),
+            btn.contains("border: 1px solid var(--ctl-border)"),
             "恢复默认必须常显描边（不能只在 hover 时才出现）"
         );
         assert!(
-            reset.contains("background: var(--ctl)"),
+            btn.contains("background: var(--ctl)"),
             "恢复默认必须常显底色"
         );
         assert!(
-            INDEX_HTML.contains(".section-reset:disabled { opacity: .45"),
+            INDEX_HTML.contains(".btn:disabled { opacity: .5; cursor: default; }"),
             "已是默认值时必须整体变淡且不可点"
         );
 

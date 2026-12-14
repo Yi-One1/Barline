@@ -2921,7 +2921,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 ### 13.8 v1.19.0 G2：版式与控件细节
 
 - **自定义主题选中态**：五套 `--nav-sel` 由淡主题色 tint 改为 `#FFFFFF`，配合既有 `--shadow` 读作「白底卡片」；深色 / 浅色两档不变。
-- **恢复默认常显**：`.section-reset` 从「透明底 + 仅 hover 出边框」改为常显描边小按钮（24px 高、`--ctl` 底、`--ctl-border` 描边，与 `.btn.compact` 同规格）；`atDefaults` 时 `opacity: .45` + `cursor: default`，按钮仍在原位、只是不可点。
+- **恢复默认常显**：`.section-reset` 从「透明底 + 仅 hover 出边框」改为常显描边小按钮（24px 高、`--ctl` 底、`--ctl-border` 描边，与 `.btn.compact` 同规格）；`atDefaults` 时 `opacity: .45` + `cursor: default`，按钮仍在原位、只是不可点。（v2.3.2 起改为复用 `.btn` 32px 常规按钮、无图标，见 §13.24）
 - **左栏底部**：`.rail-foot` 的 padding 改为 `var(--s2) var(--s2) var(--s3)`——功能页「设置」按钮靠这 8px 水平内边距自然收成 154px 并**水平居中**（186 左栏 → 两侧各 16px），同时与窗口下边界留 12px。`.settings-entry` 本体保持 `width: 100%`，因为设置页顶部「返回」共用同一个类，不能为了收窄「设置」而把「返回」一起改窄。
 - **不透明度数值**：从左侧标签下的 `.desc` 移到滑轨右侧（`min-width: 40px` 右对齐、等宽数字），拖动时 `"50%"` 实时刷新；滑轨位置不随数字宽度跳动。
 - **快捷键卡**：删除底部「全部恢复默认」按钮与 `hotkeys.reset` 配置路径（白名单同步收紧，写入会被拒），整节恢复统一走右上角 `resetSection`；逐行 `hotkeys.reset.<action>` 保留。
@@ -3056,7 +3056,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **等宽**：`Cascadia Mono` → `Consolas`，只用于路径、进程名、快捷键键帽；名单行中文回到 UI 字体，不再整行继承 Consolas。
 - **图标**：`Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级，删除 `Segoe UI Symbol` 第三级。
 - **实现**：设置页 CSS 变量 `--font-small` / `--font` / `--font-display` / `--font-mono`；DirectWrite `TextFormats` 按 Small / Text 创建，缺失时只回退一次 `Segoe UI`；构建期图标预览页同步字体栈。
-- **排版回归检查（G4 复测）**：在 720×520（最小窗）与 1000×720 两种尺寸、100% / 125% / 150% / 200% 四档缩放下逐页量 DOM。七个页头标题与右侧恢复按钮的垂直中心差均为 0；行标签与右侧控件中心差 ≤1px；组间距 12px；100% 下标题栏 40px、左栏 186px、导航不滚动；未见水平溢出、控件重叠或固定高度裁切。长应用名只触发预期的单行省略，胶囊标签、目录标签与标题栏更新提示在 720px 下均保留自己的槽位。唯一字体相关的历史发现是胶囊标签沿用旧字体的上内边距，已按 12px `Small` 实测改为下内边距（见 §13.20）。
+- **排版回归检查（G4 复测）**：在 720×520（最小窗）与 1000×720 两种尺寸、100% / 125% / 150% / 200% 四档缩放下逐页量 DOM。七个页头标题与右侧恢复按钮的垂直中心差均为 0；行标签与右侧控件中心差 ≤1px；组间距 12px；100% 下标题栏 40px、左栏 186px、导航不滚动；未见水平溢出、控件重叠或固定高度裁切。长应用名只触发预期的单行省略，胶囊标签、目录标签与标题栏更新提示在 720px 下均保留自己的槽位。唯一字体相关的历史发现是胶囊标签沿用旧字体的上内边距，已按 12px `Small` 实测改为下内边距（见 §13.20）。（v2.3.2 起恢复按钮改为 32px 常规按钮，中心差变为 2px，见 §13.24）
 - **测试**：`fluent_font_tokens_and_type_ramp_are_locked`、`widget_type_ramp_matches_fluent`、`menu_type_and_icon_chain_are_fluent`、`page_headers_and_group_rhythm_are_locked`、`g3_control_geometry_is_locked`；G4 追加 `rects_do_not_overlap_and_hits_meet_minimum`（四档 DPI）、`menu_metrics_scale_linearly_to_200_percent`、`g4_dynamic_chips_and_update_pill_keep_their_slot`。
 
 ### 13.23 v2.3.2：设置页光标语义
@@ -3065,6 +3065,13 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **根因**：开关的 `.track` / `.knob` 是画在透明 `<input>` 之上的装饰 span，悬停命中的是它们；input 上早已写了 `cursor: pointer`，但永远轮不到，所以开关一直是箭头。修法是给两层装饰设 `pointer-events: none`，让 input 成为唯一命中目标（与 Fluent UI React 的 Switch 同款）。
 - **同类漏洞**：`.seg button` 的 `cursor: pointer` 会覆盖浏览器给 `disabled` 按钮的默认箭头，补 `.seg button:disabled { cursor: default; }`；`select` 补手型与禁用回落。
 - **测试**：`cursor_semantics_are_locked` 逐条锁住上述选择器与声明，防止后续改控件时又漏一处。
+
+### 13.24 v2.3.2：恢复默认按钮对齐 BarWright
+
+- **改动**：六个页头「恢复默认设置」从 `.section-reset`（24px 紧凑、12px 字、↺ 图标、`margin-top: 2px`）改为复用 `.btn`（32px、14px 字、12px 内边距、1px 描边、无图标）；`data-reset` 仍是行为锚点，`syncResetButtons` 与点击绑定改用 `[data-reset]`。
+- **对齐**：页头 `align-items: flex-start`，按钮顶端与 20/28 的标题行顶端齐平；32px 按钮比 28px 标题行高 4px，底部正好落在副标题上方（副标题上边距 4px），按钮文字比标题文字低 2px。这是 BarWright 原样，不做 `margin-top: -2px` 补偿；G4 量到的「中心差 0」是 24px 旧按钮的结果，已被本条取代。
+- **禁用态**：走 `.btn:disabled`（`opacity: .5` + `cursor: default`），不再有独立的 `.section-reset:disabled`。
+- **测试**：`section_reset_buttons_and_confirm_are_wired` 锁六个按钮的 `.btn` + `data-reset` + 无 `<svg>`；`page_headers_and_group_rhythm_are_locked` 锁 32px 按钮 / 28px 标题 / 顶端对齐；`layout_details_are_locked` 锁 `.btn` 的常显描边与禁用态；`cursor_semantics_are_locked` 删掉 `.section-reset` 项（由 `.btn` 覆盖）。
 
 ---
 
