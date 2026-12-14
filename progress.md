@@ -54,7 +54,7 @@
 
 - 本地 `dist\` 文件名：`曲栏Barline-v2.4.0-setup.exe` / `曲栏Barline-v2.4.0-portable.exe`；上传 GitHub 后中文前缀被过滤为上面的主资产名。
 - GitHub Release 资产 digest 已核对，与本地 SHA-256 一致（小写形式）。
-- 发布材料：`dist\RELEASE-NOTES-v2.4.0.md`；v2.3.2 的安装包与发布材料已移入 `dist\历史版本\`。
+- 发布材料：`dist\RELEASE-NOTES-v2.4.0.md`；清理材料：`dist\CLEANUP-MANIFEST-v2.4.0.txt` / `dist\CLEANUP-REPORT-v2.4.0.txt`；v2.3.2 的安装包与发布材料已移入 `dist\历史版本\`。
 - **已发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.4.0>（2026-12-15，非 Draft、非 Pre-release；两个资产已上传）。
 
 ### 1.4 历史版本
@@ -129,7 +129,7 @@
 - [x] 仓库体检、提交并推送 `main`（`9041185..05e7d7a`）。
 - [x] 打包 v2.4.0 setup / portable 并放 `dist\`；v2.3.2 安装包与发布材料移入 `dist\历史版本\`。
 - [x] 创建并推送 tag `v2.4.0`（指向 `05e7d7a`），GitHub Release 上传两个资产并核对 digest。
-- [ ] 清理清单：先列完整清单与删除建议，等用户确认后执行。
+- [x] 清理已执行（A+C）：A 部分 18 组（含 31 个空目录）与 C 部分 4 项全部删除，共 2,110,171,779 字节；`dist\CLEANUP-REPORT-v2.4.0.txt` 已生成。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
