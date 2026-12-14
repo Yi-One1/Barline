@@ -27,6 +27,8 @@
 | G1 | `3b6d9bc` | 设置页光标语义统一：开关的 `.track` / `.knob` 设 `pointer-events: none`，透明 input 成为唯一命中目标；补分段禁用态与 `select` 手型。 |
 | G2 | `5824ef2` | 六个页头「恢复默认设置」从 24px 紧凑按钮改为 `.btn` 32px 常规描边按钮，去掉 ↺ 图标，顶端与标题对齐；行为锚点改用 `data-reset`。 |
 
+收尾提交：`0bf00d6`（版本号、CHANGELOG、README、progress 与现行文档）；tag `v2.3.2` 指向它。
+
 **关键决策**
 
 - **光标口径**：设置页是 WebView2 页面，内容区可点控件用 `pointer`，禁用态与标题栏系统按钮用 `default`，可编辑文本 `text`，拖动柄 `grab` / `grabbing`；不按原生 WinUI 全箭头的口径。
@@ -43,9 +45,9 @@
 | `Barline-v2.3.2-portable.exe`（便携版） | 1,406,464 | `2C5F445896BE8A5EB6B8D46BB68E0605B4B9DB4BA609012CC22AF051A2B59044` |
 
 - 本地 `dist\` 文件名：`曲栏Barline-v2.3.2-setup.exe` / `曲栏Barline-v2.3.2-portable.exe`；上传 GitHub 后中文前缀会被过滤为上面的主资产名。
-- 本地 SHA-256 已记录；上传后以 GitHub Release 资产详情的 digest 为准（应一致）。
+- 本地 SHA-256 已记录；GitHub Release 资产 digest 已核对一致（小写形式）。
 - 发布材料：`dist\RELEASE-NOTES-v2.3.2.md`；手动兜底步骤：`dist\GITHUB-RELEASE-HOWTO-v2.3.2.md`。
-- **待发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.3.2>。
+- **已发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.3.2>（2026-12-14，非 Draft；两个资产已上传，GitHub digest 与上表一致）。
 
 ### 1.3 v2.3.1 基线（已发布）
 
@@ -120,9 +122,9 @@
 - [x] 升版本 v2.3.2（`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi` / README / 现行文档）。
 - [x] 全量 `-Task test` + `-Task clippy`：**877 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - [x] 文档收尾：`progress.md` / `README.md` / `CHANGELOG.md` / `PROJECT-DESIGN.md` / `docs/ARCHITECTURE.md` / `docs/PRD.md` / `docs/DATA-STORAGE.md` / `docs/UI-ACCEPTANCE.md`。
-- [ ] 打包 v2.3.2 setup / portable 并放 `dist\`；v2.3.1 移入 `dist\历史版本\`。
-- [ ] 仓库体检、提交并推送 `main`；创建并推送 tag `v2.3.2`。
-- [ ] GitHub Release 创建并上传两个资产；回填 GitHub digest。
+- [x] 打包 v2.3.2 setup / portable 并放 `dist\`；v2.3.1 移入 `dist\历史版本\`。
+- [x] 仓库体检、提交并推送 `main`；创建并推送 tag `v2.3.2`（指向 `0bf00d6`）。
+- [x] GitHub Release 创建并上传两个资产；GitHub digest 与本地一致。
 - [ ] 清理清单生成并执行（等用户确认）。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
