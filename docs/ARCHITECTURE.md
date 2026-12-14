@@ -3059,6 +3059,13 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **排版回归检查（G4 复测）**：在 720×520（最小窗）与 1000×720 两种尺寸、100% / 125% / 150% / 200% 四档缩放下逐页量 DOM。七个页头标题与右侧恢复按钮的垂直中心差均为 0；行标签与右侧控件中心差 ≤1px；组间距 12px；100% 下标题栏 40px、左栏 186px、导航不滚动；未见水平溢出、控件重叠或固定高度裁切。长应用名只触发预期的单行省略，胶囊标签、目录标签与标题栏更新提示在 720px 下均保留自己的槽位。唯一字体相关的历史发现是胶囊标签沿用旧字体的上内边距，已按 12px `Small` 实测改为下内边距（见 §13.20）。
 - **测试**：`fluent_font_tokens_and_type_ramp_are_locked`、`widget_type_ramp_matches_fluent`、`menu_type_and_icon_chain_are_fluent`、`page_headers_and_group_rhythm_are_locked`、`g3_control_geometry_is_locked`；G4 追加 `rects_do_not_overlap_and_hits_meet_minimum`（四档 DPI）、`menu_metrics_scale_linearly_to_200_percent`、`g4_dynamic_chips_and_update_pill_keep_their_slot`。
 
+### 13.23 v2.3.2：设置页光标语义
+
+- **规则**：内容区可点控件（按钮、分段、磁贴、色块、开关、滑块、下拉、可点路径）统一 `cursor: pointer`；禁用态 `cursor: default`；可编辑文本 `cursor: text`；拖动柄 `grab` / `grabbing`。标题栏最小化 / 最大化 / 关闭是唯一例外，保持 Win11 原生箭头。
+- **根因**：开关的 `.track` / `.knob` 是画在透明 `<input>` 之上的装饰 span，悬停命中的是它们；input 上早已写了 `cursor: pointer`，但永远轮不到，所以开关一直是箭头。修法是给两层装饰设 `pointer-events: none`，让 input 成为唯一命中目标（与 Fluent UI React 的 Switch 同款）。
+- **同类漏洞**：`.seg button` 的 `cursor: pointer` 会覆盖浏览器给 `disabled` 按钮的默认箭头，补 `.seg button:disabled { cursor: default; }`；`select` 补手型与禁用回落。
+- **测试**：`cursor_semantics_are_locked` 逐条锁住上述选择器与声明，防止后续改控件时又漏一处。
+
 ---
 
 ## 14. 横切关注点

@@ -4,7 +4,7 @@
 - **技术栈**：Rust + Direct2D / DirectWrite；设置页为 WebView2 + 本地 HTML/CSS/JS
 - **选用设计系统**：Fluent 2 / Windows 11（实现参考 WinUI 3 / Windows App SDK）
 - **官方入口**：https://fluent2.microsoft.design/ ；Windows 应用设计 https://learn.microsoft.com/windows/apps/design/
-- **核对日期**：2026-12-12
+- **核对日期**：2026-12-14
 - **品牌识别**：彩虹音符图标是唯一记忆点；单一强调色，不使用渐变、插画或装饰性卡片。
 
 ## 与设计系统默认值的差异
@@ -22,6 +22,7 @@
 | 小组件歌词未唱段 | 60% 不透明度 | 浅色壁纸下仍可读，且与已唱段保持清晰层级 |
 | 小组件文字块 | 两行各 16px，与 32px 封面同高；歌名上沿贴封面顶，歌词下沿贴封面底 | 让封面、文字、按钮共享同一条垂直中心线 |
 | 图标 | `Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级 | 只保留 Windows 自带的两种图标字体，不引入第三套回退 |
+| 光标语义 | 内容区可点控件手型；禁用态与标题栏系统按钮箭头；可编辑文本 I 形；拖动柄 grab / grabbing | 设置页是 WebView2 页面，按 Web 主流口径；原生 WinUI 全用箭头，不适用于本页 |
 
 ## 维护规则
 

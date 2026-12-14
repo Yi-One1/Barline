@@ -475,9 +475,10 @@ select, input[type="text"] {
   background: var(--ctl); border: 1px solid var(--ctl-border);
   border-radius: var(--radius-ctl); min-width: 132px; outline: none;
 }
-select { height: 28px; padding: 0 10px; }
+select { height: 28px; padding: 0 10px; cursor: pointer; }
 input[type="text"] { padding: 6px 10px; }
 select:focus, input[type="text"]:focus { border-color: var(--accent); }
+select:disabled { cursor: default; }
 
 /* 分段控件：2–4 个短选项代替下拉框（Win11 设置页同款） */
 .seg {
@@ -491,6 +492,8 @@ select:focus, input[type="text"]:focus { border-color: var(--accent); }
   font-family: var(--font-small); font-size: 12px; cursor: pointer;
 }
 .seg button:hover { background: var(--nav-hover); color: var(--text); }
+/* v2.3.2：CSS 的 pointer 会盖掉浏览器给 disabled 按钮的默认箭头，这里显式回落 */
+.seg button:disabled { cursor: default; }
 .seg button[aria-checked="true"] {
   background: var(--nav-sel); color: var(--text); font-weight: 600;
   box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(0,0,0,.08);
@@ -529,6 +532,10 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
   position: absolute; top: 4px; left: 4px; width: 15px; height: 15px; border-radius: 50%;
   background: var(--text-2); transition: transform .12s ease, background .12s ease;
 }
+/* v2.3.2：轨道与滑块只是装饰层，必须对指针透明。它们画在透明的 input 之上，
+   悬停时命中的是这两层 span，input 上的 cursor: pointer 永远轮不到，开关就一直是箭头。
+   Fluent UI React 的 Switch 用同一手法（indicator 设 pointer-events: none）。 */
+.switch .track, .switch .knob { pointer-events: none; }
 .switch input:checked ~ .track { background: var(--accent); border-color: var(--accent); }
 .switch input:checked ~ .knob { transform: translateX(17px); background: #fff; }
 .switch input:disabled ~ .track { opacity: .5; }

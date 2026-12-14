@@ -192,6 +192,74 @@ mod tests {
         );
     }
 
+    /// v2.3.2：光标语义按 WebView2 页面的通用做法锁定——内容区可点控件手型、
+    /// 禁用箭头、可编辑文本 I 形、拖动柄 grab / grabbing；标题栏系统按钮是唯一例外。
+    ///
+    /// 开关单独盯死根因：`.track` / `.knob` 画在透明 input 之上，必须
+    /// `pointer-events: none`，否则 input 上的 `cursor: pointer` 永远不生效。
+    #[test]
+    fn cursor_semantics_are_locked() {
+        let block = |selector: &str| -> String {
+            // 从行首匹配，避免 `.link` 命中 `.list .item .link` 这类更长的选择器。
+            let start = INDEX_HTML
+                .find(&format!("\n{selector} {{"))
+                .unwrap_or_else(|| panic!("找不到样式块：{selector}"))
+                + 1;
+            let end = INDEX_HTML[start..]
+                .find('}')
+                .unwrap_or_else(|| panic!("样式块没有闭合：{selector}"));
+            INDEX_HTML[start..start + end + 1].to_string()
+        };
+        let has = |selector: &str, decl: &str| {
+            let rule = block(selector);
+            assert!(rule.contains(decl), "{selector} 缺少 `{decl}`：{rule}");
+        };
+
+        // 开关：透明 input 是唯一命中目标，轨道 / 滑块对指针透明；禁用回落箭头。
+        has(".switch input", "cursor: pointer");
+        has(".switch .track, .switch .knob", "pointer-events: none");
+        has(".switch input:disabled", "cursor: default");
+
+        // 内容区可点控件一律手型。
+        for selector in [
+            ".btn",
+            ".section-reset",
+            ".seg button",
+            ".theme-tile",
+            ".accent-swatch",
+            "input.slider",
+            ".path",
+            ".link",
+            ".update-pill",
+            ".update-go",
+            "select",
+        ] {
+            has(selector, "cursor: pointer");
+        }
+
+        // 禁用态一律回落系统箭头（含 CSS 覆盖了浏览器默认值的分段按钮）。
+        for selector in [
+            ".btn:disabled",
+            ".section-reset:disabled",
+            ".seg button:disabled",
+            "select:disabled",
+        ] {
+            has(selector, "cursor: default");
+        }
+        has(
+            ".accent-picker[aria-disabled=\"true\"] .accent-swatch",
+            "cursor: default",
+        );
+
+        // 文本可编辑与拖动柄各自的语义。
+        has(".list .item .label.alias-editable", "cursor: text");
+        has(".list .item .drag-handle", "cursor: grab");
+        has(".list .item .drag-handle:active", "cursor: grabbing");
+
+        // 标题栏系统按钮是唯一例外：保持 Win11 原生箭头。
+        has(".win-btn", "cursor: default");
+    }
+
     /// v1.20.0 / G2：托盘 / 小组件菜单的「主界面 / 设置」是显式跳转，
     /// 前端必须在 `forceNav` 时绕过 `navApplied` 一次性守卫。
     #[test]
