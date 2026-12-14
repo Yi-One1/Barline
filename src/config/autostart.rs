@@ -148,7 +148,7 @@ pub fn set_enabled(enabled: bool) -> bool {
 /// 配置为关时恒为 `false`——此时**绝不主动删除 Run 值**：Windows 任务管理器
 /// 可以把自启项禁用而保留值，删除会覆盖用户在系统层的选择。
 ///
-/// `preview_build` 为真（`1. 一键启动预览.bat` 设置的 `BARLINE_PREVIEW=1`）时
+/// `preview_build` 为真（`1. 一键启动预览.ps1` 设置的 `BARLINE_PREVIEW=1`）时
 /// 同样不写：预览跑的是 `target\release\barline.exe`，写进去会让用户的 Run 项
 /// 指向构建产物，下次开机启动的是旧 exe。
 pub fn needs_startup_write(

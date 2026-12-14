@@ -487,7 +487,7 @@ impl App {
         // 全新配置首次启动必须补写 Run 项，否则「开关显示开、开机不自启」；
         // 同时自愈 exe 移动后 Run 指向旧路径的情况（`is_enabled()` 会比对当前 exe）。
         // 配置为关时不查注册表、更不删除（任务管理器可能只禁用而保留 Run 值）。
-        // 预览构建跳过：`1. 一键启动预览.bat` 跑的是 target\release，写进去会污染自启项。
+        // 预览构建跳过：`1. 一键启动预览.ps1` 跑的是 target\release，写进去会污染自启项。
         let preview_build = std::env::var_os("BARLINE_PREVIEW").is_some();
         let wants_autostart = config.general.autostart;
         // 预览模式连注册表都不读：`is_enabled()` 对「缺 --autostart 的老值」会就地重写。
@@ -1929,7 +1929,7 @@ impl App {
                 if !bridge::apply_set(&mut self.config, &path, &value) {
                     return Vec::new();
                 }
-                // v1.16.0（G5 验收）：把设置变更落到日志，预览 bat 实时查看操作。
+                // v1.16.0（G5 验收）：把设置变更落到日志，预览窗口 实时查看操作。
                 crate::log_debug!("设置页：设置 {path} = {value}");
                 // v1.16.0（G2）：设置窗口主题变了 → 原生边框 / Mica 同步换明暗。
                 // 页面内部由 `data-theme` 即时切换，这里只补窗口外壳。
@@ -4405,7 +4405,7 @@ mod tests {
         }
         assert!(src.contains("https://github.com/Yi-One1/Barline/releases/latest"));
         assert!(src.contains("fn open_external(url: &str)"));
-        // 预览 bat 跟着日志看操作：设置变更 / 恢复默认 / 外链都要落日志
+        // 预览窗口 跟着日志看操作：设置变更 / 恢复默认 / 外链都要落日志
         assert!(src.contains("设置页：设置 {path} = {value}"));
         assert!(src.contains("设置页：恢复默认分区 {section}"));
         assert!(src.contains("关于页：打开 {url}"));

@@ -151,7 +151,7 @@ pub fn config_root() -> PathBuf {
 /// 复制失败一律退回老位置——宁可写 C 盘，也不能让用户丢掉设置。
 pub fn init_config_root() -> PathBuf {
     let legacy = barline_dir();
-    // 预览构建（`1. 一键启动预览.bat` 设置 BARLINE_PREVIEW=1）跑的是 `target\release`，
+    // 预览构建（`1. 一键启动预览.ps1` 设置 BARLINE_PREVIEW=1）跑的是 `target\release`，
     // 若也做迁移，会把用户**正式版**的配置搬进构建产物目录、旧文件改名 .bak，
     // 结果正式版下次启动读不到配置、设置全丢。预览只用 exe 同级的新配置（默认值）。
     let allow_migrate = !preview_build();

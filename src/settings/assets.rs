@@ -511,68 +511,55 @@ mod tests {
         );
     }
 
-    /// v1.16.0 / G5 验收：预览 bat 要边构建边显示运行日志，而不是只停在构建输出。
+    /// v1.16.0 / G5 验收（启动器由 bat 换成 PowerShell 后仍适用）：预览要边构建边显示运行日志。
     #[test]
-    fn preview_bat_streams_runtime_log() {
-        let bat = include_str!("../../1. 一键启动预览.bat");
+    fn preview_launcher_streams_runtime_log() {
+        let ps1 = include_str!("../../1. 一键启动预览.ps1");
         assert!(
-            bat.contains("set \"BARLINE_LOG=debug\""),
-            "预览 bat 没把日志级别提到 debug"
+            ps1.contains("$env:BARLINE_LOG = 'debug'"),
+            "预览启动器没把日志级别提到 debug"
         );
         assert!(
-            bat.contains("set \"BARLINE_PREVIEW=1\""),
-            "预览 bat 没有标记预览模式，关闭 cmd 不会带动曲栏退出"
+            ps1.contains("$env:BARLINE_PREVIEW = '1'"),
+            "预览启动器没有标记预览模式，关闭窗口不会带动曲栏退出"
         );
         assert!(
-            bat.contains("scripts\\preview-log.ps1"),
-            "预览 bat 没有调用实时日志脚本"
+            ps1.contains("build.ps1") && ps1.contains("-Task build"),
+            "预览启动器没有按项目规定走 build.ps1（禁裸 cargo）"
         );
         assert!(
-            bat.contains("start \"\" \"%~dp0target\\release\\barline.exe\""),
-            "预览 bat 没有启动构建产物"
+            ps1.contains("target\\release\\barline.exe"),
+            "预览启动器没有启动构建产物"
         );
         assert!(
-            !bat.contains("This window stays open so you can read the build output"),
-            "旧的 pause 文案还在，说明没有换成实时日志"
+            ps1.contains("Stop-Process -Name barline -Force"),
+            "预览启动器没有先关掉旧实例（单实例互斥体会让新进程静默退出）"
         );
-        let ps = include_str!("../../scripts/preview-log.ps1");
-        assert!(ps.contains("storage.data_dir"));
-        // G4：程序退出（含被下一次启动关闭）后脚本必须返回，让旧 cmd 窗口自动关闭。
+        // G4：程序退出（含被下一次启动关闭）后脚本必须返回，窗口才会自动关闭。
         assert!(
-            !ps.contains("-Wait"),
-            "日志脚本不能再用阻塞式 -Wait，否则程序退出后旧窗口会一直挂着"
-        );
-        assert!(
-            ps.contains("Get-BarlineProcess") && ps.contains("barline.exe 已退出"),
-            "日志脚本必须轮询 barline 进程并在退出后返回"
+            ps1.contains("barline.log") && !ps1.contains("-Wait"),
+            "预览启动器要用轮询跟日志，不能用阻塞式 -Wait"
         );
 
-        // G6：预览模式要附着到父控制台；cmd 关闭时收到 CTRL_CLOSE_EVENT，进程随之退出。
+        // G6：预览模式要附着到父控制台；窗口关闭时收到 CTRL_CLOSE_EVENT，进程随之退出。
         let main_rs = include_str!("../../src/main.rs");
         assert!(main_rs.contains("BARLINE_PREVIEW"));
         assert!(main_rs.contains("AttachConsole"));
         assert!(main_rs.contains("ATTACH_PARENT_PROCESS"));
     }
 
-    /// v1.16.0 / G5 验收：cmd.exe 不认 LF-only 的批处理，会双击闪退。
-    /// 用字节级契约锁住 CRLF + 无 BOM，防止编辑器再次把 .bat 存成 LF。
+    /// 启动器必须是「UTF-8 带 BOM + CRLF」：BOM 让 5.1 也能正确解中文（被 5.1 打开时负责转交 pwsh 7）。
     #[test]
-    fn preview_bat_uses_crlf_line_endings() {
-        let raw = include_bytes!("../../1. 一键启动预览.bat");
+    fn preview_launcher_uses_utf8_bom_and_crlf() {
+        let raw = include_bytes!("../../1. 一键启动预览.ps1");
+        assert!(
+            raw.starts_with(&[0xEF, 0xBB, 0xBF]),
+            "启动器缺 UTF-8 BOM：没有它 PowerShell 5.1 会把中文按 GBK 解码"
+        );
         let lf = raw.iter().filter(|b| **b == b'\n').count();
         let cr = raw.iter().filter(|b| **b == b'\r').count();
-        assert!(lf > 0, "bat 不能为空");
-        assert_eq!(lf, cr, "bat 存在 LF-only 行，cmd.exe 会闪退");
-        assert!(
-            !raw.starts_with(&[0xEF, 0xBB, 0xBF]),
-            "bat 不能带 UTF-8 BOM"
-        );
-        // cmd.exe 在中文 Windows 上按 GBK 解码 UTF-8 中文，某些字节对会被当成 & 或 |，
-        // 把 rem 行拆开执行。bat 里一律只用 ASCII，注释也写英文。
-        assert!(
-            raw.iter().all(|b| b.is_ascii()),
-            "bat 含非 ASCII 字符，cmd 会按 GBK 解码并可能执行乱码行"
-        );
+        assert!(lf > 0, "启动器不能为空");
+        assert_eq!(lf, cr, "启动器存在 LF-only 行");
     }
 
     /// v1.9.0（G7）：七个分组（原六组 + `group-blacklist`）都必须存在。
