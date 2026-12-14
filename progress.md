@@ -125,7 +125,7 @@
 - [x] 打包 v2.3.2 setup / portable 并放 `dist\`；v2.3.1 移入 `dist\历史版本\`。
 - [x] 仓库体检、提交并推送 `main`；创建并推送 tag `v2.3.2`（指向 `0bf00d6`）。
 - [x] GitHub Release 创建并上传两个资产；GitHub digest 与本地一致。
-- [ ] 清理清单生成并执行（等用户确认）。
+- [ ] 清理清单已生成：`dist\CLEANUP-MANIFEST-v2.3.2.txt`；等用户确认后删除 A 部分 14 项（约 54.9 MiB）。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
