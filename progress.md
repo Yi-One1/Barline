@@ -47,8 +47,15 @@
 
 ### 1.3 发布资产（v2.4.0）
 
-- 打包后回填：`dist\曲栏Barline-v2.4.0-setup.exe` / `dist\曲栏Barline-v2.4.0-portable.exe`，以及 GitHub Release 资产名、字节数与 digest。
-- 旧版 `v2.3.2` 的 setup / portable 将移入 `dist\历史版本\`，历史包全部保留。
+| 资产 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `Barline-v2.4.0-setup.exe`（主安装包） | 623,502 | `1F6A0545FC1150C8E33A9CE21E75C60F763AF02272228DF4A669269C5C0A886D` |
+| `Barline-v2.4.0-portable.exe`（便携版） | 1,410,048 | `4EED0AD35BBB0AEB37606C04DA025E8216733DF04186101E00C6C01A9ABBBA0D` |
+
+- 本地 `dist\` 文件名：`曲栏Barline-v2.4.0-setup.exe` / `曲栏Barline-v2.4.0-portable.exe`；上传 GitHub 后中文前缀被过滤为上面的主资产名。
+- GitHub Release 资产 digest 已核对，与本地 SHA-256 一致（小写形式）。
+- 发布材料：`dist\RELEASE-NOTES-v2.4.0.md`；v2.3.2 的安装包与发布材料已移入 `dist\历史版本\`。
+- **已发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.4.0>（2026-12-15，非 Draft、非 Pre-release；两个资产已上传）。
 
 ### 1.4 历史版本
 
@@ -118,10 +125,10 @@
 
 - [x] 升版本 `v2.4.0`（`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi` / README / 现行文档）。
 - [x] 全量 `-Task test` + `-Task clippy`：**882 passed / 0 failed / 1 ignored**，clippy 0 警告。
-- [ ] 文档收尾提交：`progress.md` / `README.md` / `CHANGELOG.md` / `docs/UI-ACCEPTANCE.md` / `docs/ARCHITECTURE.md` / `docs/PRD.md` / `docs/DATA-STORAGE.md`。
-- [ ] 仓库体检、提交并推送 `main`。
-- [ ] 打包 v2.4.0 setup / portable 并放 `dist\`；v2.3.2 移入 `dist\历史版本\`。
-- [ ] 创建并推送 tag `v2.4.0`，GitHub Release 上传两个资产并核对 digest。
+- [x] 文档收尾提交：`05e7d7a`（`progress.md` / `README.md` / `CHANGELOG.md` / `docs/UI-ACCEPTANCE.md` / `docs/ARCHITECTURE.md` / `docs/PRD.md` / `docs/DATA-STORAGE.md`）。
+- [x] 仓库体检、提交并推送 `main`（`9041185..05e7d7a`）。
+- [x] 打包 v2.4.0 setup / portable 并放 `dist\`；v2.3.2 安装包与发布材料移入 `dist\历史版本\`。
+- [x] 创建并推送 tag `v2.4.0`（指向 `05e7d7a`），GitHub Release 上传两个资产并核对 digest。
 - [ ] 清理清单：先列完整清单与删除建议，等用户确认后执行。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
