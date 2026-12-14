@@ -103,9 +103,7 @@ pub struct AppState {
     /// 歌词行不透明度 0.0..=1.0（v1.1.1：歌词开关宽度过渡期间同步淡入/淡出），
     /// 由 `App` 按 `lyric_w / LYRIC_W` 推导后写入，painter 只读
     pub lyric_alpha: f32,
-    /// 长歌词滚动开关（v1.1.2，由 `config.lyrics.scroll` 在 relayout 时同步）
-    pub lyric_scroll_enabled: bool,
-    /// 跑马灯本帧是否激活（开关开 + 非占位 + 自然宽超出视口 > 0.5px）
+    /// 跑马灯本帧是否激活（歌词形态 + 非占位 + 自然宽超出视口 > 0.5px）
     pub lyric_marquee: bool,
     /// 跑马灯当前偏移（文本左移量 0..=excess；`sync_lyric_scroll` 写入，painter 只读）
     pub lyric_scroll_offset: f32,
@@ -618,8 +616,6 @@ impl App {
 
         // 歌词行不透明度与初始宽度同步（歌词默认开启时首帧就是实色）
         app.sync_lyric_alpha();
-        // 长歌词滚动开关初始同步
-        app.state.lyric_scroll_enabled = app.config.lyrics.scroll;
 
         let ptr = Box::into_raw(app);
 
@@ -1592,7 +1588,6 @@ impl App {
         let sing_window_ms = (d.line_sing_end_ms - d.line_start_ms).max(0);
         let window_ms = marquee_scroll_window_ms(sing_window_ms);
         let (marquee, offset) = marquee_frame(MarqueeInput {
-            enabled: self.state.lyric_scroll_enabled,
             placeholder: d.placeholder,
             cur_empty: d.cur.is_empty(),
             lyric_on,
@@ -3205,8 +3200,6 @@ impl App {
 
         self.state.layout = lay;
         self.state.geometry_epoch = geo.epoch;
-        // v1.1.2：长歌词滚动开关随配置同步
-        self.state.lyric_scroll_enabled = self.config.lyrics.scroll;
         self.state.visible = self.state.compute_visible();
 
         if let Some(r) = self.renderer.as_mut() {
@@ -5597,8 +5590,6 @@ fn marquee_scroll_window_ms(sing_window_ms: i64) -> u32 {
 /// 跑马灯本帧输入（v1.1.3，便于单测）。字段语义见 [`marquee_frame`] 文档。
 #[derive(Debug, Clone, Copy)]
 struct MarqueeInput {
-    /// 长歌词滚动开关（`config.lyrics.scroll`）
-    enabled: bool,
     /// 当前行是占位文案
     placeholder: bool,
     /// 当前行文本为空
@@ -5617,12 +5608,13 @@ struct MarqueeInput {
 
 /// 跑马灯本帧判定的**纯函数**（v1.1.3，便于单测）：返回 `(是否激活, 偏移)`。
 ///
-/// 激活条件：开关开 + 歌词形态 + 非占位 + 非空行 + 歌词行自然宽超出视口 > 0.5px，
+/// 激活条件：歌词形态 + 非占位 + 非空行 + 歌词行自然宽超出视口 > 0.5px，
 /// 且行时间窗口不小于 [`limits::MARQUEE_MIN_WINDOW_SECS`]（短窗口滚完一圈快到看不清，只显示行首）。
+/// v2.4.0 起「长歌词滚动」固定开启，不再有开关入参。
 /// 激活时偏移由 [`crate::render::painter::marquee_offset`] 按**行内进度**给出
 /// （行时间窗口驱动：唱完该句时刚好滚到尾）。
 fn marquee_frame(i: MarqueeInput) -> (bool, f32) {
-    let usable = i.enabled && i.lyric_on && !i.placeholder && !i.cur_empty;
+    let usable = i.lyric_on && !i.placeholder && !i.cur_empty;
     let excess = if usable {
         i.text_w.map_or(0.0, |tw| (tw - i.viewport_w).max(0.0))
     } else {
@@ -5645,7 +5637,6 @@ mod marquee_tests {
 
     /// 构造输入的便捷函数：默认超宽 400px / 视口 160px / 长窗口 10s。
     fn input(
-        enabled: bool,
         placeholder: bool,
         cur_empty: bool,
         lyric_on: bool,
@@ -5654,7 +5645,6 @@ mod marquee_tests {
         window_ms: u32,
     ) -> MarqueeInput {
         MarqueeInput {
-            enabled,
             placeholder,
             cur_empty,
             lyric_on,
@@ -5666,14 +5656,10 @@ mod marquee_tests {
     }
 
     #[test]
-    fn marquee_disabled_means_no_scroll() {
-        // 开关关：无论文本多宽都不滚
-        let (m, o) = marquee_frame(input(false, false, false, true, Some(500.0), 99_999, 10_000));
-        assert!(!m);
-        assert_eq!(o, 0.0);
-        // 占位 / 空行 / 歌词关：同样不滚
+    fn marquee_placeholder_or_off_means_no_scroll() {
+        // 占位 / 空行 / 歌词关：都不滚（v2.4.0 起没有开关，滚动固定开启）
         for (ph, empty, on) in [(true, false, true), (false, true, true), (false, false, false)] {
-            let (m, o) = marquee_frame(input(true, ph, empty, on, Some(500.0), 50_000, 10_000));
+            let (m, o) = marquee_frame(input(ph, empty, on, Some(500.0), 50_000, 10_000));
             assert!(!m && o == 0.0, "ph={ph} empty={empty} on={on}");
         }
     }
@@ -5681,13 +5667,13 @@ mod marquee_tests {
     #[test]
     fn marquee_active_only_when_overflowing() {
         // 恰好放得下：不滚
-        let (m, o) = marquee_frame(input(true, false, false, true, Some(160.0), 5_000, 10_000));
+        let (m, o) = marquee_frame(input(false, false, true, Some(160.0), 5_000, 10_000));
         assert!(!m && o == 0.0);
         // 超出 0.5px 以内：不滚（去抖）
-        let (m, _) = marquee_frame(input(true, false, false, true, Some(160.4), 5_000, 10_000));
+        let (m, _) = marquee_frame(input(false, false, true, Some(160.4), 5_000, 10_000));
         assert!(!m);
         // 超宽：激活，行首（进度 0）偏移为 0
-        let (m, o) = marquee_frame(input(true, false, false, true, Some(400.0), 0, 10_000));
+        let (m, o) = marquee_frame(input(false, false, true, Some(400.0), 0, 10_000));
         assert!(m);
         assert_eq!(o, 0.0);
     }
@@ -5696,13 +5682,13 @@ mod marquee_tests {
     fn marquee_offset_tracks_window_progress() {
         let excess = 400.0 - 160.0;
         // 行窗口 10s，行内播到一半 → 滚一半
-        let (_, o) = marquee_frame(input(true, false, false, true, Some(400.0), 5_000, 10_000));
+        let (_, o) = marquee_frame(input(false, false, true, Some(400.0), 5_000, 10_000));
         assert!((o - excess * 0.5).abs() < 0.5, "o = {o}");
         // 行唱完（窗口尽头）→ 刚好滚到尾（快歌慢歌都不再截断）
-        let (_, o) = marquee_frame(input(true, false, false, true, Some(400.0), 10_000, 10_000));
+        let (_, o) = marquee_frame(input(false, false, true, Some(400.0), 10_000, 10_000));
         assert!((o - excess).abs() < 0.01, "o = {o}");
         // 唱完之后（最后一行常驻屏幕）→ 钳在尾部
-        let (_, o) = marquee_frame(input(true, false, false, true, Some(400.0), 30_000, 10_000));
+        let (_, o) = marquee_frame(input(false, false, true, Some(400.0), 30_000, 10_000));
         assert!((o - excess).abs() < 0.01, "o = {o}");
     }
 
@@ -5711,7 +5697,6 @@ mod marquee_tests {
         // 行窗口 < MARQUEE_MIN_WINDOW_SECS：不激活（只显示行首），偏移 0
         let min = crate::config::defaults::limits::MARQUEE_MIN_WINDOW_SECS;
         let (m, o) = marquee_frame(input(
-            true,
             false,
             false,
             true,
@@ -5737,8 +5722,8 @@ mod marquee_tests {
     #[test]
     fn marquee_freezes_without_ticks() {
         // 同一播放位置必然同一偏移（暂停冻结）：同一入参必然同一输出
-        let a = marquee_frame(input(true, false, false, true, Some(400.0), 7_777, 10_000));
-        let b = marquee_frame(input(true, false, false, true, Some(400.0), 7_777, 10_000));
+        let a = marquee_frame(input(false, false, true, Some(400.0), 7_777, 10_000));
+        let b = marquee_frame(input(false, false, true, Some(400.0), 7_777, 10_000));
         assert_eq!(a, b);
     }
 

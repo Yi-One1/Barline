@@ -220,10 +220,6 @@ impl LyricDir {
 pub struct LyricsConfig {
     pub enabled: bool,
     pub karaoke_sweep: bool,
-    /// 长歌词滚动（跑马灯，v1.1.2 新增；v1.1.4 改行时间窗口驱动 + 提前滚完）：
-    /// 歌词超宽时按行时间窗口线性滚动，比该行唱完提前滚到尾；
-    /// 关闭时行首截断（超宽部分不显示）。旧配置缺省即 true（#[serde(default)] 兜底）。
-    pub scroll: bool,
     pub online_enabled: bool,
     /// 歌词目录（v2.0.0）：**顺序 = 搜索优先级**（v2.0.0 G5 起可拖动排序）。
     /// 归一化保证：至少一个 `download`、且只有一个。
@@ -1153,18 +1149,24 @@ mod tests {
         assert_eq!(FilterMode::parse(" blacklist "), Some(FilterMode::Blacklist), "首尾空白可容忍");
     }
 
-    /// v1.1.2 向后兼容：旧配置没有 `lyrics.scroll` 字段 → 反序列化不报错且默认 true。
+    /// v2.4.0：旧配置里的 `lyrics.scroll` 字段已删除（长歌词滚动固定开启）。
+    ///
+    /// serde 默认忽略未知字段，旧 `config.json` 里残留的 `"scroll": false` 不会
+    /// 让加载失败，也不会再影响行为——这里把这个兼容口径钉住。
     #[test]
-    fn legacy_config_without_scroll_defaults_true() {
+    fn legacy_scroll_field_is_ignored_after_removal() {
         let mut cfg = Config::default();
-        cfg.lyrics.scroll = false; // 故意写非默认值再删掉字段，验证走 serde default
         let mut json = serde_json::to_value(&cfg).expect("序列化不应失败");
         json["lyrics"]
             .as_object_mut()
             .expect("lyrics 必须是对象")
-            .remove("scroll");
-        let back: Config = serde_json::from_value(json).expect("缺 scroll 字段不应报错");
-        assert!(back.lyrics.scroll, "旧配置缺省 scroll 必须为 true（默认开）");
+            .insert("scroll".into(), serde_json::json!(false));
+        cfg = serde_json::from_value(json).expect("残留 scroll 字段不应报错");
+        let again = serde_json::to_value(&cfg).expect("再次序列化不应失败");
+        assert!(
+            again["lyrics"].get("scroll").is_none(),
+            "新配置不应再写出 lyrics.scroll"
+        );
     }
 
     /// v1.7.0 向后兼容：旧配置没有 `lyrics.write_back` 字段 → 反序列化不报错且默认 true。
@@ -1355,7 +1357,7 @@ mod tests {
         assert!(!cfg.lyrics.enabled);
 
         // 其余字段全靠 `#[serde(default)]` 补齐，不能因缺字段而失败
-        assert_eq!(cfg.volume.step, 0.02);
+        assert_eq!(cfg.volume.step, 0.05, "v2.4.0 起默认步进 5%");
         assert!(cfg.hotkeys.play_pause.is_bound());
     }
 

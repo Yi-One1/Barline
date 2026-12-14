@@ -966,11 +966,6 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-sweep"><span class="track"></span><span class="knob"></span></label></div>
         </div>
         <div class="row" data-dep="lyrics">
-          <div><div class="label" data-i18n="lyrics.scroll">长歌词滚动</div>
-            <div class="desc" data-i18n="lyrics.scroll.desc">超宽时跟随演唱滚动；关闭则行首截断。</div></div>
-          <div class="right"><label class="switch"><input type="checkbox" id="lyrics-scroll"><span class="track"></span><span class="knob"></span></label></div>
-        </div>
-        <div class="row" data-dep="lyrics">
           <div><div class="label" data-i18n="lyrics.online">在线歌词</div>
             <div class="desc" data-i18n="lyrics.online.desc">lrclib 与网易云音乐并发查询，谁先返回可用结果用谁；8 秒内必有结论。</div></div>
           <div class="right"><label class="switch"><input type="checkbox" id="lyrics-online"><span class="track"></span><span class="knob"></span></label></div>
@@ -1040,8 +1035,8 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           <div><div class="label" data-i18n="volume.step">每次步进</div></div>
           <div class="right"><div class="seg" data-seg="volume-step" role="radiogroup" aria-label="每次步进">
             <button type="button" role="radio" aria-checked="false" data-value="0.01">1%</button>
-            <button type="button" role="radio" aria-checked="true" data-value="0.02">2%</button>
-            <button type="button" role="radio" aria-checked="false" data-value="0.05">5%</button>
+            <button type="button" role="radio" aria-checked="false" data-value="0.02">2%</button>
+            <button type="button" role="radio" aria-checked="true" data-value="0.05">5%</button>
             <button type="button" role="radio" aria-checked="false" data-value="0.1">10%</button>
           </div></div>
         </div>
@@ -1212,7 +1207,7 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
         <div class="row">
           <div class="field-main">
             <div class="label" data-i18n="storage.dir">数据目录</div>
-            <!-- v1.21.0（G3）：与「缓存位置」共用 .path —— 等宽、强调色、单行省略、悬停看全路径 -->
+            <!-- v1.21.0（G3）：与下方「缓存占用」路径共用 .path —— 等宽、强调色、单行省略、悬停看全路径 -->
             <button type="button" class="path" id="storage-dir" title="">—</button>
             <div class="desc" data-i18n="storage.dir.desc">默认在程序同级 data 文件夹；更改后重启生效，点路径打开目录。</div>
           </div>
@@ -1222,18 +1217,17 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           </div>
         </div>
         <div class="row">
-          <div><div class="label" data-i18n="lyrics.cache">歌词磁盘缓存</div>
-            <div class="desc" data-i18n="lyrics.cache.detail">命中的歌词按歌曲缓存在这里，命中就不再联网。单条 30 天过期，总量超过 5 MB 时自动删最旧的。这个文件夹可以安全删除——删掉后下次播放会重新查找并缓存；配置文件与已经保存到本地歌词目录的 .lrc 都不受影响。</div></div>
-        </div>
-        <div class="row">
+          <!-- v2.4.0：原「歌词磁盘缓存」「缓存位置」合并为「缓存占用」：
+               路径仍可点击打开；右侧只留「清空」，确认走应用内居中弹窗。
+               锚点 id 全保留（#lyrics-cache-dir / -usage / -clear），JS 只删了打开按钮。 -->
           <div class="field-main">
-            <div class="label" data-i18n="lyrics.cache.path">缓存位置</div>
+            <div class="label" data-i18n="lyrics.cache">缓存占用</div>
             <button type="button" class="path" id="lyrics-cache-dir" title="">—</button>
             <div class="desc" id="lyrics-cache-usage">—</div>
+            <div class="desc" data-i18n="lyrics.cache.detail">存的是命中歌曲的歌词和「查不到」记录；单条 30 天过期，总量超过 5 MB 时自动清理最旧的。</div>
           </div>
           <div class="right">
-            <button class="btn danger" id="lyrics-cache-clear" data-i18n="lyrics.cache.clear">清空缓存</button>
-            <button class="btn" id="lyrics-cache-open" data-i18n="lyrics.cache.open.hint">点击打开文件夹</button>
+            <button class="btn danger" id="lyrics-cache-clear" data-i18n="lyrics.cache.clear">清空</button>
           </div>
         </div>
         </div>
@@ -1335,6 +1329,19 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
   </div>
 </div>
 
+<!-- v2.4.0：清空缓存确认。走应用内居中弹窗——window.confirm 会贴在
+     WebView 顶部，不像软件自己的二次确认框。 -->
+<div class="modal-backdrop" id="lyrics-cache-confirm" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="lyrics-cache-confirm-title">
+    <h2 class="modal-title" id="lyrics-cache-confirm-title" data-i18n="lyrics.cache.clear.title"></h2>
+    <p class="modal-text" id="lyrics-cache-confirm-message" data-i18n="lyrics.cache.clear.confirm"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="lyrics-cache-cancel" data-i18n="common.cancel">取消</button>
+      <button type="button" class="btn danger" id="lyrics-cache-ok" data-i18n="lyrics.cache.clear">清空</button>
+    </div>
+  </div>
+</div>
+
 <!-- v2.4.0：窗口缩放热区。WebView2 覆盖整个客户区，父窗口收不到边缘命中；
      与标题栏拖动同一条路：页面 mousedown → Rust 原生缩放循环。 -->
 <div class="win-resize" data-edge="top-left"></div>
@@ -1363,7 +1370,7 @@ const I18N = {
     "reset.title": "恢复「{section}」默认设置？",
     "reset.msg.default": "只重置这一节，其它设置不受影响；恢复后立即生效。",
     "reset.msg.appearance": "会恢复小组件背景、透明度与显示位置，以及本窗口的主题和强调色。",
-    "reset.msg.lyrics": "会清空已添加的本地歌词目录，并恢复歌词开关、滚动与在线歌词选项。",
+    "reset.msg.lyrics": "会清空已添加的本地歌词目录，并恢复歌词开关与在线歌词选项。",
     "reset.msg.blacklist": "会清空黑名单与白名单，并把筛选方式恢复为黑名单；检测到的应用缓存保留。",
     "reset.msg.hotkeys": "会恢复全部默认按键，并立即重新注册。",
     "reset.msg.general": "会恢复开机自启动、界面语言、双击开关与关闭窗口行为；数据目录不变。",
@@ -1396,20 +1403,19 @@ const I18N = {
     "lyrics.enabled": "显示歌词",
     "lyrics.group.display": "歌词显示",
     "lyrics.sweep": "卡拉OK式歌词",
-    "lyrics.scroll": "长歌词滚动", "lyrics.scroll.desc": "超宽时跟随演唱滚动；关闭则行首截断。",
     "storage.dir": "数据目录", "storage.dir.desc": "默认在程序同级 data 文件夹；更改后重启生效，点路径打开目录。",
     "storage.browse": "更改", "storage.reset": "恢复默认", "storage.pending": "重启后生效",
     "lyrics.online": "在线歌词", "lyrics.online.desc": "lrclib 与网易云音乐并发查询，谁先返回可用结果用谁；8 秒内必有结论。",
     "lyrics.writeback": "自动下载歌词", "lyrics.writeback.desc": "只新建、不覆盖已有文件；保存到下方「歌词目录」的下载目录：{path}。",
     "lyrics.read_order": "歌词读取顺序", "lyrics.read_order.desc": "缓存优先：先读内存/磁盘缓存；本地优先：先按下方歌词目录顺序查找。",
     "lyrics.read_order.cache": "缓存歌词优先", "lyrics.read_order.local": "本地歌词优先",
-    "lyrics.cache": "歌词磁盘缓存", "lyrics.cache.path": "缓存位置", "lyrics.cache.open.hint": "点击打开文件夹",
-    "lyrics.cache.clear": "清空缓存",
+    "lyrics.cache": "缓存占用",
+    "lyrics.cache.clear": "清空",
+    "lyrics.cache.clear.title": "清空歌词缓存？",
     "lyrics.cache.clear.confirm": "清空歌词缓存？已缓存的歌词和「查不到」的记录都会删除，之后播放会重新联网查找。你自己保存的 .lrc 文件不受影响。",
-    "lyrics.cache.usage": "{files} 个文件 · {size}", "lyrics.cache.usage.more": "{files}+ 个文件 · {size}",
+    "lyrics.cache.usage": "当前占用 {size} · {files} 个文件", "lyrics.cache.usage.more": "当前占用 {size} · {files}+ 个文件",
     "lyrics.cache.scanning": "统计中…",
-    "lyrics.cache.desc": "可安全删除；不影响配置文件与本地 .lrc。",
-    "lyrics.cache.detail": "命中的歌词按歌曲缓存在这里，命中就不再联网。单条 30 天过期，总量超过 5 MB 时自动删最旧的。这个文件夹可以安全删除——删掉后下次播放会重新查找并缓存；配置文件与已经保存到本地歌词目录的 .lrc 都不受影响。",
+    "lyrics.cache.detail": "存的是命中歌曲的歌词和「查不到」记录；单条 30 天过期，总量超过 5 MB 时自动清理最旧的。",
     "lyrics.dirs": "歌词目录", "lyrics.dirs.add": "添加", "lyrics.dirs.change": "更改", "lyrics.dirs.desc": "顺序即搜索优先级：本地目录只读，下载目录存本软件下载的歌词。点击路径可打开目录。", "lyrics.dirs.empty": "还没有添加目录",
     "lyrics.dirs.local": "本地", "lyrics.dirs.local.desc": "你自己的歌词目录，程序只读取，绝不写入",
     "lyrics.dirs.download": "下载", "lyrics.dirs.download.desc": "本软件下载的歌词存放处（全局唯一）",
@@ -1511,7 +1517,7 @@ const I18N = {
     "reset.title": "Reset “{section}” to defaults?",
     "reset.msg.default": "Only this section is reset; everything else stays as is. Changes apply immediately.",
     "reset.msg.appearance": "This restores the widget background, opacity and monitor, plus this window's theme and accent color.",
-    "reset.msg.lyrics": "This clears added local lyric folders and restores the lyric toggles, scrolling and online options.",
+    "reset.msg.lyrics": "This clears added local lyric folders and restores the lyric and online options.",
     "reset.msg.blacklist": "This clears both lists and sets the filter mode back to blacklist; the detected-app cache is kept.",
     "reset.msg.hotkeys": "This restores all default key bindings and re-registers them immediately.",
     "reset.msg.general": "This restores autostart, language, double-click and the close behaviour; the data folder is unchanged.",
@@ -1544,20 +1550,19 @@ const I18N = {
     "lyrics.enabled": "Show lyrics",
     "lyrics.group.display": "Lyrics display",
     "lyrics.sweep": "Karaoke-style lyrics",
-    "lyrics.scroll": "Scroll long lines", "lyrics.scroll.desc": "Scrolls overflowing lyrics with the singing; off = cut at the start.",
     "storage.dir": "Data folder", "storage.dir.desc": "Defaults to a data folder next to the program; applies after restart, click the path to open it.",
     "storage.browse": "Change", "storage.reset": "Reset", "storage.pending": "applies after restart",
     "lyrics.online": "Online lyrics", "lyrics.online.desc": "Queries lrclib and NetEase Cloud Music in parallel; the first usable result wins, with an 8-second cap.",
     "lyrics.writeback": "Auto-download lyrics", "lyrics.writeback.desc": "New files only — never overwrites; saved to the Download folder under Lyric folders: {path}.",
     "lyrics.read_order": "Lyric lookup order", "lyrics.read_order.desc": "Cache first: memory/disk before lyric folders. Local first: lyric folders before the cache; folder order is the list below.",
     "lyrics.read_order.cache": "Cache-first", "lyrics.read_order.local": "Local-first",
-    "lyrics.cache": "Lyric disk cache", "lyrics.cache.path": "Cache folder", "lyrics.cache.open.hint": "Click to open the folder",
-    "lyrics.cache.clear": "Clear cache",
+    "lyrics.cache": "Cache usage",
+    "lyrics.cache.clear": "Clear",
+    "lyrics.cache.clear.title": "Clear the lyric cache?",
     "lyrics.cache.clear.confirm": "Clear the lyric cache? Cached lyrics and \"not found\" records will be deleted; playback will look them up online again. Your own .lrc files are not affected.",
-    "lyrics.cache.usage": "{files} files · {size}", "lyrics.cache.usage.more": "{files}+ files · {size}",
+    "lyrics.cache.usage": "Currently using {size} · {files} files", "lyrics.cache.usage.more": "Currently using {size} · {files}+ files",
     "lyrics.cache.scanning": "Counting…",
-    "lyrics.cache.desc": "Safe to delete; config and local .lrc files are unaffected.",
-    "lyrics.cache.detail": "Matched lyrics are cached here per track, so a hit needs no network. Entries expire after 30 days, and the oldest are pruned beyond 5 MB. This folder is safe to delete — the next play simply looks up and caches again; your config and the .lrc files saved into your local lyric folder are unaffected.",
+    "lyrics.cache.detail": "Stores lyrics for matched tracks and \"not found\" records. Entries expire after 30 days; the oldest are pruned beyond 5 MB.",
     "lyrics.dirs": "Lyric folders", "lyrics.dirs.add": "Add", "lyrics.dirs.change": "Change", "lyrics.dirs.desc": "Order is search priority: local folders are read-only, the download folder stores lyrics fetched by the app. Click a path to open it.", "lyrics.dirs.empty": "No folders yet",
     "lyrics.dirs.local": "Local", "lyrics.dirs.local.desc": "Your own lyric folder. Read-only: the app never writes here",
     "lyrics.dirs.download": "Download", "lyrics.dirs.download.desc": "Where the app saves fetched lyrics (exactly one)",
@@ -2149,6 +2154,26 @@ function requestReset(group) {
   document.getElementById("reset-ok").focus();
 }
 
+/* v2.4.0：清空缓存确认改成应用内居中弹窗（.modal-backdrop 自身就是
+   flex 居中；window.confirm 会贴在 WebView 顶部）。焦点回来后不丢位置。 */
+let cacheConfirmReturnFocus = null;
+
+function closeCacheConfirm() {
+  const modal = document.getElementById("lyrics-cache-confirm");
+  if (modal) modal.hidden = true;
+  const back = cacheConfirmReturnFocus;
+  cacheConfirmReturnFocus = null;
+  if (back && back.isConnected) back.focus();
+}
+
+function openCacheConfirm() {
+  const modal = document.getElementById("lyrics-cache-confirm");
+  if (!modal) return;
+  cacheConfirmReturnFocus = document.activeElement;
+  modal.hidden = false;
+  document.getElementById("lyrics-cache-ok").focus();
+}
+
 function syncResetButtons() {
   const at = (state && state.atDefaults) || {};
   document.querySelectorAll("[data-reset]").forEach((btn) => {
@@ -2500,6 +2525,17 @@ document.getElementById("quit-confirm").addEventListener("click", (e) => {
   if (e.target === e.currentTarget) closeQuitConfirm();
 });
 
+/* v2.4.0：清空歌词缓存的确认框（居中弹窗，替换 window.confirm） */
+document.getElementById("lyrics-cache-clear").addEventListener("click", openCacheConfirm);
+document.getElementById("lyrics-cache-cancel").addEventListener("click", closeCacheConfirm);
+document.getElementById("lyrics-cache-ok").addEventListener("click", () => {
+  closeCacheConfirm();
+  post({ type: "action", payload: "lyricsCacheClear" });
+});
+document.getElementById("lyrics-cache-confirm").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) closeCacheConfirm();
+});
+
 /* ---------------- 快捷键文本化 ---------------- */
 function bindingText(b) {
   if (!b || !b.vk) return "—";
@@ -2598,7 +2634,6 @@ function render() {
   // 歌词
   document.getElementById("lyrics-enabled").checked = c.lyrics.enabled;
   document.getElementById("lyrics-sweep").checked = c.lyrics.karaoke_sweep;
-  document.getElementById("lyrics-scroll").checked = c.lyrics.scroll;
   document.getElementById("lyrics-online").checked = c.lyrics.online_enabled;
   document.getElementById("lyrics-writeback").checked = c.lyrics.write_back;
   setSegValue("lyrics-read-order", c.lyrics.local_first ? "local" : "cache");
@@ -2824,7 +2859,7 @@ function finishDirDrag(commit) {
 }
 
 /* ---------------- 歌词联动置灰（v1.1.22） ----------------
-   「显示歌词」关闭后，卡拉OK式歌词 / 长歌词滚动 / 在线歌词 / 本地歌词目录全部失去意义：
+   「显示歌词」关闭后，卡拉OK式歌词 / 在线歌词 / 本地歌词目录全部失去意义：
    统一置灰（.dimmed）+ 写 disabled 属性挡住交互。
    主开关 #lyrics-enabled 自己**不**置灰——否则用户没法再打开。
    纯视觉函数，可重复调用（幂等），状态推送与用户点击后各调一次。 */
@@ -2837,7 +2872,7 @@ function syncLyricsDeps() {
     el.classList.toggle("dimmed", !on);
   });
 
-  ["lyrics-sweep", "lyrics-scroll", "lyrics-online", "lyrics-writeback"].forEach((id) => {
+  ["lyrics-sweep", "lyrics-online", "lyrics-writeback"].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.disabled = !on;
   });
@@ -3006,6 +3041,12 @@ document.addEventListener("keydown", (e) => {
     closeQuitConfirm();
     return;
   }
+  const cache = document.getElementById("lyrics-cache-confirm");
+  if (cache && !cache.hidden) {
+    e.preventDefault();
+    closeCacheConfirm();
+    return;
+  }
   e.preventDefault();
   post({ type: "action", payload: "windowClose" });
 });
@@ -3129,7 +3170,6 @@ document.getElementById("bg-idle-alpha").addEventListener("input", (e) => {
 bind("monitor", "appearance.monitor_index", "int");
 bind("lyrics-enabled", "lyrics.enabled", "bool");
 bind("lyrics-sweep", "lyrics.karaoke_sweep", "bool");
-bind("lyrics-scroll", "lyrics.scroll", "bool");
 bind("lyrics-online", "lyrics.online_enabled", "bool");
 bind("lyrics-writeback", "lyrics.write_back", "bool");
 // 歌词读取顺序走上面的两档分段控件，不再用开关。
@@ -3186,9 +3226,8 @@ window.addEventListener("focus", autoCheckForUpdates);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) autoCheckForUpdates();
 });
-// v1.8.0 / R2：打开歌词缓存目录（路径点击与按钮同一个动作）
+// v1.8.0 / R2：打开歌词缓存目录（合并成「缓存占用」后只剩路径可点）
 document.getElementById("lyrics-cache-dir").addEventListener("click", () => post({ type: "action", payload: "openLyricsCacheDir" }));
-document.getElementById("lyrics-cache-open").addEventListener("click", () => post({ type: "action", payload: "openLyricsCacheDir" }));
 
 /* ---------------- 媒体筛选控件事件（v1.9.0 / G7 → v1.22.0 简化） ----------------
    手动输入进程名已删除（v1.22.0）：加名单只走「检测到的应用」行；
@@ -3200,11 +3239,6 @@ document.getElementById("filter-clear").addEventListener("click", () => {
 /* 切换控件：点击只发 media.mode，重推 state 后 renderFilterList() 整页重画
    （高亮、标题、说明、列表、检测行的按钮文案全跟着变）。 */
 segNav(document.getElementById("filter-mode-seg"), "button[data-mode]", (btn) => set("media.mode", btn.dataset.mode));
-/* v1.11.0：清空歌词缓存。确认走 window.confirm（与黑名单清空同款，不新增弹窗样式）。
-   清完由 Rust 回推 cacheStats 覆盖上面的统计数字，这里不做本地清零。 */
-document.getElementById("lyrics-cache-clear").addEventListener("click", () => {
-  if (confirm(t("lyrics.cache.clear.confirm"))) post({ type: "action", payload: "lyricsCacheClear" });
-});
 document.getElementById("detected-refresh").addEventListener("click", requestDetect);
 
 /* ---------------- 自绘标题栏的窗口按钮（G1） ----------------

@@ -381,8 +381,6 @@ impl Default for LyricsConfig {
         Self {
             enabled: true,
             karaoke_sweep: true,
-            // v1.1.2：长歌词滚动（跑马灯），默认开
-            scroll: true,
             online_enabled: true,
             // v2.0.0：默认只有一条「下载目录」，路径留空 = 跟随数据目录
             // （`<数据目录>\lyrics`）。不预置 `<exe>\lyrics`——那个位置已废弃。
@@ -404,7 +402,8 @@ impl Default for VolumeConfig {
             // v2.2.0（用户裁决）：新装 / 恢复默认都优先「当前播放器」。
             // 找不到可接管的会话时滚轮不动作，不会误调系统音量。
             scope: VolumeScope::CurrentPlayer,
-            step: 0.02,
+            // v2.4.0：默认步进从 2% 调到 5%（仅新装 / 恢复默认；已存配置不动）。
+            step: 0.05,
         }
     }
 }

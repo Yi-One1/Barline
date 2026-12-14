@@ -802,7 +802,7 @@ mod tests {
     /// ① **JS 不拼路径**：页面里不许出现 `"lyrics-cache"` 这个**完整字符串字面量**
     ///    （元素 id 是 `lyrics-cache-dir` 之类，语义是 DOM 锚点，不是路径片段）；
     /// ② **动态占用文本不许带 `data-i18n`**：否则 `render()` 会把它打回
-    ///    `{files} 个文件 · {size}` 模板串；
+    ///    `当前占用 {size} · {files} 个文件` 模板串；
     /// ③ **零轮询**：统计只在用户进入通用分区时那一次，页面里除 toast 之外
     ///    不许有任何超时 / 间隔定时器。
     /// v1.19.0（需求 10）：歌词磁盘缓存卡片**并入「通用-数据目录」卡片**。
@@ -839,6 +839,88 @@ mod tests {
             dir_at < cache_at,
             "顺序应为「数据目录在上、缓存信息在下」"
         );
+    }
+
+    /// **v2.4.0**：「歌词磁盘缓存」+「缓存位置」合并为「缓存占用」。
+    ///
+    /// ① 标题与说明词条：小字必须同时讲清「当前占用 / 存了什么 / 多久过期 /
+    ///    多大自动清」，动态占用仍走不带 `data-i18n` 的 `#lyrics-cache-usage`；
+    /// ② 右侧只留一个「清空」按钮，`#lyrics-cache-open` 已删除；路径仍可点开；
+    /// ③ 清空确认走应用内居中弹窗（`.modal-backdrop`），不再用 `window.confirm`。
+    #[test]
+    fn cache_usage_row_merges_path_and_has_one_clear_button() {
+        let general = section_of(INDEX_HTML, "group-general");
+        assert!(
+            general.contains("data-i18n=\"lyrics.cache\">缓存占用"),
+            "合并后的标题必须是「缓存占用」"
+        );
+        assert!(
+            !INDEX_HTML.contains("id=\"lyrics-cache-open\""),
+            "「打开文件夹」按钮必须删除（路径本身可点开）"
+        );
+        assert!(
+            !INDEX_HTML.contains("lyrics.cache.open.hint"),
+            "「打开文件夹」词条应一起删除"
+        );
+        assert!(
+            general.contains("id=\"lyrics-cache-dir\""),
+            "路径锚点必须保留：点路径仍是打开缓存目录的唯一入口"
+        );
+        // 动态占用文本不许挂 data-i18n，否则 render() 会打回模板串
+        let usage_at = general.find("id=\"lyrics-cache-usage\"").expect("缺占用量锚点");
+        let tag_start = general[..usage_at].rfind('<').expect("找不到占用元素的起始标签");
+        let tag_end = usage_at + general[usage_at..].find('>').expect("占用元素没有闭合 >");
+        let tag = &general[tag_start..=tag_end];
+        assert!(!tag.contains("data-i18n"), "占用数字必须由 JS 填，不能挂词条");
+
+        // 小字覆盖四件事：当前占用 / 存了什么 / 30 天 / 5 MB
+        for needle in ["当前占用 {size}", "「查不到」记录", "30 天", "5 MB"] {
+            assert!(INDEX_HTML.contains(needle), "缓存说明缺信息：{needle}");
+        }
+        for needle in ["Currently using {size}", "30 days", "5 MB"] {
+            assert!(INDEX_HTML.contains(needle), "英文缓存说明缺信息：{needle}");
+        }
+
+        // 清空确认：应用内居中弹窗，不是 window.confirm
+        assert!(
+            INDEX_HTML.contains("id=\"lyrics-cache-confirm\""),
+            "缺清空缓存的居中确认弹窗"
+        );
+        assert!(
+            INDEX_HTML.contains("class=\"modal-backdrop\" id=\"lyrics-cache-confirm\""),
+            "确认弹窗必须复用居中的 .modal-backdrop"
+        );
+        assert!(
+            !INDEX_HTML.contains("confirm(t(\"lyrics.cache.clear.confirm\"))"),
+            "清空缓存不许再用 window.confirm（它会贴在页面顶部）"
+        );
+        assert!(
+            INDEX_HTML.contains("openCacheConfirm"),
+            "清空按钮必须接到应用内确认框"
+        );
+    }
+
+    /// **v2.4.0**：长歌词滚动设置项已删除，行为固定开启。
+    ///
+    /// 控件、词条、`bind` 调用、配置键任一个复活都会让用户以为还能关。
+    /// 反向确认相邻的歌词开关没有被误删。
+    #[test]
+    fn lyrics_scroll_setting_is_gone_and_locked_on() {
+        for needle in [
+            "id=\"lyrics-scroll\"",
+            "lyrics.scroll",
+            "长歌词滚动",
+            "Scroll long lines",
+            "lyrics-scroll",
+        ] {
+            assert!(
+                !INDEX_HTML.contains(needle),
+                "设置页仍残留已删除的「长歌词滚动」痕迹：{needle}"
+            );
+        }
+        for keep in ["id=\"lyrics-sweep\"", "id=\"lyrics-online\"", "id=\"lyrics-writeback\""] {
+            assert!(INDEX_HTML.contains(keep), "误删了歌词页的 {keep}");
+        }
     }
 
     /// v1.19.0（需求 9）：本地歌词默认目录（`<exe 同级>\lyrics`）在设置页可见、可打开，
