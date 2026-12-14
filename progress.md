@@ -46,7 +46,7 @@
 
 - 本地 `dist\` 文件名：`曲栏Barline-v2.3.2-setup.exe` / `曲栏Barline-v2.3.2-portable.exe`；上传 GitHub 后中文前缀会被过滤为上面的主资产名。
 - 本地 SHA-256 已记录；GitHub Release 资产 digest 已核对一致（小写形式）。
-- 发布材料：`dist\RELEASE-NOTES-v2.3.2.md`；手动兜底步骤：`dist\GITHUB-RELEASE-HOWTO-v2.3.2.md`。
+- 发布材料：`dist\RELEASE-NOTES-v2.3.2.md`；手动兜底步骤：`dist\GITHUB-RELEASE-HOWTO-v2.3.2.md`；清理材料：`dist\CLEANUP-MANIFEST-v2.3.2.txt` / `dist\CLEANUP-REPORT-v2.3.2.txt`。
 - **已发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.3.2>（2026-12-14，非 Draft；两个资产已上传，GitHub digest 与上表一致）。
 
 ### 1.3 v2.3.1 基线（已发布）
@@ -125,7 +125,8 @@
 - [x] 打包 v2.3.2 setup / portable 并放 `dist\`；v2.3.1 移入 `dist\历史版本\`。
 - [x] 仓库体检、提交并推送 `main`；创建并推送 tag `v2.3.2`（指向 `0bf00d6`）。
 - [x] GitHub Release 创建并上传两个资产；GitHub digest 与本地一致。
-- [ ] 清理清单已生成：`dist\CLEANUP-MANIFEST-v2.3.2.txt`；等用户确认后删除 A 部分 14 项（约 54.9 MiB）。
+- [x] 清理已执行：A 部分 14 项全部删除，共 57,596,814 字节；`dist\CLEANUP-REPORT-v2.3.2.txt` 已回填。
+- [x] 用户手动删除未跟踪截图 `assets\screenshots\PixPin_2026-12-14_01-07-16.png`；工作区干净。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
