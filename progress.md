@@ -1,6 +1,6 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
-> 最后更新：2026-12-15 ｜ 当前分支：`main` ｜ 当前版本：**v2.4.0**
+> 最后更新：2026-12-15 ｜ 当前分支：`main` ｜ 当前版本：**v2.5.0**
 > 新对话先读本文件，再执行 `git status` / `git log --oneline -8` 核对现场；文档与源码冲突时，以源码、测试和 `git` 记录为准。
 
 ## 0. 项目速览
@@ -17,48 +17,42 @@
 
 ## 1. 当前状态
 
-### 1.1 v2.4.0 本轮改动（已完成、已验收）
+### 1.1 v2.5.0 本轮改动（已提交，待验收）
 
 | 组 | 提交 | 核心改动 |
 | --- | --- | --- |
-| G1 | `2538266` | 设置窗口四边 / 四角拖拽缩放；页头按钮与分段控件不再压缩换行。 |
-| G2 | `bc09c25` | 「缓存占用」合并行；删除「长歌词滚动」设置；「每次步进」默认 5%。 |
-| G3 | `70f3335` | 任务栏播控三键悬停轻微放大（1.08 / 120ms / 160ms）。 |
-| 文案 | `458be97` | 清空缓存弹窗标题与正文不重复；DATA-STORAGE 补字段说明。 |
+| G1 | `77cbca3` | 版本升 2.5.0；安装包 / 便携 zip 文件名带 `x64`；便携版改为 zip，根目录三文件并在构建时解压回读校验。 |
+| G2 | `d114b49` | 更新器只认 `Barline-v<版本>-x64-setup.exe`；删除未使用的旧别名函数；页面与桥接样例同步，新增旧名拒绝测试。 |
 
-六项需求对应关系：
+两项需求对应关系：
 
-1. **窗口缩放**：页面八块透明热区（四边 6px、四角 12px）按下时发 `windowResizeStart:<edge>`，Rust 侧 `begin_resize()` 映射 `HT*` 后发 `WM_NCLBUTTONDOWN`，交给系统原生缩放 / Aero Snap。最小 720×520；最大化时页面加 `window-maximized` 隐藏热区，Rust 侧再用 `IsZoomed` 兜底。
-2. **按钮不换行**：`.btn` / `.seg button` 加 `flex: 0 0 auto; white-space: nowrap`，修掉媒体筛选页头「恢复默认设置」在窄窗口断成两行；六个页头与音量分段一并覆盖。
-3. **缓存占用**：原「歌词磁盘缓存」「缓存位置」合并为一行；路径仍可点开，动态占用行为「当前占用 x MB · n 个文件」，静态说明写清「存了什么 / 30 天过期 / 超 5 MB 清最旧」；右侧只留「清空」，确认改为应用内居中 `.modal-backdrop` 弹窗。
-4. **长歌词滚动**：设置项删除，行为固定开启；`lyrics.scroll` 字段、前端控件、i18n、bridge 分支、`marquee_frame` 的 `enabled` 入参全部删除；旧配置里的 `scroll` 由 serde 忽略、新配置不再写出。
-5. **每次步进**：`volume.step` 默认 `0.02 → 0.05`；**只改新装 / 恢复默认**，已有配置保留原值，不做迁移（用户拍板）。
-6. **三键悬停**：`Interaction::button_hover: [f32; 3]` 在 16ms 帧内线性推进（进 120ms / 出 160ms），`ButtonVisual::hover_t` 只放大绘制（1.0 → 1.08）；28×28 命中区不变，按下 0.94 优先；动画结束 `animating=false` 停表。
+1. **打包命名**：本地输出 `曲栏Barline-v2.5.0-x64-setup.exe` / `曲栏Barline-v2.5.0-x64-portable.zip`；上传 GitHub 后中文前缀被过滤为 `Barline-v2.5.0-x64-setup.exe` / `Barline-v2.5.0-x64-portable.zip`。NSIS 用 `${ARCH}` 占位，`build.ps1` 传 `/DARCH=x64`，以后加架构只改一处。
+2. **便携 zip**：根目录只放 `barline.exe`、`README.txt`、`LICENSE.txt`，不套文件夹；README 由 `installer/portable-README.txt` 生成并替换版本号；打包后用 `Expand-Archive` 回读校验条目，缺一项即失败。
+3. **更新器**：`asset_name()` 与页面 `setupName` 都只生成新名；`legacy_asset_name()` 已删除；`validate_request()` 对旧名 URL 直接拒绝。v2.5.0 发布时额外上传一份旧名 `Barline-v2.5.0-setup.exe`，仅供 v2.4.0 及更早安装版过渡，之后不再发布旧名。
 
 ### 1.2 关键决策及理由
 
-- **拖边为什么走页面热区**：WebView2 子窗口覆盖整个客户区，父窗口运行期收不到边缘的 `WM_NCHITTEST`；标题栏拖动早已改成页面 `mousedown → begin_drag()`，缩放沿用同一条桥接最稳。未采用「给 WebView2 子窗口 `SetWindowSubclass` 返回 `HTTRANSPARENT`」（碰 Chromium 内部窗口，偏脆）和「inset WebView2 bounds」（页面四周会露出 6px 底色带）。
-- **按钮换行**：`min-width: 168px` + `flex-shrink: 1` 的 `.right` 会在窄窗口压扁按钮，中文两行、英文更糟；`nowrap` 比调宽度更直接，也覆盖其它页头与分段。
-- **缓存合并**：一行承载「路径 + 占用 + 规则 + 清空」，信息密度与 Win11 存储页一致；动态占用行不带 `data-i18n`，避免语言切换把实时数字冲掉。系统 `window.confirm` 固定贴窗口顶部，改用现有 `.modal-backdrop` 居中弹窗。
-- **删长歌词滚动**：选择彻底删除而非保留死开关；配置格式不变，旧字段 serde 忽略，避免「开关没了、字段还在」的半状态。
-- **步进只改默认**：用户明确选择不迁移，老配置继续 2%，避免升级时静默改用户设置；验收时用「恢复默认」或手点 5% 验证。
-- **悬停参数**：1.08 是「能感知但不抢眼」的折中；120ms 进入比退出快，符合按钮反馈惯例；只改绘制不改命中，避免边缘点击失效；结束即停表，保持空闲 CPU≈0。
-- **版本判定**：新增窗口缩放与悬停反馈、删除一个设置项，配置格式未变 → **MINOR**，`v2.3.2 → v2.4.0`。
+- **架构标识写死 x64**：当前只出 x64 包，没有 arm64 构建链；NSIS 与脚本保留 `ARCH` 变量，避免以后改架构时满仓库替换。
+- **便携版用 zip 而不是单 exe**：主流 portable 包都是「exe + README + LICENSE，解压即用」；单 exe 放不下许可与使用说明，也容易被误认为安装器。zip 根目录不套文件夹，解压后直接看到 `barline.exe`。
+- **更新器只认新名**：旧名兼容只放在 Release 资产层，不写进客户端匹配逻辑；否则新代码会长期背两条命名规则。旧名只本次上传一次，Release Notes 与 README 都写明一次性。
+- **校验方式不变**：继续用 GitHub 资产 `digest`，缺失才回退同名 `.sha256`；不额外生成校验文件。
+- **版本判定**：发布命名与更新资产名变更、无配置格式变化 → **MINOR**，`v2.4.0 → v2.5.0`（用户确认）。
 
-### 1.3 发布资产（v2.4.0）
+### 1.3 发布资产（v2.5.0，已打包待发布）
 
 | 资产 | 字节 | SHA-256 |
 | --- | ---: | --- |
-| `Barline-v2.4.0-setup.exe`（主安装包） | 623,502 | `1F6A0545FC1150C8E33A9CE21E75C60F763AF02272228DF4A669269C5C0A886D` |
-| `Barline-v2.4.0-portable.exe`（便携版） | 1,410,048 | `4EED0AD35BBB0AEB37606C04DA025E8216733DF04186101E00C6C01A9ABBBA0D` |
+| `Barline-v2.5.0-x64-setup.exe`（主安装包） | 623,495 | `6492A7A8B3A5C81A36AFF99CD76A522F828AFF528D2090C4C8929F7BBB18B41B` |
+| `Barline-v2.5.0-x64-portable.zip`（便携版） | 583,824 | `954340404DC9F2B5857D0403DF9600E546E5D5706A7A1D76CB586CCFB2505623` |
 
-- 本地 `dist\` 文件名：`曲栏Barline-v2.4.0-setup.exe` / `曲栏Barline-v2.4.0-portable.exe`；上传 GitHub 后中文前缀被过滤为上面的主资产名。
-- GitHub Release 资产 digest 已核对，与本地 SHA-256 一致（小写形式）。
-- 发布材料：`dist\RELEASE-NOTES-v2.4.0.md`；清理材料：`dist\CLEANUP-MANIFEST-v2.4.0.txt` / `dist\CLEANUP-REPORT-v2.4.0.txt`；v2.3.2 的安装包与发布材料已移入 `dist\历史版本\`。
-- **已发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.4.0>（2026-12-15，非 Draft、非 Pre-release；两个资产已上传）。
+- 本地文件名：`曲栏Barline-v2.5.0-x64-setup.exe` / `曲栏Barline-v2.5.0-x64-portable.zip`，当前在 `target\nsis\`；验收通过后再复制到 `dist\`。
+- zip 根目录实测：`barline.exe`（1,410,048）、`README.txt`（1,286）、`LICENSE.txt`（1,063），无文件夹。
+- setup 的 FileVersion / ProductVersion 均为 `2.5.0`。
+- 一次性旧名兼容包尚未生成：发布时把同一份 setup 复制为 `dist\曲栏Barline-v2.5.0-setup.exe`，GitHub 过滤后为 `Barline-v2.5.0-setup.exe`；只此一次。
 
 ### 1.4 历史版本
 
+- `v2.4.0`（2026-12-15）：窗口拖边缩放、缓存占用合并、删除长歌词滚动开关、步进默认 5%、播控三键悬停；提交 `05e7d7a`，Release 已发布。
 - `v2.3.2`（2026-12-14）：预览启动器换 PowerShell、开关光标语义、恢复默认按钮对齐 BarWright。发布页 <https://github.com/Yi-One1/Barline/releases/tag/v2.3.2>。
 - `v2.3.1`（2026-12-12）：设置页 Fluent 布局精修，新增设计系统文档与验收单。
 - `v2.3.0`（2026-12-12）：Fluent 字体统一、小组件两行文字与 32px 封面同高。
@@ -103,7 +97,7 @@
 - 不写回已删除的 `config.window`、`accent_source`、`accent_custom`、`LyricsConfig.mode`、`general.widget_hidden`、`lyrics.local_dirs`、`volume.hud_ms`、`lyrics.scroll`。
 - 不把 `<exe 同级>\lyrics` 当默认歌词目录：v2.0.0 起彻底废弃，不读不写不主动删。
 - 菜单不用系统原生 `TrackPopupMenuEx`，不自建 `PeekMessage` 模态循环；滚轮低级钩子必须独立线程。
-- 打包不再生成 `.sha256`；发布主资产是 `-setup.exe` 与 `-portable.exe`；v2.3.0 起不再生成 `_setup` 旧版兼容别名。
+- 打包不再生成 `.sha256`；安装资产是 `-x64-setup.exe`，便携资产是 `-x64-portable.zip`；旧名只在 v2.5.0 一次性发布，之后不再生成 `_setup` 或旧名别名。
 - 不把音量 HUD 改回「复用整条进度条」；不为未知播放器做品牌名自动猜测。
 - 不写死 Electron 托盘图标 id；不模拟点击托盘图标；不恢复 `second-instance` 重启自身。
 - 不恢复「媒体筛选 → 筛选方式」下两段模式说明小字。
@@ -121,15 +115,15 @@
 
 ## 3. 未完成待办
 
-### 3.1 本次收尾（v2.4.0）
+### 3.1 本次收尾（v2.5.0）
 
-- [x] 升版本 `v2.4.0`（`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi` / README / 现行文档）。
-- [x] 全量 `-Task test` + `-Task clippy`：**882 passed / 0 failed / 1 ignored**，clippy 0 警告。
-- [x] 文档收尾提交：`05e7d7a`（`progress.md` / `README.md` / `CHANGELOG.md` / `docs/UI-ACCEPTANCE.md` / `docs/ARCHITECTURE.md` / `docs/PRD.md` / `docs/DATA-STORAGE.md`）。
-- [x] 仓库体检、提交并推送 `main`（`9041185..05e7d7a`）。
-- [x] 打包 v2.4.0 setup / portable 并放 `dist\`；v2.3.2 安装包与发布材料移入 `dist\历史版本\`。
-- [x] 创建并推送 tag `v2.4.0`（指向 `05e7d7a`），GitHub Release 上传两个资产并核对 digest。
-- [x] 清理已执行（A+C）：A 部分 18 组（含 31 个空目录）与 C 部分 4 项全部删除，共 2,110,171,779 字节；`dist\CLEANUP-REPORT-v2.4.0.txt` 已生成。
+- [x] 升版本 `v2.5.0`（`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi` / README / 现行文档）。
+- [x] G1 打包命名与便携 zip：提交 `77cbca3`。
+- [x] G2 更新器只认新资产名：提交 `d114b49`。
+- [x] 全量 `-Task test` + `-Task clippy`：**884 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- [x] `-Task package` 实测：setup `623,495` 字节、便携 zip `583,824` 字节；zip 根目录三文件校验通过。
+- [ ] 用户验收（本地文件名、zip 内容、更新器命名）。
+- [ ] 验收后收尾：复制到 `dist\`、生成一次性旧名兼容包、推送 `main`、tag `v2.5.0`、Release（两个新名资产 + 旧名 setup）、清理；具体按用户安排执行。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
@@ -153,7 +147,8 @@
 
 - 单测覆盖纯逻辑：布局、主题/亮度状态机、歌词清洗与择优、配置迁移、SMTC 分层节奏/退避/锚点、perf 阈值、全屏判定、限流器、抓屏统计、心跳门控、更新校验、菜单几何与动画契约、歌词目录归一化/迁移/索引缓存、音量范围/别名归一化、未知播放器识别判据、封面单击立即派发、Electron 托盘消息常量、字体令牌/字号梯度/胶囊光学居中/小组件对齐、页头与控件几何、四档 DPI 排版。
 - v2.4.0 追加：拖边热区到 `HT*` 映射、`windowResizeStart` 源码锁、按钮 `nowrap` 契约、缓存占用行只有「清空」、长歌词滚动设置消失且旧字段被忽略、步进默认 5%、三键 hover 缩放的进入/退出/切换/停表真值表。
-- 当前基线 **882 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- v2.5.0 追加：打包名与便携 zip 三文件契约（NSIS `${ARCH}`、`build.ps1` 的 `/DARCH=x64`、setup/zip 名、解压回读条目）、更新器新资产名、旧资产名 URL 必须拒绝。
+- 当前基线 **884 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - 渲染像素、真实热键、卡顿体感必须用户真机看；截图需先征得同意。
 - 每组交付前自己跑 `-Task test` / `-Task clippy` 并读汇总，不信自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时正常跳过。
@@ -181,8 +176,8 @@
 
 - **现行文档（与当前实现同步）**：`README.md`、`CHANGELOG.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DATA-STORAGE.md`、本文件。
 - **设计选型**：`docs/DESIGN-SYSTEMS.md` 只回答“该用哪套设计系统”，具体值以对应官方文档为准；本项目已登记的选型与例外见 `PROJECT-DESIGN.md`。
-- **2026-12-15 文档检查**：`PROJECT-DESIGN.md`、`docs/DESIGN-SYSTEMS.md` 未受 v2.4.0 影响，已检查、无需修改；`assets/screenshots/` 两张 README 截图只含程序界面与示例歌曲信息，无本地绝对路径、个人信息或 Token；历史归档文档不随现行实现同步。
-- **验收记录**：`docs/UI-ACCEPTANCE.md`，v2.4.0 六项于 2026-12-15 由用户验收通过。
+- **2026-12-15 文档检查**：`PROJECT-DESIGN.md`、`docs/DESIGN-SYSTEMS.md` 未受 v2.5.0 影响，已检查、无需修改；`assets/screenshots/` 两张 README 截图只含程序界面与示例歌曲信息，无本地绝对路径、个人信息或 Token；历史归档文档不随现行实现同步。
+- **验收记录**：`docs/UI-ACCEPTANCE.md`，v2.4.0 六项于 2026-12-15 由用户验收通过；v2.5.0 仅打包命名与更新器变更，无界面验收项。
 - **历史归档（只作追溯，不与现行实现同步）**：`docs/ARCH-G7-*`、`docs/PRD-G7-*`、`docs/ARCH-v1.8.0-*`、`docs/PRD-v1.8.0-*`、`docs/M1–M4-REPORT.md`、`docs/QA-M*-REPORT.md`、`docs/TASKS.md`、`docs/spike-taskbar-child-2026-11-22.md`、`docs/class-diagram.mermaid`、`docs/sequence-diagram.mermaid`。
 - 历史文档若与现行实现冲突，以现行文档和源码为准；不要按旧报告回滚。
 

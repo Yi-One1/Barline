@@ -19,7 +19,7 @@
 
 更新
 ----
-便携版不自动替换。到 https://github.com/Yi-One1/Barline/releases 下载新版 zip，退出旧版后覆盖 barline.exe 即可；config.json 与 data\ 会保留。
+便携版不自动替换。到 https://github.com/Yi-One1/Barline/releases 下载新版 zip，退出旧版后解压覆盖即可；config.json 与 data\ 会保留。
 
 卸载
 ----
