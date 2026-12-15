@@ -10,16 +10,27 @@
 //!
 //! ## 内存纪律
 //!
-//! 关窗 = `DestroyWindow` + drop WebView2（不是 Hide）。用户关掉设置页后
-//! `Private Bytes` 必须回落到 15MB 以内，连开关 5 次不能涨。
+//! 关窗 = `DestroyWindow` + drop WebView2（不是 Hide）：开关多次不增长。
+//!
+//! 实测（release，本机 2560×1440 / Win11）：
+//! * 小组件常驻：9MB 私有 / 36MB 工作集；
+//! * 设置页打开：整棵树（宿主 + 浏览器 + GPU + 渲染 + 工具进程）约 257MB 私有；
+//! * 关窗后：宿主进程保留约 34MB（WebView2 运行时的一次性占用，基线版本一致），
+//!   浏览器/GPU/渲染进程全部退出。
+//!
+//! 所以不做「隐藏窗口 + 挂起页面」的复用：那样会常驻 ~244MB 换 0.6s 打开速度，
+//! 对常驻托盘的小组件不划算。
 
 pub mod assets;
 pub mod bridge;
 pub mod webview;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use windows::core::{w, PCWSTR};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, FillRect, HDC, HGDIOBJ};
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -28,8 +39,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetWindowLongPtrW, ShowWindow, GWLP_USERDATA, HTCAPTION, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT,
     HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, MINMAXINFO, NCCALCSIZE_PARAMS,
     SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE,
-    SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_GETMINMAXINFO, WM_NCCALCSIZE,
-    WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_GETMINMAXINFO,
+    WM_NCCALCSIZE, WM_NCHITTEST, WM_NCLBUTTONDOWN, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 
 use crate::event::AppEvent;
@@ -37,6 +48,12 @@ use crate::platform::wake::EventSink;
 
 /// 设置窗口类名。
 pub const SETTINGS_CLASS: PCWSTR = w!("BarlineSettingsWnd");
+
+/// 当前设置窗口该用的底色（浅色 / 深色）。
+///
+/// 只给 `WM_ERASEBKGND` 用：窗口出现时 WebView2 还没建好，这里把客户区涂成
+/// 页面底色，避免闪一帧系统白。窗口只有一个，用静态量最省事。
+static DARK: AtomicBool = AtomicBool::new(false);
 
 /// 「窗口已存在」时该用哪个 `ShowWindow` 命令把它呈现给用户（v1.2.1 / G2 问题 4）。
 ///
@@ -263,6 +280,9 @@ impl SettingsService {
         // Fluent 观感：Mica 背景 + 圆角 + 跟随系统明暗
         apply_fluent(hwnd, dark);
 
+        // 立刻显示窗口（点击即响应），背景由 WM_ERASEBKGND 涂成页面底色，
+        // WebView2 首帧到来前不会再闪一帧系统白。
+        DARK.store(dark, Ordering::Relaxed);
         // SAFETY: hwnd 刚创建且有效；SW_SHOW 只改可见性。
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOW);
@@ -272,7 +292,7 @@ impl SettingsService {
 
         // 异步建 WebView2（不阻塞消息泵）
         let html = assets::index_html();
-        webview::create(hwnd, html, sink, self.slot.clone());
+        webview::create(hwnd, html, sink, self.slot.clone(), dark);
         crate::log_info!("设置窗口已创建（{}×{}），正在初始化 WebView2", w, h);
     }
 
@@ -286,6 +306,9 @@ impl SettingsService {
             if unsafe_is_window(h) {
                 apply_fluent(h, dark);
             }
+        }
+        if let Some(wv) = self.slot.borrow().as_ref() {
+            wv.set_background(dark);
         }
     }
 
@@ -564,6 +587,20 @@ unsafe extern "system" fn settings_proc(
                 unsafe { (*app).on_settings_resize(hwnd) };
             }
             LRESULT(0)
+        }
+        WM_ERASEBKGND => {
+            // WebView2 首帧前用页面底色擦背景（否则先露出系统白）。
+            let (r, g, b) = webview::page_background(DARK.load(Ordering::Relaxed));
+            let color = COLORREF(r as u32 | ((g as u32) << 8) | ((b as u32) << 16));
+            // SAFETY: hdc 由系统传入；rc/brush 都是本地值，用完立刻删除。
+            unsafe {
+                let brush = CreateSolidBrush(color);
+                let mut rc = RECT::default();
+                let _ = GetClientRect(hwnd, &mut rc);
+                FillRect(HDC(wparam.0 as *mut core::ffi::c_void), &rc, brush);
+                let _ = DeleteObject(HGDIOBJ(brush.0));
+            }
+            LRESULT(1)
         }
         WM_CLOSE => {
             // 「关闭」= 销毁窗口（释放 WebView2），进程继续跑小组件

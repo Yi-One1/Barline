@@ -19,12 +19,16 @@ use std::rc::Rc;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2, ICoreWebView2Controller,
-    ICoreWebView2Environment, ICoreWebView2WebMessageReceivedEventArgs,
+    ICoreWebView2Controller2, ICoreWebView2Environment, ICoreWebView2EnvironmentOptions,
+    ICoreWebView2NavigationCompletedEventArgs, ICoreWebView2WebMessageReceivedEventArgs,
+    COREWEBVIEW2_COLOR,
 };
 use webview2_com::{
-    CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
+    CoreWebView2EnvironmentOptions, CreateCoreWebView2ControllerCompletedHandler,
+    CreateCoreWebView2EnvironmentCompletedHandler, NavigationCompletedEventHandler,
     WebMessageReceivedEventHandler,
 };
+use windows::core::Interface;
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::CoTaskMemFree;
@@ -74,6 +78,11 @@ impl SettingsWebView {
             );
         }
     }
+
+    /// 跟随主题更新默认背景色（开着窗口切主题时同步）。
+    pub fn set_background(&self, dark: bool) {
+        set_default_background(&self.controller, dark);
+    }
 }
 
 impl Drop for SettingsWebView {
@@ -91,6 +100,15 @@ impl Drop for SettingsWebView {
 /// 共享槽：controller 就绪后放进来，App 从这里拿。
 pub type Slot = Rc<RefCell<Option<SettingsWebView>>>;
 
+/// 浏览器启动参数（设置页只渲染本地静态页面，Edge 的这些组件全都不需要）。
+///
+/// * `msWebOOUI` / `msPdfOOUI` / `msSmartScreenProtection`：微软文档给出的
+///   内嵌场景精简项，去掉 Office/PDF 扩展与 SmartScreen，冷启动更快；
+/// * 其余几项关掉后台联网、组件更新与首次运行流程。
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+--disable-background-networking --disable-component-update --disable-domain-reliability \
+--no-first-run --no-default-browser-check";
+
 /// 建一个空槽。
 pub fn slot() -> Slot {
     Rc::new(RefCell::new(None))
@@ -102,10 +120,11 @@ pub fn slot() -> Slot {
 /// * `html`  —— 内嵌的整页 HTML
 /// * `sink`  —— JS 消息与「就绪」事件都通过它回到 UI 线程
 /// * `slot`  —— 成功后 controller 放这里
-pub fn create(hwnd: HWND, html: String, sink: EventSink<AppEvent>, slot: Slot) {
+pub fn create(hwnd: HWND, html: String, sink: EventSink<AppEvent>, slot: Slot, dark: bool) {
     let user_data = user_data_dir();
     let user_data_w = to_wide(&user_data.to_string_lossy());
     let html = HSTRING::from(html);
+    let started = std::time::Instant::now();
 
     // 环境创建完成 → 建 controller
     let env_handler = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(
@@ -120,6 +139,7 @@ pub fn create(hwnd: HWND, html: String, sink: EventSink<AppEvent>, slot: Slot) {
                 sink.send(AppEvent::SettingsWebViewFailed("环境为空".into()));
                 return Ok(());
             };
+            crate::log_info!("WebView2 环境就绪（{}ms）", started.elapsed().as_millis());
             let env_for_slot = env.clone();
             let slot2 = slot.clone();
             let sink2 = sink.clone();
@@ -136,10 +156,17 @@ pub fn create(hwnd: HWND, html: String, sink: EventSink<AppEvent>, slot: Slot) {
                         sink2.send(AppEvent::SettingsWebViewFailed("controller 为空".into()));
                         return Ok(());
                     };
-                    match build_webview(&controller, env_for_slot, &html2, &sink2) {
+                    crate::log_info!(
+                        "WebView2 controller 就绪（{}ms）",
+                        started.elapsed().as_millis()
+                    );
+                    match build_webview(&controller, env_for_slot, &html2, &sink2, dark) {
                         Ok(wv) => {
                             *slot2.borrow_mut() = Some(wv);
-                            crate::log_info!("WebView2 就绪");
+                            crate::log_info!(
+                                "WebView2 就绪（共 {}ms）",
+                                started.elapsed().as_millis()
+                            );
                             sink2.send(AppEvent::SettingsWebViewReady);
                         }
                         Err(e) => {
@@ -158,12 +185,20 @@ pub fn create(hwnd: HWND, html: String, sink: EventSink<AppEvent>, slot: Slot) {
         },
     ));
 
+    // 浏览器参数：关掉设置页用不到的 Edge 组件与后台网络，冷启动更快、进程更省。
+    let options = CoreWebView2EnvironmentOptions::default();
+    // SAFETY: 只写自己的 UnsafeCell 字段，随后交给 COM。
+    unsafe {
+        options.set_additional_browser_arguments(BROWSER_ARGS.to_string());
+    }
+    let options: ICoreWebView2EnvironmentOptions = options.into();
+
     // SAFETY: 两个 PCWSTR 都由本地 Vec 持有且以 NUL 结尾；handler 的引用计数由 COM 管理。
     let r = unsafe {
         CreateCoreWebView2EnvironmentWithOptions(
             PCWSTR::null(),
             PCWSTR(user_data_w.as_ptr()),
-            None,
+            Some(&options),
             &env_handler,
         )
     };
@@ -178,10 +213,12 @@ fn build_webview(
     env: ICoreWebView2Environment,
     html: &HSTRING,
     sink: &EventSink<AppEvent>,
+    dark: bool,
 ) -> windows::core::Result<SettingsWebView> {
     // SAFETY: controller 刚由完成回调给出且仍存活。
     unsafe {
         controller.SetIsVisible(true)?;
+        set_default_background(controller, dark);
         let webview = controller.CoreWebView2()?;
         // release 下关掉调试能力与默认右键菜单（PRD 未要求，且是攻击面）
         // DevTools / 默认右键菜单都关掉：release 不需要，而且是多余攻击面
@@ -205,6 +242,31 @@ fn build_webview(
         ));
         let mut token: i64 = 0;
         webview.add_WebMessageReceived(&handler, &mut token)?;
+
+        // 页面加载完成只用于日志：记录从建窗到首帧可绘制的耗时。
+        let nav = NavigationCompletedEventHandler::create(Box::new(
+            move |_sender: Option<ICoreWebView2>,
+                  args: Option<ICoreWebView2NavigationCompletedEventArgs>| {
+                let ok = args
+                    .as_ref()
+                    .map(|a| {
+                        let mut success = windows::core::BOOL(0);
+                        let ok = a.IsSuccess(&mut success).is_ok() && success.as_bool();
+                        let mut id: u64 = 0;
+                        let _ = a.NavigationId(&mut id);
+                        crate::log_info!("页面导航完成：ok={ok} id={id}");
+                        ok
+                    })
+                    .unwrap_or(false);
+                if !ok {
+                    crate::log_warn!("设置页加载失败");
+                }
+                Ok(())
+            },
+        ));
+        let mut nav_token: i64 = 0;
+        webview.add_NavigationCompleted(&nav, &mut nav_token)?;
+
         webview.NavigateToString(html)?;
 
         Ok(SettingsWebView {
@@ -213,6 +275,36 @@ fn build_webview(
             token,
             _env: env,
         })
+    }
+}
+
+/// 页面底色（`assets/ui/index.html` 的 `--bg`）：浅色 `#F3F3F3`、深色 `#202020`。
+///
+/// 作为 WebView2 的默认背景色，页面首帧渲染前显示的就是这块底色，
+/// 不会再闪一帧系统白。
+pub fn page_background(dark: bool) -> (u8, u8, u8) {
+    if dark {
+        (0x20, 0x20, 0x20)
+    } else {
+        (0xF3, 0xF3, 0xF3)
+    }
+}
+
+/// 把默认背景色设成页面底色（消除打开瞬间的白闪）。
+fn set_default_background(controller: &ICoreWebView2Controller, dark: bool) {
+    let Ok(c2) = controller.cast::<ICoreWebView2Controller2>() else {
+        return;
+    };
+    let (r, g, b) = page_background(dark);
+    let color = COREWEBVIEW2_COLOR {
+        A: 255,
+        R: r,
+        G: g,
+        B: b,
+    };
+    // SAFETY: c2 由 controller 查询得到，仍存活；color 是本地值。
+    unsafe {
+        let _ = c2.SetDefaultBackgroundColor(color);
     }
 }
 
@@ -293,4 +385,3 @@ pub fn open_runtime_download() {
         );
     }
 }
-

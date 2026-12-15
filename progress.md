@@ -25,35 +25,36 @@
 | G2 | `a93dd5b` | 关于页、Cargo 元数据、当前架构文档、Windows 资源与安装器作者统一为「毅One」；GitHub 账号 `Yi-One1` 与仓库 URL 保持不变。 |
 | 修正 | `e47ce4f` | 托盘双击 / 单击定时器日志按实际配置输出，不再在「无操作」时误报打开界面。 |
 
-- **测试**：G1 后 `885 passed / 0 failed / 1 ignored`；G2 后 `886 passed / 0 failed / 1 ignored`；两轮 clippy 均 0 警告。
+- **测试**：G1 后 `885 passed / 0 failed / 1 ignored`；G2 后 `886`；回退 + 性能优化后 **890 passed / 0 failed / 1 ignored**（clippy 0 警告）。
 - **版本**：源码仍为 `2.5.1`；用户验收通过后按 `收尾.md` 升 MINOR `2.6.0`。
 - **状态**：等待用户验收；未打包、未推送、未打 tag、未发 Release。
 
-### 1.1b 原生设置窗迁移（开发中，独立于 v2.6.0 验收）
+### 1.1b 设置页：原生尝试已回退 + 打开性能优化（本轮，待验收）
 
-用户诉求「除 Rust 外尽量减少语言种类、提升设置页性能」，经澄清拍板：**设置页从 HTML/CSS/JS + WebView2 重写为纯手绘 D2D 原生 Rust UI（零新增依赖）**，并清理 `scripts/` 下的 Python 开发脚本。小组件本体本就是纯 Rust + D2D，不受影响；Python/PowerShell/NSIS 是不随软件发布的开发工具。
+**背景**：用户曾要求「减少语言种类、提升设置页性能」，拍板把设置页重写为纯手绘 D2D 原生 Rust（G1–G9）。验收时被判定「与原来不一致、半成品」，经二选一确认后**整体回退到 WebView2 页面**，改为在不改界面与交互的前提下优化性能与内存。
 
-- **路线**：纯手绘 D2D（否决了轻量 GUI 库方案）；复用 `render/d2d.rs::D2d`，设置窗用 `ID2D1HwndRenderTarget`（DPI 设为窗口 DPI，按 96 基准逻辑坐标绘制）。
-- **迁移期开关已删除**：G1–G7 期间用 `BARLINE_NATIVE_SETTINGS=1` 让原生窗与 WebView2 并存；G8 切除 WebView2 后开关一并删掉，原生窗是唯一实现。
-- **交互复用旧协议**：原生控件点击 → 构造 `{type:"set"/"resetSection"}` JSON → `App::dispatch_settings_message` → 既有 `reduce_settings_message`（含全部副作用）→ 重绘。不另写一套配置逻辑。
-- **分组计划**：G1 基础设施 + 音量分区 → G2 外观 → G3 歌词 → G4 通用 → G5 媒体筛选 → G6 快捷键 + 关于 → G7 窗口外壳 / 交互（自绘 Fluent 标题栏、DPI、缩放）→ G8 切除 WebView2 与依赖 → G9 清理 Python。
+- **回退**：提交 `28e2ef3`（按 `a8462e0` 恢复页面与设置模块，删 `src/settings/native/`、`src/release_contract.rs`）。`assets/ui/index.html`（177,789 字节 / 3,396 行）是唯一界面基准。
+- **保留的清理**：G9 删除的 11 个 Python 开发脚本不再恢复（不随软件发布）。
 
-| 组 | 状态 | 核心改动 |
+打开设置页的优化（不改界面 / 交互）：
+
+1. **消除白闪**：窗口客户区在 WebView2 首帧前由 `WM_ERASEBKGND` 涂成页面底色（浅 `#F3F3F3` / 深 `#202020`），WebView2 自身 `SetDefaultBackgroundColor` 同色，切主题时同步。
+2. **精简 WebView2 启动参数**：`--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`，另关后台联网 / 组件更新 / 域可靠性 / 首次运行流程。
+3. **耗时落日志**：环境就绪、controller 就绪、页面导航完成（含 `ok` / 导航 id）三段耗时，便于以后定位。
+
+实测（release，本机 Win11 / 2560×1440）：
+
+| 指标 | 2.5.1 基线 | 本轮 |
 | --- | --- | --- |
-| G1 | 已提交 | 新增 `src/settings/native/`（`theme`/`strings`/`layout`/`paint`/`mod`）：Fluent 调色板（与 CSS 逐值同源）、设置文案 zh/en、导航与布局常量、立即模式 D2D 绘制、HWND 渲染目标 + WndProc + 鼠标命中 / 滚轮 / hover。G1 用系统标题栏（`title_h=0`），自绘标题栏留 G7。音量分区（总开关 / 作用范围 / 步进）完整可交互；其余分区显示占位。App 增 `native` 字段、`dispatch_settings_message`、`ui_lang`，`open_settings_at` 与 `Effect::OpenSettings` 按 env 开关分流。 |
-| G2 | 已提交 | 外观分区原生化：主题磁贴（跟随 / 浅 / 深 / 自定义，迷你预览 + 选中描边）、主题色色板（仅自定义可用，禁用态降透明度）、常规 / 悬停背景模式分段、两条不透明度滑条（拖拽实时预览、松手落盘一次、鼠标捕获）、显示器下拉（单一「主显示器」，弹出列表 + 点外收起）。新增 `HitKind::{Theme,Accent,Slider,Dropdown,DropItem}` 与 `Ctx.drag/dropdown` 状态；滑条值按轨道命中区反算并限幅 1..=100。交互仍走 `ui.theme/ui.accent/appearance.*` 既有路径。 |
-| G3 | 已提交 | 歌词分区原生化：总开关；歌词显示（卡拉OK / 在线 / 自动下载 / 读取顺序，随总开关置灰禁用，`Row.enabled` 统一控制）；歌词目录列表（路径点击打开、本地 / 下载徽标、上移 / 下移排序、更改、本地删除 / 下载恢复默认、添加）。目录排序用上下按钮替代 HTML 拖拽（纯 D2D 下更稳，功能等价），整表路径数组走 `lyrics.dirs_reorder`。新增 `HitKind::{Action,DirRemove,DirReset,DirMove}`；文件夹选择对话框父窗按「原生窗 → WebView2 窗 → 消息窗」取（`settings_parent_hwnd`）。 |
-| G4 | 已提交 | 通用分区原生化：启动与显示（自启 / 启动最小化 / 关闭行为 / 界面语言 / 托盘单击双击 / 小组件双击共 7 项）；数据与缓存（数据目录路径可点 + 更改 / 恢复默认；缓存占用 = 路径 + 实时占用统计 + 30 天 / 5 MB 说明 + 清空）。新增**居中确认弹窗** `ModalKind::{Reset,CacheClear,Quit}`：恢复默认、清空缓存、关闭行为选退出均先弹居中对话框（遮罩屏蔽底层命中），替代旧 `window.confirm` 贴顶问题；缓存占用进分区 / 清空后同步统计。新增 `HitKind::{CacheClear,ModalOk,ModalCancel}`。 |
-| G5 | 已提交 | 媒体筛选分区原生化：总开关 + 三合一卡片（筛选方式 / 当前名单 / 检测到的应用）。名单条目走品牌名（别名 > `player_map` 内置表 > 原值），行尾 `×` 移除；检测行显示进程名，已在名单内则按钮换成禁用态「已在名单内」，未解析进程置灰禁点。**清空名单改居中弹窗** `ModalKind::FilterClear`（新增 `HitKind::{SetStr,FilterClear}`，`SetStr` 承载名单增删的路径 + 值）。进入分区自动触发 `blacklistEnumerate`，媒体线程结果经 `App::reduce_media_apps` → `NativeSettings::set_detected` 回填（异步，不阻塞 UI）；枚举投递失败时 `note_detect_done` 解除「尚未检测」态。检测时间按本地 `HH:MM` 显示（`Win32_System_Time`）。别名内联编辑未原生化（显示名只读，属精简取舍）。 |
-| G6 | 已提交 | 快捷键 + 关于分区原生化。快捷键：总开关 + 5 组绑定（`hotkey::describe` 渲染 kbd，冲突项标红并加「被其它程序占用」小字），「更改」进入录制（发 `record start` 挂起全局热键 → `WM_KEYDOWN/WM_SYSKEYDOWN` 收组合键 → 写 `hotkeys.<action>` + `record stop`），Esc 取消、纯修饰键忽略、切分区 / 丢焦点 / 关窗 / 关总开关都收干净（避免热键长期挂起），逐行「↺」走 `hotkeys.reset.<action>`。关于：产品 / 版本 / 作者（毅One）/ 仓库 / 问题反馈 / MIT / 歌词来源（lrclib、网易云）/ 更新卡片。**更新检查改由 Rust 做**（旧页是浏览器 `fetch`，G8 去掉 WebView2 后必须搬）：新增 `update::check_latest` + `download::get_text`（复用 WinHTTP，`to_file` 与 `get_text` 共用 `fetch`），结果经 `UpdateEvent::Checked` → `NativeSettings::set_update_checked`；「立即更新」按 `installUpdate` 协议走既有下载校验安装，便携版给「打开发布页」。Release notes 不显示（跳发布页看，精简取舍）。 |
+| 窗口出现 | ~80–150ms（先白后内容） | ~100–130ms，首帧即页面底色 |
+| WebView2 就绪 | 649–711ms | 648–727ms（同量级） |
+| 页面导航完成 | 未记录 | 就绪后约 0.27s |
+| 打开时 WebView2 整棵树私有内存 | 282MB | 257MB |
+| 关窗后宿主进程 | 45.2MB | 43.4MB，多次开关不增长 |
+| 小组件常驻 | 9–11MB | 9.1–9.3MB |
 
-| G7 | 已提交 | 窗口外壳与交互原生化：自绘 Fluent 标题栏（高 40，rail 底色 + 底部 1px 分隔线 + 品牌标记 + 名称 + 版本 + 三个 46×40 窗口按钮，关闭按钮 hover 用 `#C42B1C`），`WM_NCCALCSIZE` 吃掉系统非客户区、`WM_NCHITTEST` 手写八向缩放边与标题栏拖动区（最大化时不响应边缘）、`WM_DPICHANGED` 重建渲染目标、`WM_GETMINMAXINFO` 按显示器工作区算最大化边界（不盖任务栏）；鼠标进非客户区清 hover，避免按钮高亮卡住。 |
-| G8 | 已提交 | 切除 WebView2：删除 `settings/webview.rs`、`settings/assets.rs`（147 KB HTML 及 85 条 DOM 静态断言）与 `assets/ui/index.html`，`settings/mod.rs` 只剩 `bridge` + `native`；`bridge.rs` 删掉全部页面侧 JSON 组装（`state_json*`/`media_apps_json`/`toast_json`/`window_state_json`/`detect_failed_json`/`cache_stats_json`/`sections_at_defaults`）与对应测试；`app.rs` 移除 `SettingsService` 字段及全部 push/post 调用、`settings_state_json*`、`SETTINGS_SECTIONS`/`accept_section`/`last_section`、`show_webview_missing`，`open_settings_at` 与 `Effect::OpenSettings` 统一走 `native.open`；`event.rs` 删 `SettingsWebViewReady/Failed`；`i18n` 删 WebView2 缺失文案；`storage` 的迁移目录去掉 `WebView2`；`Cargo.toml` 去掉 `webview2-com`（连同 webview2-com-sys 4.4 万行绑定）。发布契约测试（作者 / 安装器 / 打包命名 / 版本同步 / 预览启动器）迁到新模块 `src/release_contract.rs` 继续生效。 |
-
-| G9 | 已提交 | 清理 `scripts/` 下的 11 个 Python 开发脚本（`grab-screen` / `m2-*` / `m3-*` / `m4-*` / `make-demo-media` / `probe-widgets`），目录里只留 `build.ps1`。历史上 M1–M4 验收报告里对它们的引用保留原样（那是当时的记录，不改写）；后续验收/自动化统一用 PowerShell + Rust 单测。 |
-
-- **测试**：G1 后 `897`，G2 后 `902`，G3 后 `904`，G4 后 `907`，G5 后 `915`，G6 后 `921`，G7 后 `922`；G8 因删除 85 条 DOM 静态断言降到 `837 passed / 0 failed / 1 ignored`（原 HTML 契约由原生窗口的实现与新增的窗口/分区锁覆盖，发布契约测试已迁到 `src/release_contract.rs`）。clippy 0 警告；release 构建通过，exe 从 1503 KB 降到 **1270 KB**（去掉 webview2 绑定）。
-- **白屏问题已随架构消失**：v2.6.0 验收时报告的「打开设置窗先纯白」曾以主题骨架屏修复（`6af0332`/`de04701`），用户不满意要求退回纯白，已 `git reset --hard a8462e0`（被退提交在 reflog 可找回）。G8 之后设置窗不再有 WebView2 冷启动，首帧就是 D2D 直绘。
+- **不做隐藏复用**：实测「隐藏窗口 + `TrySuspend`」后仍常驻约 244MB 私有内存，只为把二次打开从约 0.7s 压到 0.3s 以内，对常驻托盘的小组件不划算；维持「关窗即销毁」。
+- **仍存在的上限**：WebView2 冷启动（浏览器进程 + 渲染进程）约 0.65–0.73s 是运行时的固有开销，不常驻进程就消不掉；要更快只能换渲染方案（已被否决）。
 
 ### 1.2 v2.5.1 上一版（已提交，已验收）
 
@@ -158,6 +159,8 @@
 - 不把「每次步进」默认值改回 2%。
 - 不把三键 hover 的命中区跟着放大，也不让按下态比 hover 更大。
 - 不把 NSIS 里的 `taskkill` 改回 `ExecWait`；静默更新必须用 `nsExec::Exec` 隐藏控制台。
+- 不把设置页改回纯手绘 D2D 原生窗：G1–G9 的尝试已按用户裁决整体回退（`28e2ef3`），界面一致性没有页面级自动化测试能守住。
+- 不做「隐藏设置窗口 + `TrySuspend`」的复用：实测常驻约 244MB 私有内存，换 0.4s 打开速度不划算。
 
 ## 3. 未完成待办
 
@@ -165,6 +168,7 @@
 
 - [x] G1 托盘 / 小组件点击设置：提交 `d9ad33a`；全量测试与 clippy 通过。
 - [x] G2 作者统一为「毅One」：关于页、Cargo、现行架构文档、资源与安装器；历史归档署名按裁决保留；测试与 clippy 通过。
+- [x] 设置页回退 + 打开性能优化：见 1.1b；`cargo test` 890 passed，clippy 0 警告，release 1,389 KB。
 - [ ] 用户验收：按回复中的详细步骤逐项核对。
 - [ ] 验收通过后按 `G:\50_Dev\Projects\Active\收尾.md` 升 MINOR `2.6.0`、打包、推送、tag、Release 与清理。
 - [ ] 验收通过后回填本文件与 CHANGELOG 的正式版本号、测试数、资产大小与 SHA-256。

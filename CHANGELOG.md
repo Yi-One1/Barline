@@ -16,9 +16,10 @@
 
 ### 内部（开发中，尚未对用户生效）
 
-- 设置页整体改为纯手绘 Direct2D 原生窗口（`src/settings/native/`），HTML/CSS/JS + WebView2 一并删除：不再依赖 Microsoft Edge WebView2 运行时，`webview2-com` 依赖与 `assets/ui/index.html` 全部移除，安装包体积随之下降（exe 1503 KB → 1270 KB）。七个分区（音量 / 外观 / 歌词 / 通用 / 媒体筛选 / 快捷键 / 关于）与自绘标题栏、八向缩放、高 DPI 跟随、居中的二次确认弹窗全部是 Rust 直绘；设置协议（`set` / `action` / `resetSection` / `record` / `installUpdate`）保持不变。
-- 数据目录不再包含 `WebView2\` 子目录；安装器的卸载询问文案同步去掉这一项。
-- 仓库清理：删除 `scripts/` 下的 11 个 Python 开发/验收脚本（不随软件发布），只保留 `build.ps1`。
+- 设置页维持 WebView2 + `assets/ui/index.html`，界面与交互与 2.5.1 完全一致。此前「纯手绘 Direct2D 原生设置窗」的尝试因与旧页面偏差过多，已整体回退（`28e2ef3`）；只保留删除 `scripts/` 下 11 个 Python 开发脚本的清理。
+- 打开设置页不再先闪一帧系统白：窗口客户区在 WebView2 首帧前用页面底色擦除（浅色 `#F3F3F3` / 深色 `#202020`），WebView2 默认背景色同色，切换主题时同步。
+- WebView2 增加精简启动参数（关闭 `msWebOOUI` / `msPdfOOUI` / SmartScreen、后台联网、组件更新与首次运行流程），并把环境 / controller / 页面导航耗时写进日志。
+- 实测（release）：小组件常驻 9MB 私有内存；设置页打开时 WebView2 整棵树约 257MB 私有（基线 282MB）；关窗后浏览器 / GPU / 渲染进程退出，宿主保留约 34MB（与基线一致），多次开关不增长。
 
 ## [v2.5.1] - 2026-12-15
 
