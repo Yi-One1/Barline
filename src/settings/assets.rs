@@ -405,7 +405,7 @@ mod tests {
         assert!(INDEX_HTML.contains("function canAutoInstall"));
         assert!(INDEX_HTML.contains("type: \"installUpdate\""));
         assert!(INDEX_HTML.contains("msg.type === \"updateState\""));
-        assert!(INDEX_HTML.contains("\"Barline-v\" + version + \"-setup.exe\""));
+        assert!(INDEX_HTML.contains("\"Barline-v\" + version + \"-x64-setup.exe\""));
         assert!(INDEX_HTML.contains("setupUrl"));
         assert!(INDEX_HTML.contains("shaUrl"));
         // v1.17.0：优先用 GitHub 资产 digest，缺了才回退 .sha256

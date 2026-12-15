@@ -2346,7 +2346,7 @@ async function fetchLatestRelease() {
     if (!parsed || compareVersion(parsed, current) <= 0) continue;
     if (!best || compareVersion(parsed, best.parsed) > 0) {
       const version = parsed.join(".");
-      const setupName = "Barline-v" + version + "-setup.exe";
+      const setupName = "Barline-v" + version + "-x64-setup.exe";
       const assets = Array.isArray(rel.assets) ? rel.assets : [];
       const setup = assets.find((a) => a && a.name === setupName);
       const sha = assets.find((a) => a && a.name === setupName + ".sha256");

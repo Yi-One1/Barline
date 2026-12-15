@@ -2,6 +2,19 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)。完整历史版本与发布资产见 [GitHub Releases](https://github.com/Yi-One1/Barline/releases)。
 
+## [v2.5.0] - 2026-12-15
+
+### 变更
+
+- 发布包文件名统一带架构标识：本地为 `曲栏Barline-v2.5.0-x64-setup.exe` / `曲栏Barline-v2.5.0-x64-portable.zip`；上传 GitHub 后中文前缀被过滤为 `Barline-v2.5.0-x64-setup.exe` / `Barline-v2.5.0-x64-portable.zip`。
+- 便携版由单 exe 改为 zip：根目录只放 `barline.exe`、`README.txt`、`LICENSE.txt`，解压即用，不套文件夹；构建脚本会解压回读校验。
+- 自动更新只认新资产名 `Barline-v<版本>-x64-setup.exe`；v2.5.0 发布时额外上传一份旧名 `Barline-v2.5.0-setup.exe`，仅供 v2.4.0 及更早安装版过渡，之后不再发布旧名文件。
+
+### 验证
+
+- `-Task test`：884 passed / 0 failed / 1 ignored。
+- `-Task clippy`：0 警告。
+
 ## [v2.4.0] - 2026-12-15
 
 ### 新增

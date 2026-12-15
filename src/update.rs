@@ -71,14 +71,7 @@ pub struct ReadyUpdate {
 }
 
 pub fn asset_name(version: &str) -> String {
-    format!("Barline-v{version}-setup.exe")
-}
-
-/// 旧客户端（v2.0.0 及更早）只认的下划线资产名。
-///
-/// 新代码不下载这个名字；Release 额外上传一份同字节别名，供旧客户端自动更新。
-pub fn legacy_asset_name(version: &str) -> String {
-    format!("Barline_v{version}_setup.exe")
+    format!("Barline-v{version}-x64-setup.exe")
 }
 
 pub fn sha_name(version: &str) -> String {
@@ -377,9 +370,8 @@ mod tests {
 
     #[test]
     fn asset_names_match_installer_contract() {
-        assert_eq!(asset_name("1.16.0"), "Barline-v1.16.0-setup.exe");
-        assert_eq!(sha_name("1.16.0"), "Barline-v1.16.0-setup.exe.sha256");
-        assert_eq!(legacy_asset_name("1.16.0"), "Barline_v1.16.0_setup.exe");
+        assert_eq!(asset_name("1.16.0"), "Barline-v1.16.0-x64-setup.exe");
+        assert_eq!(sha_name("1.16.0"), "Barline-v1.16.0-x64-setup.exe.sha256");
         assert_eq!(REG_SUBKEY, "Software\\Barline");
         assert_eq!(REG_INSTALL_DIR, "InstallDir");
         assert_eq!(EXE_NAME, "barline.exe");
@@ -397,7 +389,7 @@ mod tests {
 
     #[test]
     fn sha_file_parsing() {
-        let ok = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  Barline-v1.16.0-setup.exe";
+        let ok = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  Barline-v1.16.0-x64-setup.exe";
         assert_eq!(
             parse_sha256(ok).unwrap(),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -425,11 +417,11 @@ mod tests {
         let req = InstallUpdateRequest {
             version: String::from("1.16.0"),
             setup_url: String::from(
-                "https://github.com/Yi-One1/Barline/releases/download/v1.16.0/Barline-v1.16.0-setup.exe",
+                "https://github.com/Yi-One1/Barline/releases/download/v1.16.0/Barline-v1.16.0-x64-setup.exe",
             ),
             digest: String::new(),
             sha_url: String::from(
-                "https://github.com/Yi-One1/Barline/releases/download/v1.16.0/Barline-v1.16.0-setup.exe.sha256",
+                "https://github.com/Yi-One1/Barline/releases/download/v1.16.0/Barline-v1.16.0-x64-setup.exe.sha256",
             ),
         };
         assert!(validate_request(&req, "1.15.0").is_ok());
@@ -450,12 +442,31 @@ mod tests {
         assert!(validate_request(&bad_digest, "1.15.0").is_err());
 
         let mut bad = req.clone();
-        bad.setup_url = String::from("https://evil.example/Barline-v1.16.0-setup.exe");
+        bad.setup_url = String::from("https://evil.example/Barline-v1.16.0-x64-setup.exe");
         assert!(validate_request(&bad, "1.15.0").is_err());
 
         let mut bad_name = req;
         bad_name.version = String::from("1.16.1");
         assert!(validate_request(&bad_name, "1.15.0").is_err());
+    }
+
+    /// v2.5.0：更新器只认带 x64 的新资产名；旧名只给旧客户端用，新代码必须拒绝。
+    #[test]
+    fn old_asset_name_is_not_accepted() {
+        let req = InstallUpdateRequest {
+            version: String::from("1.16.0"),
+            setup_url: String::from(
+                "https://github.com/Yi-One1/Barline/releases/download/v1.16.0/Barline-v1.16.0-setup.exe",
+            ),
+            digest: String::from(
+                "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ),
+            sha_url: String::new(),
+        };
+        assert!(
+            validate_request(&req, "1.15.0").is_err(),
+            "新更新器不能再接受旧资产名"
+        );
     }
 
     #[test]
@@ -521,7 +532,7 @@ mod tests {
         let old2 = root.join("barline-update-1.21.0");
         std::fs::create_dir_all(&old1).unwrap();
         std::fs::create_dir_all(&old2).unwrap();
-        std::fs::write(old1.join("Barline-v1.20.0-setup.exe"), b"x").unwrap();
+        std::fs::write(old1.join("Barline-v1.20.0-x64-setup.exe"), b"x").unwrap();
         let other = root.join("user-folder");
         std::fs::create_dir_all(&other).unwrap();
         // 同前缀但是普通文件：不归我们管

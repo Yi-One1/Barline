@@ -19,7 +19,7 @@
 
 - **安装版（推荐）**：`Barline-v2.5.0-x64-setup.exe`。按用户安装，无需管理员；带开始菜单、卸载项和可选桌面快捷方式，支持在「设置 → 关于」里检查更新并一键升级。
 - **便携版**：`Barline-v2.5.0-x64-portable.zip`。解压后双击 `barline.exe` 即用，不写安装/卸载注册表项；压缩包根目录含 `barline.exe`、`README.txt`、`LICENSE.txt`。开机自启默认开启，会在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入一项，可在设置中关闭。发现新版本只打开发布页，不自动替换。
-- v2.3.0 起不再附 `Barline_v<版本>_setup.exe` 旧版兼容别名；停留在 v2.0.0 及更早的安装版需手动下载一次，之后可继续自动更新。
+- v2.5.0 起发布包改用带架构的新资产名，自动更新只认 `Barline-v<版本>-x64-setup.exe`。本次额外附一份旧名 `Barline-v2.5.0-setup.exe`，仅供 v2.4.0 及更早的安装版过渡；之后不再发布旧名文件。
 
 ## 界面
 
