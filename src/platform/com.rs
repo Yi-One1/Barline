@@ -20,7 +20,7 @@ pub struct ComApartment {
 }
 
 impl ComApartment {
-    /// STA：UI 线程（T0）专用。WebView2 的 controller 要求宿主线程是 STA。
+    /// STA：UI 线程（T0）专用。Shell / 拖放 / 对话框都要求宿主线程是 STA。
     pub fn sta() -> Option<Self> {
         Self::init(COINIT_APARTMENTTHREADED)
     }

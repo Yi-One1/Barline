@@ -245,7 +245,7 @@ fn open_install_key() -> Option<KeyGuard> {
     (rc == ERROR_SUCCESS).then_some(KeyGuard(key))
 }
 
-/// 最新发布（原生关于页「检查更新」用；旧 WebView2 页是浏览器里直接 fetch 的）。
+/// 最新发布（关于页「检查更新」用，HTTP 走 WinHTTP）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct LatestRelease {
     /// 不带 `v` 的版本号

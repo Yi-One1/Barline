@@ -56,6 +56,8 @@ mod log;
 mod lyric;
 mod media;
 mod platform;
+#[cfg(test)]
+mod release_contract;
 mod render;
 mod settings;
 mod storage;
@@ -132,7 +134,7 @@ fn main() {
     let com = ComApartment::sta();
     match com.as_ref() {
         Some(c) if c.is_active() => log_info!("CoInitializeEx(STA) 成功"),
-        _ => log_warn!("CoInitializeEx(STA) 未生效（继续运行，WebView2 可能受影响）"),
+        _ => log_warn!("CoInitializeEx(STA) 未生效（继续运行，托盘 / 拖放等 COM 功能可能受影响）"),
     }
 
     // ---- 5. 组装 ----

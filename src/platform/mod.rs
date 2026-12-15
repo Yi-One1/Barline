@@ -280,7 +280,7 @@ pub fn set_data_dir(dir: PathBuf) {
     let _ = DATA_DIR.set(dir);
 }
 
-/// 当前生效的数据目录：日志、歌词缓存、应用歌词目录、WebView2 数据的根。
+/// 当前生效的数据目录：日志、歌词缓存、歌词下载目录的根。
 /// 未初始化（测试 / 极早启动日志）时退化为 [`barline_dir`]。
 pub fn data_dir() -> PathBuf {
     DATA_DIR.get().cloned().unwrap_or_else(barline_dir)

@@ -34,7 +34,7 @@
 用户诉求「除 Rust 外尽量减少语言种类、提升设置页性能」，经澄清拍板：**设置页从 HTML/CSS/JS + WebView2 重写为纯手绘 D2D 原生 Rust UI（零新增依赖）**，并清理 `scripts/` 下的 Python 开发脚本。小组件本体本就是纯 Rust + D2D，不受影响；Python/PowerShell/NSIS 是不随软件发布的开发工具。
 
 - **路线**：纯手绘 D2D（否决了轻量 GUI 库方案）；复用 `render/d2d.rs::D2d`，设置窗用 `ID2D1HwndRenderTarget`（DPI 设为窗口 DPI，按 96 基准逻辑坐标绘制）。
-- **迁移期开关**：`BARLINE_NATIVE_SETTINGS=1` 时设置窗走原生版，**默认仍走 WebView2**；G8 功能对齐后一并删除 WebView2 与本开关，最终态不留冗余。
+- **迁移期开关已删除**：G1–G7 期间用 `BARLINE_NATIVE_SETTINGS=1` 让原生窗与 WebView2 并存；G8 切除 WebView2 后开关一并删掉，原生窗是唯一实现。
 - **交互复用旧协议**：原生控件点击 → 构造 `{type:"set"/"resetSection"}` JSON → `App::dispatch_settings_message` → 既有 `reduce_settings_message`（含全部副作用）→ 重绘。不另写一套配置逻辑。
 - **分组计划**：G1 基础设施 + 音量分区 → G2 外观 → G3 歌词 → G4 通用 → G5 媒体筛选 → G6 快捷键 + 关于 → G7 窗口外壳 / 交互（自绘 Fluent 标题栏、DPI、缩放）→ G8 切除 WebView2 与依赖 → G9 清理 Python。
 
@@ -48,9 +48,10 @@
 | G6 | 已提交 | 快捷键 + 关于分区原生化。快捷键：总开关 + 5 组绑定（`hotkey::describe` 渲染 kbd，冲突项标红并加「被其它程序占用」小字），「更改」进入录制（发 `record start` 挂起全局热键 → `WM_KEYDOWN/WM_SYSKEYDOWN` 收组合键 → 写 `hotkeys.<action>` + `record stop`），Esc 取消、纯修饰键忽略、切分区 / 丢焦点 / 关窗 / 关总开关都收干净（避免热键长期挂起），逐行「↺」走 `hotkeys.reset.<action>`。关于：产品 / 版本 / 作者（毅One）/ 仓库 / 问题反馈 / MIT / 歌词来源（lrclib、网易云）/ 更新卡片。**更新检查改由 Rust 做**（旧页是浏览器 `fetch`，G8 去掉 WebView2 后必须搬）：新增 `update::check_latest` + `download::get_text`（复用 WinHTTP，`to_file` 与 `get_text` 共用 `fetch`），结果经 `UpdateEvent::Checked` → `NativeSettings::set_update_checked`；「立即更新」按 `installUpdate` 协议走既有下载校验安装，便携版给「打开发布页」。Release notes 不显示（跳发布页看，精简取舍）。 |
 
 | G7 | 已提交 | 窗口外壳与交互原生化：自绘 Fluent 标题栏（高 40，rail 底色 + 底部 1px 分隔线 + 品牌标记 + 名称 + 版本 + 三个 46×40 窗口按钮，关闭按钮 hover 用 `#C42B1C`），`WM_NCCALCSIZE` 吃掉系统非客户区、`WM_NCHITTEST` 手写八向缩放边与标题栏拖动区（最大化时不响应边缘）、`WM_DPICHANGED` 重建渲染目标、`WM_GETMINMAXINFO` 按显示器工作区算最大化边界（不盖任务栏）；鼠标进非客户区清 hover，避免按钮高亮卡住。 |
+| G8 | 已提交 | 切除 WebView2：删除 `settings/webview.rs`、`settings/assets.rs`（147 KB HTML 及 85 条 DOM 静态断言）与 `assets/ui/index.html`，`settings/mod.rs` 只剩 `bridge` + `native`；`bridge.rs` 删掉全部页面侧 JSON 组装（`state_json*`/`media_apps_json`/`toast_json`/`window_state_json`/`detect_failed_json`/`cache_stats_json`/`sections_at_defaults`）与对应测试；`app.rs` 移除 `SettingsService` 字段及全部 push/post 调用、`settings_state_json*`、`SETTINGS_SECTIONS`/`accept_section`/`last_section`、`show_webview_missing`，`open_settings_at` 与 `Effect::OpenSettings` 统一走 `native.open`；`event.rs` 删 `SettingsWebViewReady/Failed`；`i18n` 删 WebView2 缺失文案；`storage` 的迁移目录去掉 `WebView2`；`Cargo.toml` 去掉 `webview2-com`（连同 webview2-com-sys 4.4 万行绑定）。发布契约测试（作者 / 安装器 / 打包命名 / 版本同步 / 预览启动器）迁到新模块 `src/release_contract.rs` 继续生效。 |
 
-- **测试**：G1 后 `897`，G2 后 `902`，G3 后 `904`，G4 后 `907`，G5 后 `915`，G6 后 `921`，G7 后 `922 passed / 0 failed / 1 ignored`（基线 886 + 新增 36）；clippy 0 警告；release 构建通过（exe ≈ 1503 KB）。
-- **白屏修复已退回**：v2.6.0 验收时报告的「打开设置窗先纯白」曾以主题骨架屏修复（`6af0332`/`de04701`），用户不满意要求退回纯白，已 `git reset --hard a8462e0`（被退提交在 reflog 可找回）。原生化后设置窗不再依赖 WebView2 冷启动，白屏问题随 G8 自然消失。
+- **测试**：G1 后 `897`，G2 后 `902`，G3 后 `904`，G4 后 `907`，G5 后 `915`，G6 后 `921`，G7 后 `922`；G8 因删除 85 条 DOM 静态断言降到 `837 passed / 0 failed / 1 ignored`（原 HTML 契约由原生窗口的实现与新增的窗口/分区锁覆盖，发布契约测试已迁到 `src/release_contract.rs`）。clippy 0 警告；release 构建通过，exe 从 1503 KB 降到 **1270 KB**（去掉 webview2 绑定）。
+- **白屏问题已随架构消失**：v2.6.0 验收时报告的「打开设置窗先纯白」曾以主题骨架屏修复（`6af0332`/`de04701`），用户不满意要求退回纯白，已 `git reset --hard a8462e0`（被退提交在 reflog 可找回）。G8 之后设置窗不再有 WebView2 冷启动，首帧就是 D2D 直绘。
 
 ### 1.2 v2.5.1 上一版（已提交，已验收）
 

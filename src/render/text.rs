@@ -23,7 +23,7 @@ use crate::config::defaults::limits;
 use crate::platform::wide::to_utf16;
 
 /// UI 正文（13–19px）：同一个可变字体的 Text 命名实例。
-/// DirectWrite 用完整族名解析；WebView2/Chromium 也必须写 `… Text`，裸名会回退。
+/// DirectWrite 用完整族名解析；只写裸名 `Segoe UI Variable` 会回退到旧字体。
 pub const FONT_FAMILY: PCWSTR = w!("Segoe UI Variable Text");
 /// UI 小字（≤12px）：同一个可变字体的 Small 命名实例。
 pub const FONT_FAMILY_SMALL: PCWSTR = w!("Segoe UI Variable Small");
@@ -371,7 +371,7 @@ mod tests {
         assert_eq!(ELLIPSIS.chars().count(), 1);
     }
 
-    /// WebView2/Chromium 不能只写裸名；DirectWrite 这边同样要能解析三档完整族名。
+    /// DirectWrite 必须能解析三档完整族名，裸名在这边同样会回退。
     /// Win10 没有 Segoe UI Variable，跳过；回退路径由 `create` 覆盖。
     #[test]
     fn variable_font_family_names_resolve_to_directwrite_instances() {

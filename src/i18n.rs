@@ -70,12 +70,6 @@ pub fn t(lang: Lang, key: &'static str) -> &'static str {
         (Lang::En, "toast.filter.mode.whitelist") => {
             "Whitelist mode: only apps on the list are picked up"
         }
-        (Lang::Zh, "settings.webview_missing_title") => "需要 WebView2 运行时",
-        (Lang::En, "settings.webview_missing_title") => "WebView2 Runtime required",
-        (Lang::Zh, "settings.webview_missing_body") => "设置页需要 Microsoft Edge WebView2 运行时，小组件本身不受影响。\n\n是否现在打开下载页？",
-        (Lang::En, "settings.webview_missing_body") => {
-            "The settings page needs the Microsoft Edge WebView2 Runtime. The widget itself keeps working.\n\nOpen the download page now?"
-        }
         (Lang::Zh, "tray.conflict_title") => "曲栏",
         (Lang::En, "tray.conflict_title") => "Barline",
         (Lang::Zh, "tray.conflict_text") => "部分快捷键被其他程序占用，可在设置中改绑",
@@ -107,7 +101,7 @@ pub fn t(lang: Lang, key: &'static str) -> &'static str {
         (Lang::En, "hud.volume") => "Volume",
 
         // ---------------- 黑名单 toast（v1.9.0 / G7，ARCH-G7 §8.2）----------------
-        // 设置页的静态标签在 index.html 自带字典里（blacklist.*）；这里只管
+        // 设置页的静态标签在 `settings/native/strings.rs` 自带字典（blacklist.*）；这里只管
         // Rust 发的 toast 与托盘菜单文案。`blacklist.hint.match` 的末句口径
         // 采用 PRD P0-06 版（「从「检测到的应用」里加入最稳」）。
         (Lang::Zh, "toast.blacklist.added") => "已加入黑名单",

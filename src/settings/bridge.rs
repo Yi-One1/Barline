@@ -12,7 +12,7 @@
 //! **`path` 走白名单 match，不用反射**（§13.2 第 5 条）：反射会让 JS 侧能写任意字段，
 //! 一旦 HTML 被注入就是配置任意写。白名单只有下面 `apply_set` 里列出的那几条。
 
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::config::{
     CloseAction, Config, HotkeyBinding, HotkeyConfig, LangSerde, UiAccent, UiTheme, VolumeScope,
@@ -55,119 +55,6 @@ pub fn parse(msg: &str) -> Option<Incoming> {
         )),
         _ => None,
     }
-}
-
-/// 组装 `state` 消息（页面首次加载与每次配置变更都推一次全量）。
-pub fn state_json(cfg: &Config, version: &str, conflicts: &[(&str, u32)]) -> String {
-    state_json_with_section(cfg, version, conflicts, None)
-}
-
-/// 组装带可选 `openSection` 的 `state` 消息（v1.9.0 / G7 P1-03）。
-///
-/// `openSection` 只在页面**首次**收到 state 时生效（前端 `navApplied` 守卫），
-/// 避免每次配置变更都重播导航、反复触发枚举。
-pub fn state_json_with_section(
-    cfg: &Config,
-    version: &str,
-    conflicts: &[(&str, u32)],
-    open_section: Option<&str>,
-) -> String {
-    state_json_with_section_impl(cfg, version, conflicts, open_section, false)
-}
-
-/// v1.20.0（G2/G3）：带 `forceNav` 的 state——托盘 / 小组件菜单里的
-/// 「主界面 / 设置」是用户的显式跳转，窗口已开、停在其他分区时也必须切过去。
-/// 前端见到 `msg.forceNav === true` 会绕过 `navApplied` 一次性守卫。
-pub fn state_json_with_section_forced(
-    cfg: &Config,
-    version: &str,
-    conflicts: &[(&str, u32)],
-    open_section: Option<&str>,
-) -> String {
-    state_json_with_section_impl(cfg, version, conflicts, open_section, true)
-}
-
-fn state_json_with_section_impl(
-    cfg: &Config,
-    version: &str,
-    conflicts: &[(&str, u32)],
-    open_section: Option<&str>,
-    force_nav: bool,
-) -> String {
-    let conflicts: Vec<Value> = conflicts
-        .iter()
-        .map(|(action, code)| json!({ "action": action, "code": code }))
-        .collect();
-    let mut payload = json!({
-        "config": cfg,
-        "version": version,
-        "conflicts": conflicts,
-        // v1.16.0（G4）：各节是否已全部等于默认值 → 「恢复默认设置」置灰
-        "atDefaults": sections_at_defaults(cfg),
-        // v1.1.5：当前生效的数据目录（storage.data_dir 为空时 = 默认根目录）
-        "dataDir": crate::platform::data_dir().to_string_lossy(),
-        // v2.0.0：歌词目录（两类混排，顺序 = 搜索优先级）。
-        // `path` 是**解析后的实际路径**（下载目录空路径 → `<数据目录>\lyrics`），
-        // 前端直接显示，不自己拼路径；`custom=false` 表示下载目录还在跟随数据目录。
-        "lyricsDirs": cfg.lyrics.dirs.iter().enumerate().map(|(i, d)| {
-            json!({
-                "index": i,
-                "path": d.resolved().to_string_lossy(),
-                "kind": match d.kind {
-                    crate::config::LyricDirKind::Local => "local",
-                    crate::config::LyricDirKind::Download => "download",
-                },
-                "custom": !d.path.trim().is_empty(),
-            })
-        }).collect::<Vec<_>>(),
-        // 下载目录（当前生效的绝对路径），给「恢复默认」按钮与关于页用
-        "downloadDir": crate::platform::download_dir().to_string_lossy(),
-        // v1.16.0（G6）：是否安装版（决定「立即更新」还是「打开发布页」）
-        "installed": crate::update::is_installed(),
-        // v1.21.0（G1）：进程名 → 品牌显示名。设置页名单行只显示「网易云音乐」
-        // 这类名字，真实进程名走悬停提示；未知进程由 JS 原样回落。
-        "mediaNames": crate::media::player_map::display_names(),
-    });
-    if let Some(section) = open_section {
-        payload["openSection"] = json!(section);
-    }
-    let mut msg = json!({ "type": "state", "payload": payload });
-    if force_nav {
-        msg["forceNav"] = json!(true);
-    }
-    msg.to_string()
-}
-
-/// 组装 `mediaApps` 消息（v1.9.0 / G7，ARCH-G7 §6.1）。
-///
-/// 字段名与 PRD 一致 + `resolved` / `source` 两个（U1=B）：
-/// 前端必须能区分"真实名"（`resolved=true`）与"AUMID 末段兜底"（`false`）。
-/// **已拉黑的条目照常下发**（Rust 不过滤），JS 按 `state.config.media.blacklist`
-/// 渲染时过滤——点「加入」后配置回推即可让该行消失，不需要重新枚举。
-/// `at` 是 epoch **毫秒**整数（JS 用 `new Date(at)` 格式化，Rust 不写时间格式化）。
-pub fn media_apps_json(snap: &crate::media::MediaAppsSnapshot) -> String {
-    let apps: Vec<Value> = snap
-        .apps
-        .iter()
-        .map(|a| {
-            json!({
-                "process": a.process,
-                "displayName": a.display_name,
-                "playable": a.playable,
-                "resolved": a.resolved,
-                "source": a.source,
-            })
-        })
-        .collect();
-    json!({
-        "type": "mediaApps",
-        "payload": {
-            "apps": apps,
-            "at": snap.at_ms,
-            "overBudget": snap.over_budget,
-        }
-    })
-    .to_string()
 }
 
 /// 这个键"能不能被识别"——U1=B 要求桥接层回传的状态，**别只回 ok**。
@@ -289,47 +176,6 @@ pub fn apply_blacklist(
     }
 }
 
-/// 组装 `toast` 消息。
-pub fn toast_json(level: &str, text: &str) -> String {
-    json!({ "type": "toast", "payload": { "level": level, "text": text } }).to_string()
-}
-
-/// 组装 `windowState` 消息（G1）：自绘标题栏据此切换「最大化 / 还原」图标。
-///
-/// 只在**状态真的变化**时由 `SettingsService::resize` 推送，避免拖动窗口边框时
-/// 每次 `WM_SIZE` 都往页面灌一条消息。
-pub fn window_state_json(maximized: bool) -> String {
-    json!({ "type": "windowState", "payload": { "maximized": maximized } }).to_string()
-}
-
-/// 组装 `detectFailed` 消息（v1.11.0 / D5）。
-///
-/// 只干一件事：让「检测到的应用」的刷新按钮从置灰恢复。**不**复用 `mediaApps`
-/// ——那条消息会清空列表并渲染成「没检测到应用」，可这里其实一次都没枚举成功，
-/// 拿空列表冒充结果等于对用户说谎。
-pub fn detect_failed_json() -> String {
-    json!({ "type": "detectFailed" }).to_string()
-}
-
-/// 组装 `cacheStats` 消息（v1.8.0 / R2）：设置页「歌词磁盘缓存」卡片的占用统计。
-///
-/// **刻意不进 `state`**：`state_json` 是纯函数且是热路径（每次 `set` 之后都推一次），
-/// 往里塞 `read_dir` 等于用户拨滑条时扫目录（A5.3 明令禁止）；而且统计是「一次点查的
-/// 结果」，没有「窗口重建后重推」的语义——重推它会让扫描次数飘。所以走独立消息类型。
-///
-/// `dir` 由 Rust 组装下发 → JS **不拼路径**（A4.3）。
-pub fn cache_stats_json(st: &crate::lyric::cache::Stats) -> String {
-    json!({
-        "type": "cacheStats",
-        "payload": {
-            "dir": st.dir.to_string_lossy(),
-            "files": st.files,
-            "bytes": st.bytes,
-            "truncated": st.truncated,
-        }
-    })
-    .to_string()
-}
 
 /// 应用一条 `set`。返回 `true` 表示配置真的变了。
 ///
@@ -517,8 +363,8 @@ pub fn apply_set(cfg: &mut Config, path: &str, value: &Value) -> bool {
             cfg.general.start_minimized = v;
             true
         }
-        // 本轮（G3）：「关闭窗口时」。只改配置，行为在 `App::on_settings_close_request`
-        // 读取；`quit` 的二次确认由前端负责（取消时根本不会发这条 set）。
+        // 本轮（G3）：「关闭窗口时」。只改配置，行为在 `NativeSettings::request_close`
+        // 读取；`quit` 的二次确认由设置窗弹居中对话框（取消时根本不会发这条 set）。
         "general.close_action" => {
             let Some(s) = value.as_str() else { return false };
             let Some(action) = CloseAction::parse(s) else {
@@ -691,38 +537,6 @@ pub fn action_name(a: crate::event::HotkeyAction) -> &'static str {
 /// - `通用` **含数据目录**（`storage.data_dir` 是这一页的一部分）；
 /// - `媒体筛选` 不含 `app_names` 实测缓存；
 /// - `快捷键` 不含 `hotkeys_version` / `conflict_notified` 两个内部标记。
-pub fn sections_at_defaults(cfg: &Config) -> Value {
-    let d = Config::default();
-    json!({
-        "group-appearance": cfg.appearance == d.appearance && cfg.ui == d.ui,
-        "group-lyrics": cfg.lyrics == d.lyrics,
-        "group-volume": cfg.volume == d.volume,
-        "group-blacklist": cfg.media.enabled == d.media.enabled
-            && cfg.media.mode == d.media.mode
-            && cfg.media.blacklist == d.media.blacklist
-            && cfg.media.whitelist == d.media.whitelist
-            && cfg.media.aliases == d.media.aliases,
-        "group-hotkeys": hotkeys_at_defaults(&cfg.hotkeys, &d.hotkeys),
-        "group-general": cfg.general == d.general
-            && cfg.storage.data_dir == d.storage.data_dir,
-        "group-about": true,
-    })
-}
-
-fn hotkeys_at_defaults(h: &crate::config::HotkeyConfig, d: &crate::config::HotkeyConfig) -> bool {
-    h.enabled == d.enabled
-        && h.play_pause == d.play_pause
-        && h.prev == d.prev
-        && h.next == d.next
-        && h.toggle_lyrics == d.toggle_lyrics
-        && h.mute == d.mute
-}
-
-/// 把某一节恢复出厂默认值（v1.16.0 / G4）。只动这一节的配置。
-///
-/// 系统侧副作用（自启注册表、热键重绑、DWM、重绘）由 `App` 在调用后处理。
-/// v1.21.0（G6）：`通用` 是整页判据，数据目录也一起回默认（空 = 默认根）；
-/// `app_names` 实测缓存不参与；`group-about` / 未知分区返回 `false`。
 pub fn reset_section(cfg: &mut Config, section: &str) -> bool {
     let d = Config::default();
     match section {
@@ -756,6 +570,7 @@ pub fn reset_section(cfg: &mut Config, section: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn parse_set_message() {
@@ -918,91 +733,6 @@ mod tests {
         assert!(!reset_section(&mut c, "nope"));
     }
 
-    /// v1.16.0 / G4，v1.21.0 / G6 改为**纯页面级**：置灰判据 = 这一页是否全部等于默认。
-    #[test]
-    fn sections_at_defaults_is_page_level() {
-        let mut c = Config::default();
-        let d = sections_at_defaults(&c);
-        for g in [
-            "group-appearance",
-            "group-lyrics",
-            "group-volume",
-            "group-blacklist",
-            "group-hotkeys",
-            "group-general",
-            "group-about",
-        ] {
-            assert_eq!(d[g], json!(true), "默认配置下 {g} 应为 true");
-        }
-
-        // 数据目录属于「通用」页：改了就置灰按钮要亮起来（v1.21.0 / G6）
-        c.storage.data_dir = "D:\\data".into();
-        assert_eq!(
-            sections_at_defaults(&c)["group-general"],
-            json!(false),
-            "数据目录是「通用」页内容，必须参与判据"
-        );
-        assert!(reset_section(&mut c, "group-general"));
-        assert_eq!(
-            sections_at_defaults(&c)["group-general"],
-            json!(true),
-            "恢复默认后必须立刻回到「等于默认」"
-        );
-
-        c.media.app_names.insert("x".into(), "x.exe".into());
-        assert_eq!(
-            sections_at_defaults(&c)["group-blacklist"],
-            json!(true),
-            "app_names 是实测缓存"
-        );
-
-        c.media.aliases.insert("x.exe".into(), "别名".into());
-        assert_eq!(
-            sections_at_defaults(&c)["group-blacklist"],
-            json!(false),
-            "v2.2.0：别名是本页用户设置，必须参与「恢复默认」判据"
-        );
-        assert!(reset_section(&mut c, "group-blacklist"));
-        assert_eq!(
-            sections_at_defaults(&c)["group-blacklist"],
-            json!(true),
-            "清空别名后回到默认"
-        );
-
-        c.hotkeys.conflict_notified = true;
-        assert_eq!(
-            sections_at_defaults(&c)["group-hotkeys"],
-            json!(true),
-            "冲突提示标记不算用户设置"
-        );
-
-        c.ui.theme = UiTheme::Dark;
-        assert_eq!(sections_at_defaults(&c)["group-appearance"], json!(false));
-        assert_eq!(
-            sections_at_defaults(&c)["group-lyrics"],
-            json!(true),
-            "只动外观不能影响歌词"
-        );
-
-        c.lyrics.karaoke_sweep = false;
-        assert_eq!(sections_at_defaults(&c)["group-lyrics"], json!(false));
-
-        // 媒体筛选：四个用户项任一偏离都算「不是默认」（总开关也在页内）
-        let mut m = Config::default();
-        m.media.whitelist.push("x.exe".into());
-        assert_eq!(sections_at_defaults(&m)["group-blacklist"], json!(false));
-    }
-
-    #[test]
-    fn state_json_includes_at_defaults() {
-        let s = state_json(&Config::default(), "1.16.0", &[]);
-        let v: Value = serde_json::from_str(&s).expect("state 必须是合法 JSON");
-        let at = &v["payload"]["atDefaults"];
-        assert_eq!(at["group-appearance"], json!(true));
-        assert_eq!(at["group-general"], json!(true));
-        assert_eq!(at["group-about"], json!(true));
-    }
-
     #[test]
     fn apply_set_whitelisted_paths() {
         let mut c = Config::default();
@@ -1094,36 +824,9 @@ mod tests {
         }
     }
 
-    /// v1.8.0 / R2：`cacheStats` 消息的形状（PRD `:104` 已定，不增字段）。
-    #[test]
-    fn cache_stats_json_shape() {
-        let st = crate::lyric::cache::Stats {
-            dir: std::path::PathBuf::from("E:\\数据目录\\lyrics-cache"),
-            files: 93,
-            bytes: 421_888,
-            truncated: false,
-        };
-        let s = cache_stats_json(&st);
-        let v: Value = serde_json::from_str(&s).expect("cacheStats 不是合法 JSON");
-        assert_eq!(v["type"], "cacheStats");
-        assert_eq!(v["payload"]["dir"], "E:\\数据目录\\lyrics-cache");
-        assert_eq!(v["payload"]["files"], 93);
-        assert_eq!(v["payload"]["bytes"], 421_888);
-        assert_eq!(v["payload"]["truncated"], false);
-        assert!(v["payload"]["files"].is_u64(), "files 必须是数字，不是字符串");
-        assert!(v["payload"]["bytes"].is_u64(), "bytes 必须是数字");
-
-        // 截断态
-        let more = crate::lyric::cache::Stats {
-            truncated: true,
-            ..st
-        };
-        let v: Value = serde_json::from_str(&cache_stats_json(&more)).expect("合法 JSON");
-        assert_eq!(v["payload"]["truncated"], true);
-    }
 
     /// v1.2.2：「界面缩放」整项删除，白名单必须同时关掉这个口子——
-    /// 旧页面（用户机器上可能还有缓存的 WebView2 页面）再发 set 也不能写进配置。
+    /// 旧客户端 / 脚本再发 set 也不能写进配置。
     #[test]
     fn apply_set_rejects_removed_ui_scale() {
         let mut c = Config::default();
@@ -1549,131 +1252,7 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn state_json_contains_config_and_version() {
-        let c = Config::default();
-        let s = state_json(&c, "0.0.5", &[("prev", 1409)]);
-        let v: Value = serde_json::from_str(&s).expect("state 不是合法 JSON");
-        assert_eq!(v["type"], "state");
-        assert_eq!(v["payload"]["version"], "0.0.5");
-        assert_eq!(v["payload"]["conflicts"][0]["action"], "prev");
-        assert_eq!(v["payload"]["config"]["lyrics"]["enabled"], true);
-        assert!(v["payload"]["dataDir"].as_str().map(|d| !d.is_empty()).unwrap_or(false));
-        // v2.0.0：歌词目录列表随 state 下发（解析后的绝对路径 + 类型）
-        let dirs = v["payload"]["lyricsDirs"]
-            .as_array()
-            .expect("lyricsDirs 必须是数组");
-        assert!(!dirs.is_empty(), "至少要有下载目录");
-        assert!(
-            dirs.iter().any(|d| d["kind"] == "download"),
-            "列表里必须有且有一个下载目录"
-        );
-        assert!(
-            dirs.iter().all(|d| d["path"]
-                .as_str()
-                .map(|p| !p.is_empty())
-                .unwrap_or(false)),
-            "路径必须是解析后的非空绝对路径"
-        );
-        assert!(
-            v["payload"]["downloadDir"]
-                .as_str()
-                .map(|d| d.ends_with("lyrics"))
-                .unwrap_or(false),
-            "downloadDir 应指向某个 lyrics 目录：{}",
-            v["payload"]["downloadDir"]
-        );
-        assert!(v["payload"]["installed"].is_boolean());
-    }
 
-    /// **v1.21.0（G1）**：设置页名单行要显示品牌名，state 必须带上
-    /// 「进程名 → 品牌名」映射；键一律是归一化后的 `.exe` 小写形式。
-    #[test]
-    fn state_json_carries_media_display_names() {
-        let s = state_json(&Config::default(), "1.21.1", &[]);
-        let v: Value = serde_json::from_str(&s).expect("state 不是合法 JSON");
-        let names = &v["payload"]["mediaNames"];
-        assert_eq!(names["cloudmusic.exe"], "网易云音乐");
-        assert_eq!(names["qqmusic.exe"], "QQ 音乐");
-        assert_eq!(names["sodamusic.exe"], "汽水音乐");
-        assert!(
-            names.as_object().map(|o| !o.is_empty()).unwrap_or(false),
-            "mediaNames 不能是空对象：前端会全部回落到进程名"
-        );
-    }
-
-    // ------------------------------------------------ v1.9.0（G7）黑名单桥接
-
-    /// `state_json_with_section`：带 openSection 时 payload 里出现该字段；None 时不出现。    #[test]
-    fn state_json_open_section_is_optional() {
-        let c = Config::default();
-        let with = state_json_with_section(&c, "1.9.0", &[], Some("blacklist"));
-        let v: Value = serde_json::from_str(&with).expect("合法 JSON");
-        assert_eq!(v["payload"]["openSection"], "blacklist");
-        let without = state_json(&c, "1.9.0", &[]);
-        let v: Value = serde_json::from_str(&without).expect("合法 JSON");
-        assert!(v["payload"].get("openSection").is_none(), "None 时不得出现 openSection");
-    }
-
-    /// v1.20.0（G2/G3）：强制导航版必须带 `forceNav: true`，普通版绝不带。
-    #[test]
-    fn forced_state_carries_force_nav_flag() {
-        let c = Config::default();
-        let forced = state_json_with_section_forced(&c, "1.20.0", &[], Some("group-general"));
-        let v: Value = serde_json::from_str(&forced).expect("合法 JSON");
-        assert_eq!(v["payload"]["openSection"], "group-general");
-        assert_eq!(v["forceNav"], true, "强制版必须带 forceNav");
-
-        let normal = state_json_with_section(&c, "1.20.0", &[], Some("group-general"));
-        let v: Value = serde_json::from_str(&normal).expect("合法 JSON");
-        assert!(
-            v.get("forceNav").is_none(),
-            "普通 state 不得带 forceNav，否则每次配置变更都会重置导航"
-        );
-    }
-
-    /// `media_apps_json` 的形状（ARCH-G7 §6.1，PRD `:399` 字段不增不减）。
-    #[test]
-    fn media_apps_json_shape() {
-        let snap = crate::media::MediaAppsSnapshot {
-            apps: vec![
-                crate::media::smtc::MediaAppEntry {
-                    process: "cloudmusic.exe".into(),
-                    display_name: "网易云音乐".into(),
-                    playable: true,
-                    resolved: true,
-                    source: "cache",
-                },
-                crate::media::smtc::MediaAppEntry {
-                    process: String::new(),
-                    display_name: "未知播放器".into(),
-                    playable: false,
-                    resolved: false,
-                    source: "aumid",
-                },
-            ],
-            at_ms: 1_762_222_200_000,
-            learned: vec![],
-            over_budget: true,
-        };
-        let s = media_apps_json(&snap);
-        let v: Value = serde_json::from_str(&s).expect("mediaApps 不是合法 JSON");
-        assert_eq!(v["type"], "mediaApps");
-        assert_eq!(v["payload"]["apps"].as_array().unwrap().len(), 2);
-        let first = &v["payload"]["apps"][0];
-        assert_eq!(first["process"], "cloudmusic.exe");
-        assert_eq!(first["displayName"], "网易云音乐");
-        assert_eq!(first["playable"], true);
-        assert_eq!(first["resolved"], true);
-        assert_eq!(first["source"], "cache");
-        assert_eq!(v["payload"]["at"], 1_762_222_200_000u64, "at 是 epoch 毫秒数字");
-        assert!(v["payload"]["at"].is_u64());
-        assert_eq!(v["payload"]["overBudget"], true);
-        // playable=false 的行同样带全部字段（前端灰态渲染用）
-        let second = &v["payload"]["apps"][1];
-        assert_eq!(second["playable"], false);
-        assert_eq!(second["resolved"], false);
-    }
 
     /// add：表内进程名（CloudMusic）→ `Added(Verified)`；大小写/路径/无后缀都归一化。
     #[test]
@@ -1919,13 +1498,4 @@ mod tests {
         }
     }
 
-    /// **G1**：窗口最大化状态的桥接消息形状。
-    #[test]
-    fn window_state_json_shape() {
-        let v: Value = serde_json::from_str(&window_state_json(true)).expect("合法 JSON");
-        assert_eq!(v["type"], "windowState");
-        assert_eq!(v["payload"]["maximized"], true);
-        let v: Value = serde_json::from_str(&window_state_json(false)).expect("合法 JSON");
-        assert_eq!(v["payload"]["maximized"], false);
-    }
 }

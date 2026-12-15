@@ -89,11 +89,7 @@ pub enum AppEvent {
     /// 设置页请求打开 / 关闭
     SettingsOpenRequest,
     SettingsClosed,
-    /// WebView2 就绪（controller 已拿到）
-    SettingsWebViewReady,
-    /// WebView2 创建失败（未安装运行时等）
-    SettingsWebViewFailed(String),
-    /// 设置页 JS 发来的一条 JSON
+    /// 原生设置窗发来的一条 JSON
     SettingsMessage(String),
     /// 自动更新后台线程（v1.16.0 / G6）：下载阶段 → 校验 → 安装包就绪 / 失败
     Update(Box<UpdateEvent>),

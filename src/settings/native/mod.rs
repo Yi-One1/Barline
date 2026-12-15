@@ -1,9 +1,6 @@
-//! 原生设置窗（纯手绘 D2D，零 WebView2）。
+//! 设置窗（纯手绘 D2D）：v2.6.0 起是**唯一**实现，不再有 HTML / WebView2。
 //!
-//! 迁移期与 WebView2 并存：`BARLINE_NATIVE_SETTINGS=1` 时走本模块，默认仍走旧
-//! WebView2 界面；功能对齐后在 G8 一并删除 WebView2 与本开关。
-//!
-//! 视图只读 `App.config` 渲染，交互复用旧协议——把 `{type:"set"/"resetSection"}`
+//! 视图只读 `App.config` 渲染，交互复用既有协议——把 `{type:"set"/"resetSection"}`
 //! JSON 交给 `App::dispatch_settings_message`，所有副作用（落盘/重绑/对账）都走
 //! 既有 `reduce_settings_message`，不另写一套。
 
@@ -400,7 +397,7 @@ impl NativeSettings {
     }
 
     /// 统计歌词缓存占用并格式化文案（进入通用分区 / 清空后调用）。
-    fn refresh_cache_usage(&mut self) {
+    pub fn refresh_cache_usage(&mut self) {
         let lang = if self.app.is_null() {
             crate::i18n::Lang::Zh
         } else {

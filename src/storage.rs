@@ -27,8 +27,7 @@ use std::path::{Path, PathBuf};
 ///
 /// - `lyrics-cache`：歌词磁盘缓存（`lyric::service`）
 /// - `lyrics`：**下载目录**（v2.0.0 起改到数据目录下，因此跟着数据目录一起搬）
-/// - `WebView2`：设置页 WebView2 用户数据（`settings::webview`）
-pub const MIGRATE_DIRS: &[&str] = &["lyrics-cache", "lyrics", "WebView2"];
+pub const MIGRATE_DIRS: &[&str] = &["lyrics-cache", "lyrics"];
 
 /// 启动入口：按配置初始化全局数据目录，按用户在设置页选择的选项执行
 /// 迁移 / 删除（弹窗选项在改目录时写入 pending_*，这里执行后复位）。
@@ -403,17 +402,12 @@ mod tests {
         let cache = old.join("lyrics-cache");
         fs::create_dir_all(&cache).unwrap();
         fs::write(cache.join("a.json"), "{}").unwrap();
-        let webview = old.join("WebView2");
-        fs::create_dir_all(&webview).unwrap();
-        fs::write(webview.join("Cookies"), "x").unwrap();
 
         let report = migrate_dirs(&old, &new);
         assert!(report.iter().any(|l| l.contains("已迁移")), "{report:?}");
         assert!(new.join("lyrics-cache").join("a.json").exists());
-        assert!(new.join("WebView2").join("Cookies").exists());
         // rename 路径：旧位置不再有原目录
         assert!(!cache.exists());
-        assert!(!webview.exists());
         let _ = fs::remove_dir_all(&old);
         let _ = fs::remove_dir_all(&new);
     }

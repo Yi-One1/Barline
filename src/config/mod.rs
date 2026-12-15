@@ -423,8 +423,8 @@ pub struct GeneralConfig {
     pub start_minimized: bool,
     /// **关闭设置窗口时做什么**（本轮 G3）：隐藏到托盘 / 退出程序。
     ///
-    /// 默认 `HideToTray`（保持旧行为：销毁设置窗口、释放 WebView2，进程留在托盘）。
-    /// `Quit` = 连托盘与小组件一起退出；切换成 `Quit` 由前端先弹二次确认。
+    /// 默认 `HideToTray`（销毁设置窗口，进程留在托盘）。
+    /// `Quit` = 连托盘与小组件一起退出；切换成 `Quit` 由设置页先弹二次确认。
     pub close_action: CloseAction,
     pub language: LangSerde,
     /// 左键单击托盘图标要做什么。

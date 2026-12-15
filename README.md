@@ -29,7 +29,7 @@
 
 <p align="center"><sub>截图为 v1.19.0；当前版本已移除「长歌词滚动」设置，新增「缓存占用」合并行与窗口拖边缩放，页头、字体与按钮几何也已更新。</sub></p>
 
-界面字体统一为 Windows 11 Fluent 方案：同一个 `Segoe UI Variable` 可变字体，按字号使用 Small / Text / Display 三档完整族名（WebView2/Chromium 必须这样写，裸名会回退）；Win10 自动回退 `Segoe UI`。路径、进程名这类等宽文本使用 `Cascadia Mono` → `Consolas`。图标使用 `Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级回退。
+界面字体统一为 Windows 11 Fluent 方案：同一个 `Segoe UI Variable` 可变字体，按字号使用 Small / Text / Display 三档完整族名（DirectWrite 解析完整族名，裸名会回退）；Win10 自动回退 `Segoe UI`。路径、进程名这类等宽文本使用 `Cascadia Mono` → `Consolas`。图标使用 `Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级回退。
 
 设置页按 Fluent 2 / Windows 11 统一：页头两列、组间距 12px、卡片 12px 圆角与 1px 描边、控件 32px 高与 6px 圆角；默认 880×620、最小 720×520，四边 / 四角可拖拽缩放，在 100%–200% 缩放下无横向溢出。本项目的选型与例外见 [`PROJECT-DESIGN.md`](PROJECT-DESIGN.md)。
 
@@ -71,14 +71,14 @@
 
 ### 设置与交互
 
-- WebView2 设置页：歌词 / 音量 / 媒体筛选 + 通用 / 外观 / 快捷键 / 关于。
-- 跟随系统 / 浅色 / 深色 / 自定义主题；Ctrl+F 搜索分区；每页可恢复默认设置。
+- 纯 Rust 设置页（Direct2D 手绘，无内嵌浏览器）：歌词 / 音量 / 媒体筛选 + 通用 / 外观 / 快捷键 / 关于。
+- 跟随系统 / 浅色 / 深色 / 自定义主题；每页可恢复默认设置。
 - 中英双语；配置写入即时生效；窗口四边 / 四角可拖拽缩放，默认 880×620、最小 720×520。
 
 ## 系统要求
 
 - Windows 10 1903+ / Windows 11（x64）。
-- **Microsoft Edge WebView2 Runtime**：仅设置页需要；Win11 一般自带，缺失时可从[微软官网](https://developer.microsoft.com/microsoft-edge/webview2/)安装。小组件本体不依赖 WebView2。
+- 不依赖 Microsoft Edge WebView2 等任何额外运行时，系统自带的 Direct2D / DirectWrite 即可。
 
 ## 安装与升级
 
@@ -105,7 +105,7 @@
 ### 配置与数据
 
 - 配置：`<exe 同级>\config.json`；exe 目录不可写时回退 `%LOCALAPPDATA%\Barline\`。
-- 数据：`<exe 同级>\data\`，包括 `barline.log`、`WebView2\`、`lyrics-cache\`、`lyrics\`；数据目录可在设置里修改。
+- 数据：`<exe 同级>\data\`，包括 `barline.log`、`lyrics-cache\`、`lyrics\`；数据目录可在设置里修改。
 - 歌词下载目录默认 `<数据目录>\lyrics`；用户添加的本地歌词目录只读。
 - 更新包：`<exe 同级>\temp\barline-update-<版本>\`；启动时自动清理旧包。
 - 兼容性排查：设置环境变量 `BARLINE_WIDGET_HOST=popup` 可回退为独立的顶层窗口。
@@ -154,9 +154,9 @@ Barline/
 
 先重启曲栏；若仍异常，退出后设置 `BARLINE_WIDGET_HOST=popup` 再启动，确认是否为任务栏宿主兼容问题。
 
-**设置页空白？**
+**设置页打不开？**
 
-安装 Microsoft Edge WebView2 Runtime。小组件本体不依赖它，只有设置页需要。
+v2.6.0 起设置页是纯 Rust 手绘窗口，不再依赖浏览器运行时。若完全打不开，请把 `<数据目录>\barline.log` 附到 Issue 里。
 
 **歌词不显示？**
 
@@ -187,7 +187,7 @@ Barline/
 
 - [lrclib](https://lrclib.net) — 开放歌词数据库
 - [网易云音乐](https://music.163.com) — 在线歌词兜底源
-- Windows API · Direct2D · DirectWrite · SMTC · WebView2
+- Windows API · Direct2D · DirectWrite · SMTC
 
 ## 许可证
 
