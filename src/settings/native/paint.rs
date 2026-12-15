@@ -92,6 +92,8 @@ pub struct Ctx<'a> {
     pub update: &'a UpdateUi,
     /// 当前是否安装版（决定「立即更新」还是「打开发布页」）。
     pub installed: bool,
+    /// 窗口当前是否最大化（自绘标题栏切「最大化 / 还原」图标）。
+    pub maximized: bool,
     /// 缓存占用文案（通用分区显示）。
     pub cache_usage: &'a str,
     /// 缓存目录路径（通用分区显示）。
@@ -226,31 +228,54 @@ pub fn paint(ctx: &mut Ctx) -> Result<f32> {
     Ok(content_h)
 }
 
-/// 自绘标题栏（G1：标题 + 关闭按钮；拖拽/最小化/最大化在 G7 完善）。
+/// 自绘标题栏：品牌 + 版本 + 最小化 / 最大化 / 关闭。
+/// 拖动与双击最大化交给 `WM_NCHITTEST`（返回 HTCAPTION），按钮区返回 HTCLIENT。
 fn draw_title(ctx: &mut Ctx) -> Result<()> {
     let total_w = ctx.view.2 + layout::NAV_W;
     let th = ctx.title_h;
     ctx.fill_rect(d2d_rect(0.0, 0.0, total_w, th), ctx.pal.rail)?;
+    ctx.fill_rect(d2d_rect(0.0, th - 1.0, total_w, 1.0), ctx.pal.border)?;
+
+    // 品牌标记：强调色圆角块 + 两道白条（对应 logo 的三条弧线的极简形）
+    let logo = 18.0;
+    let lx = 14.0;
+    let ly = (th - logo) / 2.0;
+    ctx.fill_round(rounded(lx, ly, logo, logo, 5.0), ctx.pal.accent)?;
+    for i in 0..2 {
+        let by = ly + 5.0 + i as f32 * 5.0;
+        ctx.fill_round(rounded(lx + 4.5, by, 9.0, 2.0, 1.0), Rgba::new(255, 255, 255, 255))?;
+    }
+
+    let name = t(ctx.lang, "app.name");
+    let name_w = 96.0;
+    ctx.text(name, &ctx.fmt.body, lx + logo + 8.0, 0.0, name_w, th, ctx.pal.text, true)?;
     ctx.text(
-        "曲栏 Barline",
-        &ctx.fmt.title,
-        14.0,
+        env!("CARGO_PKG_VERSION"),
+        &ctx.fmt.desc,
+        lx + logo + 8.0 + name_w,
         0.0,
-        200.0,
+        64.0,
         th,
-        ctx.pal.text2,
+        ctx.pal.text3,
         true,
     )?;
+
+    // 右侧窗口按钮：最小化 / 最大化-还原 / 关闭（图标用字形，和正文同一套字体）
     let bw = 46.0;
-    let bx = total_w - bw;
-    let kind = HitKind::Close;
-    let hovered = ctx.hovered(&kind);
-    if hovered {
-        ctx.fill_rect(d2d_rect(bx, 0.0, bw, th), Rgba::new(0xC4, 0x2B, 0x1C, 255))?;
+    let labels = ["—", if ctx.maximized { "❐" } else { "□" }, "✕"];
+    let kinds = [HitKind::WinMin, HitKind::WinMax, HitKind::Close];
+    for (i, (kind, label)) in kinds.into_iter().zip(labels).enumerate() {
+        let bx = total_w - bw * (3 - i) as f32;
+        let close = matches!(kind, HitKind::Close);
+        let hovered = ctx.hovered(&kind);
+        if hovered {
+            let bg = if close { ctx.pal.danger } else { ctx.pal.nav_hover };
+            ctx.fill_rect(d2d_rect(bx, 0.0, bw, th), bg)?;
+        }
+        let cc = if hovered && close { Rgba::new(255, 255, 255, 255) } else { ctx.pal.text2 };
+        ctx.text_c(label, &ctx.fmt.body, bx, 0.0, bw, th, cc)?;
+        ctx.push_hit(bx, 0.0, bw, th, kind);
     }
-    let cc = if hovered { Rgba::new(255, 255, 255, 255) } else { ctx.pal.text2 };
-    ctx.text("✕", &ctx.fmt.body, bx, 0.0, bw, th, cc, true)?;
-    ctx.push_hit(bx, 0.0, bw, th, kind);
     Ok(())
 }
 

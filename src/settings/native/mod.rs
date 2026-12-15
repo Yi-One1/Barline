@@ -23,18 +23,25 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_RENDER_TARGET_USAGE_NONE,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
+use windows::Win32::Graphics::Gdi::{
+    BeginPaint, EndPaint, GetMonitorInfoW, MonitorFromWindow, MONITORINFO,
+    MONITOR_DEFAULTTONEAREST, PAINTSTRUCT,
+};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW, IsWindow,
-    LoadCursorW, RegisterClassW, SetWindowLongPtrW, ShowWindow,
-    GWLP_USERDATA, IDC_ARROW, MINMAXINFO, SW_SHOW, WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_GETMINMAXINFO,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE,
-    WM_SYSKEYDOWN, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW,
+    GetWindowRect, IsWindow, IsZoomed, LoadCursorW, RegisterClassW,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow,
+    GWLP_USERDATA, HTCAPTION, HTCLIENT, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTLEFT, HTRIGHT, HTTOP,
+    HTTOPLEFT, HTTOPRIGHT, IDC_ARROW, MINMAXINFO, SWP_NOACTIVATE,
+    SWP_NOZORDER, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, WA_INACTIVE, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
+    WM_ERASEBKGND, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCHITTEST, WM_NCMOUSEMOVE, WM_PAINT, WM_SIZE, WM_SYSKEYDOWN, WNDCLASSW,
+    WS_OVERLAPPEDWINDOW,
 };
 
 use crate::app::App;
@@ -92,6 +99,10 @@ pub enum HitKind {
     UpdateCheck,
     /// 关于页「立即更新」（安装版）。
     UpdateInstall,
+    /// 自绘标题栏：最小化。
+    WinMin,
+    /// 自绘标题栏：最大化 / 还原。
+    WinMax,
 }
 
 /// 关于页「更新」卡片的状态。
@@ -257,7 +268,8 @@ impl NativeSettings {
             RegisterClassW(&wc);
         }
         let (sw, sh) = DEFAULT_SIZE;
-        // SAFETY: 类已注册；顶层窗口。
+        // 自绘标题栏：保留 WS_OVERLAPPEDWINDOW（任务栏/动画/贴边都在），
+        // 靠 WM_NCCALCSIZE 把非客户区吃掉，WM_NCHITTEST 自己给拖拽与缩放。
         let hwnd = unsafe {
             CreateWindowExW(
                 WINDOW_EX_STYLE(0),
@@ -366,6 +378,24 @@ impl NativeSettings {
 
     /// 外部（App 派发设置消息后）请求重绘。
     pub fn refresh(&self) {
+        self.invalidate();
+    }
+
+    /// 鼠标走进非客户区：清 hover。
+    fn clear_hover(&mut self) {
+        if self.hover.take().is_some() {
+            self.invalidate();
+        }
+    }
+
+    /// DPI 变化：换渲染目标 DPI（排版按逻辑像素，DP 会自动跟着缩放）。
+    fn on_dpi_changed(&mut self, dpi: u32) {
+        self.dpi = dpi.max(96);
+        self.rt = None;
+        if let Some(h) = self.hwnd {
+            self.client = self.client_size(h);
+        }
+        self.ensure_device();
         self.invalidate();
     }
 
@@ -489,10 +519,12 @@ impl NativeSettings {
         let (cw, ch) = self.client;
         let lw = self.to_logical(cw as i32);
         let lh = self.to_logical(ch as i32);
-        let title_h = 0.0; // G1 用系统标题栏
+        let title_h = layout::TITLE_H; // G7：自绘标题栏
         let view = (layout::NAV_W, title_h, (lw - layout::NAV_W).max(1.0), (lh - title_h).max(1.0));
         let conflicts = app.hotkey_conflict_actions();
         let installed = crate::update::is_installed();
+        // SAFETY: hwnd 可能为空；IsZoomed 只读。
+        let maximized = self.hwnd.map(|h| unsafe { IsZoomed(h).as_bool() }).unwrap_or(false);
         let mut ctx = paint::Ctx {
             rt,
             fmt,
@@ -517,6 +549,7 @@ impl NativeSettings {
             conflicts: &conflicts,
             update: &self.update,
             installed,
+            maximized,
         };
         match paint::paint(&mut ctx) {
             Ok(content_h) => {
@@ -630,6 +663,24 @@ impl NativeSettings {
                     unsafe {
                         let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
                     }
+                }
+            }
+            HitKind::WinMin => {
+                if let Some(h) = self.hwnd {
+                    // SAFETY: 最小化。
+                    unsafe {
+                        let _ = ShowWindow(h, SW_MINIMIZE);
+                    }
+                }
+            }
+            HitKind::WinMax => {
+                if let Some(h) = self.hwnd {
+                    // SAFETY: IsZoomed/ShowWindow 只读状态 + 切换。
+                    unsafe {
+                        let zoomed = IsZoomed(h).as_bool();
+                        let _ = ShowWindow(h, if zoomed { SW_RESTORE } else { SW_MAXIMIZE });
+                    }
+                    self.invalidate();
                 }
             }
             HitKind::Theme(val) => self.dispatch_set("ui.theme", serde_json::Value::String(val)),
@@ -1000,16 +1051,107 @@ unsafe extern "system" fn native_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
             }
             LRESULT(0)
         }
+        // 走进非客户区（标题栏拖动等）时清掉客户区 hover，避免按钮高亮卡住
+        WM_NCMOUSEMOVE => {
+            if !ns.is_null() {
+                // SAFETY: ns 有效。
+                unsafe { (*ns).clear_hover() };
+            }
+            LRESULT(0)
+        }
         WM_GETMINMAXINFO => {
             let mmi = lparam.0 as *mut MINMAXINFO;
             if !mmi.is_null() {
                 // SAFETY: DPI 查询只读；mmi 系统提供。
                 let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
                 let s = |v: i32| (v as i64 * dpi as i64 / 96) as i32;
-                // SAFETY: 写最小尺寸。
+                // SAFETY: 写尺寸与最大化边界。
                 unsafe {
                     (*mmi).ptMinTrackSize.x = s(MIN_SIZE.0);
                     (*mmi).ptMinTrackSize.y = s(MIN_SIZE.1);
+                    // 自绘标题栏后非客户区为 0，最大化要自己让出任务栏
+                    let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                    let mut mi = MONITORINFO {
+                        cbSize: core::mem::size_of::<MONITORINFO>() as u32,
+                        ..Default::default()
+                    };
+                    if GetMonitorInfoW(mon, &mut mi).as_bool() {
+                        let (wa, m) = (mi.rcWork, mi.rcMonitor);
+                        (*mmi).ptMaxPosition.x = wa.left - m.left;
+                        (*mmi).ptMaxPosition.y = wa.top - m.top;
+                        (*mmi).ptMaxSize.x = wa.right - wa.left;
+                        (*mmi).ptMaxSize.y = wa.bottom - wa.top;
+                    }
+                }
+            }
+            LRESULT(0)
+        }
+        // 自绘标题栏：非客户区全部让给客户区（保留 WS_OVERLAPPEDWINDOW 的系统动画/贴边）
+        WM_NCCALCSIZE if wparam.0 != 0 => LRESULT(0),
+        // 拖动 / 缩放命中：标题栏给 HTCAPTION（双击最大化、贴边由系统处理），
+        // 窗口按钮返回 HTCLIENT（走普通鼠标消息），四边 8px 给缩放边框
+        WM_NCHITTEST => {
+            // SAFETY: 只读窗口矩形与 DPI。
+            unsafe {
+                let mut rc = RECT::default();
+                if GetWindowRect(hwnd, &mut rc).is_err() {
+                    return DefWindowProcW(hwnd, msg, wparam, lparam);
+                }
+                let dpi = GetDpiForWindow(hwnd).max(96);
+                let s = |v: i32| (v as i64 * dpi as i64 / 96) as i32;
+                let x = (lparam.0 & 0xFFFF) as u16 as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
+                let zoomed = IsZoomed(hwnd).as_bool();
+                let edge = s(8);
+                if !zoomed {
+                    let left = x < rc.left + edge;
+                    let right = x >= rc.right - edge;
+                    let top = y < rc.top + edge;
+                    let bottom = y >= rc.bottom - edge;
+                    let hit = match (left, right, top, bottom) {
+                        (true, _, true, _) => HTTOPLEFT,
+                        (_, true, true, _) => HTTOPRIGHT,
+                        (true, _, _, true) => HTBOTTOMLEFT,
+                        (_, true, _, true) => HTBOTTOMRIGHT,
+                        (true, _, _, _) => HTLEFT,
+                        (_, true, _, _) => HTRIGHT,
+                        (_, _, true, _) => HTTOP,
+                        (_, _, _, true) => HTBOTTOM,
+                        _ => HTCLIENT,
+                    };
+                    if hit != HTCLIENT {
+                        return LRESULT(hit as isize);
+                    }
+                }
+                // 标题栏（除右侧三个窗口按钮）
+                let title_px = s(layout::TITLE_H as i32);
+                let buttons_px = s(46 * 3);
+                if y < rc.top + title_px && x < rc.right - buttons_px {
+                    return LRESULT(HTCAPTION as isize);
+                }
+            }
+            LRESULT(HTCLIENT as isize)
+        }
+        // 跨屏 / 缩放变化：按建议矩形重排，渲染目标按新 DPI 重建
+        WM_DPICHANGED => {
+            if !ns.is_null() {
+                let dpi = (wparam.0 & 0xFFFF) as u32;
+                let prc = lparam.0 as *const RECT;
+                // SAFETY: prc 由系统提供；SetWindowPos 只作用于本窗。
+                unsafe {
+                    if !prc.is_null() {
+                        let r = *prc;
+                        let _ = SetWindowPos(
+                            hwnd,
+                            None,
+                            r.left,
+                            r.top,
+                            r.right - r.left,
+                            r.bottom - r.top,
+                            SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                    }
+                    (*ns).on_dpi_changed(dpi);
                 }
             }
             LRESULT(0)
@@ -1141,5 +1283,19 @@ mod tests {
         assert_ne!(ModalKind::FilterClear, ModalKind::CacheClear);
         assert_ne!(ModalKind::FilterClear, ModalKind::Quit);
         assert_eq!(ModalKind::FilterClear, ModalKind::FilterClear);
+    }
+
+    #[test]
+    fn titlebar_buttons_are_distinct_hit_kinds() {
+        // 三个窗口按钮必须是不同命中区，否则 hover 会一起亮
+        let kinds = [HitKind::WinMin, HitKind::WinMax, HitKind::Close];
+        for i in 0..kinds.len() {
+            for j in (i + 1)..kinds.len() {
+                assert_ne!(kinds[i], kinds[j]);
+            }
+        }
+        // 标题栏高度与绘制、命中测试共用同一个常量
+        assert_eq!(layout::TITLE_H, 40.0);
+        assert!(layout::TITLE_H > 0.0);
     }
 }

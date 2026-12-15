@@ -47,7 +47,9 @@
 | G5 | 已提交 | 媒体筛选分区原生化：总开关 + 三合一卡片（筛选方式 / 当前名单 / 检测到的应用）。名单条目走品牌名（别名 > `player_map` 内置表 > 原值），行尾 `×` 移除；检测行显示进程名，已在名单内则按钮换成禁用态「已在名单内」，未解析进程置灰禁点。**清空名单改居中弹窗** `ModalKind::FilterClear`（新增 `HitKind::{SetStr,FilterClear}`，`SetStr` 承载名单增删的路径 + 值）。进入分区自动触发 `blacklistEnumerate`，媒体线程结果经 `App::reduce_media_apps` → `NativeSettings::set_detected` 回填（异步，不阻塞 UI）；枚举投递失败时 `note_detect_done` 解除「尚未检测」态。检测时间按本地 `HH:MM` 显示（`Win32_System_Time`）。别名内联编辑未原生化（显示名只读，属精简取舍）。 |
 | G6 | 已提交 | 快捷键 + 关于分区原生化。快捷键：总开关 + 5 组绑定（`hotkey::describe` 渲染 kbd，冲突项标红并加「被其它程序占用」小字），「更改」进入录制（发 `record start` 挂起全局热键 → `WM_KEYDOWN/WM_SYSKEYDOWN` 收组合键 → 写 `hotkeys.<action>` + `record stop`），Esc 取消、纯修饰键忽略、切分区 / 丢焦点 / 关窗 / 关总开关都收干净（避免热键长期挂起），逐行「↺」走 `hotkeys.reset.<action>`。关于：产品 / 版本 / 作者（毅One）/ 仓库 / 问题反馈 / MIT / 歌词来源（lrclib、网易云）/ 更新卡片。**更新检查改由 Rust 做**（旧页是浏览器 `fetch`，G8 去掉 WebView2 后必须搬）：新增 `update::check_latest` + `download::get_text`（复用 WinHTTP，`to_file` 与 `get_text` 共用 `fetch`），结果经 `UpdateEvent::Checked` → `NativeSettings::set_update_checked`；「立即更新」按 `installUpdate` 协议走既有下载校验安装，便携版给「打开发布页」。Release notes 不显示（跳发布页看，精简取舍）。 |
 
-- **测试**：G1 后 `897`，G2 后 `902`，G3 后 `904`，G4 后 `907`，G5 后 `915`，G6 后 `921 passed / 0 failed / 1 ignored`（基线 886 + 新增 35）；clippy 0 警告；release 构建通过（exe ≈ 1500 KB）。
+| G7 | 已提交 | 窗口外壳与交互原生化：自绘 Fluent 标题栏（高 40，rail 底色 + 底部 1px 分隔线 + 品牌标记 + 名称 + 版本 + 三个 46×40 窗口按钮，关闭按钮 hover 用 `#C42B1C`），`WM_NCCALCSIZE` 吃掉系统非客户区、`WM_NCHITTEST` 手写八向缩放边与标题栏拖动区（最大化时不响应边缘）、`WM_DPICHANGED` 重建渲染目标、`WM_GETMINMAXINFO` 按显示器工作区算最大化边界（不盖任务栏）；鼠标进非客户区清 hover，避免按钮高亮卡住。 |
+
+- **测试**：G1 后 `897`，G2 后 `902`，G3 后 `904`，G4 后 `907`，G5 后 `915`，G6 后 `921`，G7 后 `922 passed / 0 failed / 1 ignored`（基线 886 + 新增 36）；clippy 0 警告；release 构建通过（exe ≈ 1503 KB）。
 - **白屏修复已退回**：v2.6.0 验收时报告的「打开设置窗先纯白」曾以主题骨架屏修复（`6af0332`/`de04701`），用户不满意要求退回纯白，已 `git reset --hard a8462e0`（被退提交在 reflog 可找回）。原生化后设置窗不再依赖 WebView2 冷启动，白屏问题随 G8 自然消失。
 
 ### 1.2 v2.5.1 上一版（已提交，已验收）

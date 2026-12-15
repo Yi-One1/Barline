@@ -23,6 +23,8 @@ pub fn t(lang: Lang, key: &'static str) -> &'static str {
         (Lang::Zh, "nav.about") => "关于",
         (Lang::En, "nav.about") => "About",
         // ---- 通用 ----
+        (Lang::Zh, "app.name") => "曲栏 Barline",
+        (Lang::En, "app.name") => "Barline",
         (Lang::Zh, "common.master") => "总开关",
         (Lang::En, "common.master") => "Master switch",
         (Lang::Zh, "common.reset") => "恢复默认设置",
