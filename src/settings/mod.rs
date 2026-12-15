@@ -15,6 +15,7 @@
 
 pub mod assets;
 pub mod bridge;
+pub mod native;
 pub mod webview;
 
 use windows::core::{w, PCWSTR};

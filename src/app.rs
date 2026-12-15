@@ -257,6 +257,8 @@ pub struct App {
     hotkeys: crate::hotkey::Hotkeys,
     /// 设置页（T13）
     settings: crate::settings::SettingsService,
+    /// 原生设置窗（纯 D2D，迁移期与 WebView2 并存，`BARLINE_NATIVE_SETTINGS=1` 启用）。
+    native: crate::settings::native::NativeSettings,
     /// 设置页最后一次停留的分区（v1.12.0 / G1b）。
     ///
     /// **只在内存里**：进程退出即清空——用户要求「关窗再开停在上次分区，
@@ -581,6 +583,7 @@ impl App {
             tray_suppress_left_up: false,
             hotkeys: crate::hotkey::Hotkeys::default(),
             settings: crate::settings::SettingsService::new(),
+            native: crate::settings::native::NativeSettings::new(),
             hinstance,
             renderer,
             media: None,
@@ -1946,6 +1949,25 @@ impl App {
         }
     }
 
+    /// 迁移期开发开关：`BARLINE_NATIVE_SETTINGS=1` 时设置窗走纯 D2D 原生版。
+    /// G8 功能对齐后删除本开关与 WebView2，原生版成为唯一实现。
+    fn native_settings_enabled() -> bool {
+        std::env::var("BARLINE_NATIVE_SETTINGS").map(|v| v == "1").unwrap_or(false)
+    }
+
+    /// 原生设置窗读当前界面语言。
+    pub fn ui_lang(&self) -> crate::i18n::Lang {
+        self.lang
+    }
+
+    /// 原生设置窗交互入口：复用既有 `reduce_settings_message` 的全部副作用，
+    /// 派发后重绘原生窗。
+    pub fn dispatch_settings_message(&mut self, msg: &str) {
+        let effects = self.reduce_settings_message(msg);
+        self.apply(effects);
+        self.native.refresh();
+    }
+
     /// 设置页 JS 消息。
     fn reduce_settings_message(&mut self, msg: &str) -> Vec<Effect> {
         use crate::settings::bridge::{self, Incoming};
@@ -2907,6 +2929,14 @@ impl App {
             SettingsEntry::Widget => MAIN_FIRST_SECTION,
             SettingsEntry::Settings => SETTINGS_FIRST_SECTION,
         };
+        if Self::native_settings_enabled() {
+            let sec = crate::settings::native::layout::Section::from_id(default_section)
+                .unwrap_or(crate::settings::native::layout::Section::Lyrics);
+            let ptr = self as *mut App;
+            let hi = self.hinstance;
+            self.native.open(ptr, hi, sec);
+            return;
+        }
         let json = self.settings_state_json_with_forced(Some(default_section));
         let dark = self.config.ui.theme.is_dark();
         self.settings
@@ -3152,19 +3182,29 @@ impl App {
                         SettingsEntry::Settings => SETTINGS_FIRST_SECTION,
                     };
                     let open_section = Some(self.last_section.unwrap_or(default_section));
-                    let json = self.settings_state_json_with(open_section);
-                    // v1.16.0（G2）：标题栏明暗来自设置窗口主题（follow 读系统，
-                    // custom 固定浅色），与页面 `data-theme` 同源。
-                    let dark = self.config.ui.theme.is_dark();
-                    self.settings.open(
-                        self.hinstance,
-                        self.sink.clone(),
-                        json,
-                        dark,
-                    );
-                    // 设置窗口刚建好，把 App* 绑上去（WndProc 要用）
-                    if let Some(h) = self.settings.hwnd() {
-                        crate::settings::bind_app(h, self as *mut App);
+                    if Self::native_settings_enabled() {
+                        // 迁移期：原生 D2D 设置窗（BARLINE_NATIVE_SETTINGS=1）。
+                        let sec = open_section
+                            .and_then(crate::settings::native::layout::Section::from_id)
+                            .unwrap_or(crate::settings::native::layout::Section::Lyrics);
+                        let ptr = self as *mut App;
+                        let hi = self.hinstance;
+                        self.native.open(ptr, hi, sec);
+                    } else {
+                        let json = self.settings_state_json_with(open_section);
+                        // v1.16.0（G2）：标题栏明暗来自设置窗口主题（follow 读系统，
+                        // custom 固定浅色），与页面 `data-theme` 同源。
+                        let dark = self.config.ui.theme.is_dark();
+                        self.settings.open(
+                            self.hinstance,
+                            self.sink.clone(),
+                            json,
+                            dark,
+                        );
+                        // 设置窗口刚建好，把 App* 绑上去（WndProc 要用）
+                        if let Some(h) = self.settings.hwnd() {
+                            crate::settings::bind_app(h, self as *mut App);
+                        }
                     }
                 }
                 Effect::OpenSettingsAt(entry) => self.open_settings_at(entry),

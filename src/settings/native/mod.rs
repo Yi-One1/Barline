@@ -1,0 +1,580 @@
+//! 原生设置窗（纯手绘 D2D，零 WebView2）。
+//!
+//! 迁移期与 WebView2 并存：`BARLINE_NATIVE_SETTINGS=1` 时走本模块，默认仍走旧
+//! WebView2 界面；功能对齐后在 G8 一并删除 WebView2 与本开关。
+//!
+//! 视图只读 `App.config` 渲染，交互复用旧协议——把 `{type:"set"/"resetSection"}`
+//! JSON 交给 `App::dispatch_settings_message`，所有副作用（落盘/重绑/对账）都走
+//! 既有 `reduce_settings_message`，不另写一套。
+
+pub mod layout;
+pub mod paint;
+pub mod strings;
+pub mod theme;
+
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Direct2D::Common::{
+    D2D1_ALPHA_MODE_IGNORE, D2D1_PIXEL_FORMAT, D2D_SIZE_U,
+};
+use windows::Win32::Graphics::Direct2D::{
+    ID2D1HwndRenderTarget, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_HWND_RENDER_TARGET_PROPERTIES,
+    D2D1_PRESENT_OPTIONS_NONE, D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_DEFAULT,
+    D2D1_RENDER_TARGET_USAGE_NONE,
+};
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
+use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW, IsWindow,
+    LoadCursorW, RegisterClassW, SetWindowLongPtrW, ShowWindow, GWLP_USERDATA, IDC_ARROW,
+    MINMAXINFO, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND,
+    WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WNDCLASSW,
+    WS_OVERLAPPEDWINDOW,
+};
+
+use crate::app::App;
+use crate::render::d2d::D2d;
+use layout::Section;
+
+/// 原生设置窗类名。
+const NATIVE_CLASS: PCWSTR = w!("BarlineNativeSettingsWnd");
+/// 默认尺寸（逻辑像素）。
+const DEFAULT_SIZE: (i32, i32) = (880, 620);
+/// 最小尺寸（逻辑像素）。
+const MIN_SIZE: (i32, i32) = (720, 520);
+
+/// 命中区类型。`PartialEq` 用于 hover 比对。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HitKind {
+    Nav(Section),
+    Toggle(&'static str),
+    Seg(&'static str, String),
+    Reset(&'static str),
+    Close,
+}
+
+/// 一个命中区（逻辑像素坐标，已含滚动偏移）。
+#[derive(Debug, Clone)]
+pub struct Hit {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub kind: HitKind,
+}
+
+/// 原生设置窗服务。只在 UI 线程使用。
+pub struct NativeSettings {
+    hwnd: Option<HWND>,
+    d2d: Option<D2d>,
+    rt: Option<ID2D1HwndRenderTarget>,
+    fmt: Option<paint::Formats>,
+    app: *mut App,
+    section: Section,
+    scroll: f32,
+    hover: Option<HitKind>,
+    hits: Vec<Hit>,
+    content_h: f32,
+    client: (u32, u32),
+    dpi: u32,
+}
+
+// SAFETY: 与 HdcBuf 同理——只在 UI 线程创建/使用，COM 与 GDI 资源不跨线程；
+// 显式 Send 只为让含本字段的 App 能放进 Box 取裸指针。
+unsafe impl Send for NativeSettings {}
+
+impl Default for NativeSettings {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl NativeSettings {
+    pub fn new() -> Self {
+        Self {
+            hwnd: None,
+            d2d: None,
+            rt: None,
+            fmt: None,
+            app: core::ptr::null_mut(),
+            section: Section::Volume,
+            scroll: 0.0,
+            hover: None,
+            hits: Vec::new(),
+            content_h: 0.0,
+            client: (0, 0),
+            dpi: 96,
+        }
+    }
+
+    pub fn hwnd(&self) -> Option<HWND> {
+        self.hwnd
+    }
+
+    /// 打开（或前置）原生设置窗。
+    pub fn open(&mut self, app: *mut App, hinstance: windows::Win32::Foundation::HINSTANCE, section: Section) {
+        self.app = app;
+        self.section = section;
+        if let Some(h) = self.hwnd {
+            // SAFETY: IsWindow 只读。
+            if unsafe { IsWindow(Some(h)).as_bool() } {
+                // SAFETY: 前置。
+                unsafe {
+                    let _ = ShowWindow(h, SW_SHOW);
+                }
+                crate::platform::force_foreground(h);
+                self.invalidate();
+                return;
+            }
+        }
+        self.scroll = 0.0;
+
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(native_proc),
+            hInstance: hinstance,
+            lpszClassName: NATIVE_CLASS,
+            // SAFETY: 系统箭头光标。
+            hCursor: unsafe { LoadCursorW(None, IDC_ARROW).unwrap_or_default() },
+            ..Default::default()
+        };
+        // SAFETY: wc 栈上；重复注册返回 0 不视为错误。
+        unsafe {
+            RegisterClassW(&wc);
+        }
+        let (sw, sh) = DEFAULT_SIZE;
+        // SAFETY: 类已注册；顶层窗口。
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                NATIVE_CLASS,
+                w!("曲栏 Barline"),
+                WINDOW_STYLE(WS_OVERLAPPEDWINDOW.0),
+                120,
+                80,
+                sw,
+                sh,
+                None,
+                None,
+                Some(hinstance),
+                None,
+            )
+        };
+        let Ok(hwnd) = hwnd else {
+            crate::log_err!("原生设置窗创建失败");
+            return;
+        };
+        self.hwnd = Some(hwnd);
+        // SAFETY: 把自身指针绑到窗口（WndProc 用）。
+        unsafe {
+            SetWindowLongPtrW(hwnd, GWLP_USERDATA, self as *mut Self as isize);
+        }
+        // SAFETY: DPI 查询只读。
+        self.dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+        self.ensure_device();
+        // SAFETY: 显示。
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
+        crate::platform::force_foreground(hwnd);
+        crate::log_info!("原生设置窗已创建（D2D，section={:?}）", self.section);
+    }
+
+    /// 建 D2D 工厂 / 渲染目标 / 文本格式（按需）。
+    fn ensure_device(&mut self) {
+        if self.d2d.is_none() {
+            match D2d::new() {
+                Ok(d) => self.d2d = Some(d),
+                Err(e) => {
+                    crate::log_err!("原生设置窗 D2D 工厂创建失败：{e}");
+                    return;
+                }
+            }
+        }
+        let Some(d2d) = self.d2d.as_ref() else { return };
+        if self.fmt.is_none() {
+            match paint::Formats::new(&d2d.dwrite) {
+                Ok(f) => self.fmt = Some(f),
+                Err(e) => crate::log_err!("文本格式创建失败：{e}"),
+            }
+        }
+        let Some(h) = self.hwnd else { return };
+        let (w, hgt) = self.client_size(h);
+        self.client = (w.max(1), hgt.max(1));
+        let props = D2D1_RENDER_TARGET_PROPERTIES {
+            r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_IGNORE,
+            },
+            dpiX: self.dpi as f32,
+            dpiY: self.dpi as f32,
+            usage: D2D1_RENDER_TARGET_USAGE_NONE,
+            minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
+        };
+        let hp = D2D1_HWND_RENDER_TARGET_PROPERTIES {
+            hwnd: h,
+            pixelSize: D2D_SIZE_U {
+                width: self.client.0,
+                height: self.client.1,
+            },
+            presentOptions: D2D1_PRESENT_OPTIONS_NONE,
+        };
+        // SAFETY: props/hp 栈上；hwnd 有效。
+        match unsafe { d2d.factory.CreateHwndRenderTarget(&props, &hp) } {
+            Ok(rt) => self.rt = Some(rt),
+            Err(e) => crate::log_err!("HWND 渲染目标创建失败：{e}"),
+        }
+    }
+
+    fn client_size(&self, h: HWND) -> (u32, u32) {
+        let mut rc = RECT::default();
+        // SAFETY: rc 栈上。
+        unsafe {
+            let _ = GetClientRect(h, &mut rc);
+        }
+        ((rc.right - rc.left).max(0) as u32, (rc.bottom - rc.top).max(0) as u32)
+    }
+
+    /// 物理像素 → 逻辑像素。
+    fn to_logical(&self, v: i32) -> f32 {
+        v as f32 * 96.0 / self.dpi as f32
+    }
+
+    fn invalidate(&self) {
+        if let Some(h) = self.hwnd {
+            // SAFETY: 整窗失效。
+            unsafe {
+                let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(h), None, false);
+            }
+        }
+    }
+
+    /// 外部（App 派发设置消息后）请求重绘。
+    pub fn refresh(&self) {
+        self.invalidate();
+    }
+
+    /// 重绘（WM_PAINT 调用）。
+    fn repaint(&mut self) {
+        if self.app.is_null() {
+            return;
+        }
+        if self.rt.is_none() {
+            self.ensure_device();
+        }
+        let (Some(rt), Some(fmt)) = (self.rt.as_ref(), self.fmt.as_ref()) else {
+            return;
+        };
+        // SAFETY: app 指针在窗口存活期间有效（App 拥有本服务）。
+        let app = unsafe { &*self.app };
+        let pal = theme::palette(app.config.ui.theme, app.config.ui.accent);
+        let (cw, ch) = self.client;
+        let lw = self.to_logical(cw as i32);
+        let lh = self.to_logical(ch as i32);
+        let title_h = 0.0; // G1 用系统标题栏
+        let view = (layout::NAV_W, title_h, (lw - layout::NAV_W).max(1.0), (lh - title_h).max(1.0));
+        let mut ctx = paint::Ctx {
+            rt,
+            fmt,
+            pal: &pal,
+            lang: app.ui_lang(),
+            cfg: &app.config,
+            section: self.section,
+            hover: self.hover.clone(),
+            hits: Vec::new(),
+            view,
+            scroll: self.scroll,
+            title_h,
+        };
+        match paint::paint(&mut ctx) {
+            Ok(content_h) => {
+                self.content_h = content_h;
+                self.hits = ctx.hits;
+                let new_scroll = layout::scroll_clamp(self.scroll, content_h, view.3);
+                if (new_scroll - self.scroll).abs() > 0.01 {
+                    self.scroll = new_scroll;
+                    self.invalidate();
+                }
+            }
+            Err(e) => {
+                crate::log_err!("原生设置窗绘制失败：{e}");
+                // 渲染目标丢失（设备移除等）→ 重建
+                self.rt = None;
+            }
+        }
+    }
+
+    /// 命中测试（逻辑坐标）。
+    fn hit_at(&self, x: f32, y: f32) -> Option<HitKind> {
+        self.hits
+            .iter()
+            .rev()
+            .find(|h| layout::in_rect(x, y, h.x, h.y, h.w, h.h))
+            .map(|h| h.kind.clone())
+    }
+
+    fn on_mouse_move(&mut self, x: f32, y: f32) {
+        let kind = self.hit_at(x, y);
+        if kind != self.hover {
+            self.hover = kind;
+            self.invalidate();
+        }
+    }
+
+    fn on_click(&mut self, x: f32, y: f32) {
+        let Some(kind) = self.hit_at(x, y) else { return };
+        match kind {
+            HitKind::Nav(sec) => {
+                if sec != self.section {
+                    self.section = sec;
+                    self.scroll = 0.0;
+                    self.hover = None;
+                    self.invalidate();
+                }
+            }
+            HitKind::Toggle(path) => {
+                // SAFETY: app 有效。
+                let app = unsafe { &*self.app };
+                let cur = read_bool(&app.config, path);
+                self.dispatch_set(path, serde_json::Value::Bool(!cur));
+            }
+            HitKind::Seg(path, val) => {
+                let value = if path == "volume.step" {
+                    serde_json::json!(val.parse::<f64>().unwrap_or(0.05))
+                } else {
+                    serde_json::Value::String(val.clone())
+                };
+                self.dispatch_set(path, value);
+            }
+            HitKind::Reset(section) => {
+                let msg = serde_json::json!({ "type": "resetSection", "payload": section }).to_string();
+                self.dispatch(&msg);
+            }
+            HitKind::Close => {
+                if let Some(h) = self.hwnd {
+                    // SAFETY: 关窗。
+                    unsafe {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0));
+                    }
+                }
+            }
+        }
+    }
+
+    fn dispatch_set(&mut self, path: &str, value: serde_json::Value) {
+        let msg = serde_json::json!({ "type": "set", "payload": { "path": path, "value": value } }).to_string();
+        self.dispatch(&msg);
+    }
+
+    fn dispatch(&mut self, msg: &str) {
+        if self.app.is_null() {
+            return;
+        }
+        // SAFETY: app 有效；dispatch 内部会重绘本窗。
+        unsafe {
+            (*self.app).dispatch_settings_message(msg);
+        }
+    }
+
+    fn on_wheel(&mut self, delta: i32) {
+        self.scroll = layout::scroll_clamp(self.scroll - delta as f32 * 0.5, self.content_h, self.view_h());
+        self.invalidate();
+    }
+
+    fn view_h(&self) -> f32 {
+        self.to_logical(self.client.1 as i32)
+    }
+
+    fn on_size(&mut self) {
+        if let Some(h) = self.hwnd {
+            self.client = {
+                let (w, hh) = self.client_size(h);
+                (w.max(1), hh.max(1))
+            };
+        }
+        if let Some(rt) = self.rt.as_ref() {
+            let size = D2D_SIZE_U {
+                width: self.client.0,
+                height: self.client.1,
+            };
+            // SAFETY: size 栈上。
+            unsafe {
+                let _ = rt.Resize(&size);
+            }
+        }
+        self.invalidate();
+    }
+
+    /// 关窗（销毁 + 释放设备）。
+    pub fn close(&mut self) {
+        self.rt = None;
+        self.fmt = None;
+        self.d2d = None;
+        self.hits.clear();
+        self.hover = None;
+        let Some(h) = self.hwnd.take() else { return };
+        // SAFETY: IsWindow / DestroyWindow。
+        unsafe {
+            if IsWindow(Some(h)).as_bool() {
+                let _ = DestroyWindow(h);
+            }
+        }
+        crate::log_info!("原生设置窗已关闭");
+    }
+}
+
+impl Drop for NativeSettings {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+/// 读布尔配置（总开关用）。
+fn read_bool(cfg: &crate::config::Config, path: &str) -> bool {
+    match path {
+        "volume.wheel_enabled" => cfg.volume.wheel_enabled,
+        "lyrics.enabled" => cfg.lyrics.enabled,
+        _ => false,
+    }
+}
+
+/// 窗口过程。
+unsafe extern "system" fn native_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // SAFETY: 读 GWLP_USERDATA。
+    let ns = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut NativeSettings };
+    match msg {
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            // SAFETY: BeginPaint/EndPaint 配对。
+            unsafe {
+                BeginPaint(hwnd, &mut ps);
+            }
+            if !ns.is_null() {
+                // SAFETY: ns 有效。
+                unsafe { (*ns).repaint() };
+            }
+            // SAFETY: EndPaint。
+            unsafe {
+                let _ = EndPaint(hwnd, &ps);
+            }
+            LRESULT(0)
+        }
+        WM_ERASEBKGND => LRESULT(1), // D2D 自己清屏，避免 GDI 闪烁
+        WM_SIZE => {
+            if !ns.is_null() {
+                // SAFETY: ns 有效。
+                unsafe { (*ns).on_size() };
+            }
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE => {
+            if !ns.is_null() {
+                let x = (lparam.0 & 0xFFFF) as u16 as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
+                // SAFETY: ns 有效。
+                unsafe {
+                    let lx = (*ns).to_logical(x);
+                    let ly = (*ns).to_logical(y);
+                    (*ns).on_mouse_move(lx, ly);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONDOWN => {
+            if !ns.is_null() {
+                let x = (lparam.0 & 0xFFFF) as u16 as i16 as i32;
+                let y = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
+                // SAFETY: ns 有效。
+                unsafe {
+                    let lx = (*ns).to_logical(x);
+                    let ly = (*ns).to_logical(y);
+                    (*ns).on_click(lx, ly);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_MOUSEWHEEL => {
+            if !ns.is_null() {
+                let delta = ((wparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
+                // SAFETY: ns 有效。
+                unsafe { (*ns).on_wheel(delta) };
+            }
+            LRESULT(0)
+        }
+        WM_GETMINMAXINFO => {
+            let mmi = lparam.0 as *mut MINMAXINFO;
+            if !mmi.is_null() {
+                // SAFETY: DPI 查询只读；mmi 系统提供。
+                let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96);
+                let s = |v: i32| (v as i64 * dpi as i64 / 96) as i32;
+                // SAFETY: 写最小尺寸。
+                unsafe {
+                    (*mmi).ptMinTrackSize.x = s(MIN_SIZE.0);
+                    (*mmi).ptMinTrackSize.y = s(MIN_SIZE.1);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_CLOSE => {
+            if !ns.is_null() {
+                // SAFETY: ns 有效；交给 App 按「关闭窗口时」分流。
+                unsafe { (*ns).request_close() };
+            } else {
+                // SAFETY: 销毁。
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            if !ns.is_null() {
+                // SAFETY: 清窗口句柄，避免二次销毁。
+                unsafe { (*ns).hwnd = None };
+            }
+            LRESULT(0)
+        }
+        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+impl NativeSettings {
+    /// WM_CLOSE：按配置「关闭窗口时」分流（隐藏到托盘 / 退出程序）。
+    fn request_close(&mut self) {
+        if self.app.is_null() {
+            self.close();
+            return;
+        }
+        // SAFETY: app 有效。
+        let quit = unsafe { matches!((*self.app).config.general.close_action, crate::config::CloseAction::Quit) };
+        self.close();
+        if quit {
+            // SAFETY: app 有效。
+            unsafe { (*self.app).apply(vec![crate::event::Effect::Quit]) };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hit_kind_equality_for_hover() {
+        assert_eq!(HitKind::Nav(Section::Volume), HitKind::Nav(Section::Volume));
+        assert_ne!(HitKind::Nav(Section::Volume), HitKind::Nav(Section::Lyrics));
+        assert_eq!(HitKind::Seg("volume.step", "0.05".into()), HitKind::Seg("volume.step", "0.05".into()));
+        assert_ne!(HitKind::Seg("volume.step", "0.05".into()), HitKind::Seg("volume.step", "0.1".into()));
+    }
+
+    #[test]
+    fn read_bool_maps_master_paths() {
+        let mut c = crate::config::Config::default();
+        c.volume.wheel_enabled = true;
+        assert!(read_bool(&c, "volume.wheel_enabled"));
+        c.volume.wheel_enabled = false;
+        assert!(!read_bool(&c, "volume.wheel_enabled"));
+        assert!(!read_bool(&c, "unknown.path"));
+    }
+}

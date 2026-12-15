@@ -29,6 +29,22 @@
 - **版本**：源码仍为 `2.5.1`；用户验收通过后按 `收尾.md` 升 MINOR `2.6.0`。
 - **状态**：等待用户验收；未打包、未推送、未打 tag、未发 Release。
 
+### 1.1b 原生设置窗迁移（开发中，独立于 v2.6.0 验收）
+
+用户诉求「除 Rust 外尽量减少语言种类、提升设置页性能」，经澄清拍板：**设置页从 HTML/CSS/JS + WebView2 重写为纯手绘 D2D 原生 Rust UI（零新增依赖）**，并清理 `scripts/` 下的 Python 开发脚本。小组件本体本就是纯 Rust + D2D，不受影响；Python/PowerShell/NSIS 是不随软件发布的开发工具。
+
+- **路线**：纯手绘 D2D（否决了轻量 GUI 库方案）；复用 `render/d2d.rs::D2d`，设置窗用 `ID2D1HwndRenderTarget`（DPI 设为窗口 DPI，按 96 基准逻辑坐标绘制）。
+- **迁移期开关**：`BARLINE_NATIVE_SETTINGS=1` 时设置窗走原生版，**默认仍走 WebView2**；G8 功能对齐后一并删除 WebView2 与本开关，最终态不留冗余。
+- **交互复用旧协议**：原生控件点击 → 构造 `{type:"set"/"resetSection"}` JSON → `App::dispatch_settings_message` → 既有 `reduce_settings_message`（含全部副作用）→ 重绘。不另写一套配置逻辑。
+- **分组计划**：G1 基础设施 + 音量分区 → G2 外观 → G3 歌词 → G4 通用 → G5 媒体筛选 → G6 快捷键 + 关于 → G7 窗口外壳 / 交互（自绘 Fluent 标题栏、DPI、缩放）→ G8 切除 WebView2 与依赖 → G9 清理 Python。
+
+| 组 | 状态 | 核心改动 |
+| --- | --- | --- |
+| G1 | 已提交 | 新增 `src/settings/native/`（`theme`/`strings`/`layout`/`paint`/`mod`）：Fluent 调色板（与 CSS 逐值同源）、设置文案 zh/en、导航与布局常量、立即模式 D2D 绘制、HWND 渲染目标 + WndProc + 鼠标命中 / 滚轮 / hover。G1 用系统标题栏（`title_h=0`），自绘标题栏留 G7。音量分区（总开关 / 作用范围 / 步进）完整可交互；其余分区显示占位。App 增 `native` 字段、`dispatch_settings_message`、`ui_lang`，`open_settings_at` 与 `Effect::OpenSettings` 按 env 开关分流。 |
+
+- **测试**：G1 后 `897 passed / 0 failed / 1 ignored`（基线 886 + 新增 11：theme 3 / strings 2 / layout 3 / paint 1 / mod 2）；clippy 0 警告；release 构建通过（exe ≈ 1418.5 KB）。
+- **白屏修复已退回**：v2.6.0 验收时报告的「打开设置窗先纯白」曾以主题骨架屏修复（`6af0332`/`de04701`），用户不满意要求退回纯白，已 `git reset --hard a8462e0`（被退提交在 reflog 可找回）。原生化后设置窗不再依赖 WebView2 冷启动，白屏问题随 G8 自然消失。
+
 ### 1.2 v2.5.1 上一版（已提交，已验收）
 
 | 组 | 提交 | 核心改动 |

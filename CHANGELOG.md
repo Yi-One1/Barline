@@ -14,6 +14,10 @@
 - 原「双击小组件」三档（无操作 / 打开主界面 / 打开设置）改为两档；旧配置中的 `open_main` / `open_settings` 自动迁移为 `open_app`，旧布尔字段继续兼容读取。
 - 关于页、Cargo 元数据、当前架构文档、Windows 文件属性与安装器的作者统一为「毅One」；GitHub 账号与仓库 URL 仍为 `Yi-One1`。
 
+### 内部（开发中，尚未对用户生效）
+
+- 启动设置页原生化迁移：新增纯手绘 Direct2D 的原生设置窗（`src/settings/native/`），目标是以 Rust 取代设置页的 HTML/CSS/JS + WebView2，降低打开耗时与内存占用。迁移期由开发开关 `BARLINE_NATIVE_SETTINGS=1` 启用，默认仍为 WebView2 界面；当前完成基础设施与「音量」分区，其余分区陆续补齐，功能对齐后将移除 WebView2。
+
 ## [v2.5.1] - 2026-12-15
 
 ### 修复
