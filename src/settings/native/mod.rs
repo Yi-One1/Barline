@@ -25,12 +25,13 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW, IsWindow,
-    LoadCursorW, RegisterClassW, SetWindowLongPtrW, ShowWindow, GWLP_USERDATA, IDC_ARROW,
-    MINMAXINFO, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND,
-    WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WNDCLASSW,
-    WS_OVERLAPPEDWINDOW,
+    LoadCursorW, RegisterClassW, SetWindowLongPtrW, ShowWindow,
+    GWLP_USERDATA, IDC_ARROW, MINMAXINFO, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CAPTURECHANGED,
+    WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 
 use crate::app::App;
@@ -52,6 +53,16 @@ pub enum HitKind {
     Seg(&'static str, String),
     Reset(&'static str),
     Close,
+    /// 主题预览磁贴（follow/light/dark/custom）。
+    Theme(String),
+    /// 主题色色板（orange/pink/...）。
+    Accent(String),
+    /// 滑条轨道（按路径区分）。
+    Slider(&'static str),
+    /// 下拉按钮（按路径区分）。
+    Dropdown(&'static str),
+    /// 下拉弹出项（路径, 序列化值）。
+    DropItem(&'static str, String),
 }
 
 /// 一个命中区（逻辑像素坐标，已含滚动偏移）。
@@ -78,6 +89,10 @@ pub struct NativeSettings {
     content_h: f32,
     client: (u32, u32),
     dpi: u32,
+    /// 正在拖拽的滑条（路径, 预览值）。
+    drag: Option<(&'static str, f32)>,
+    /// 当前展开的下拉路径。
+    dropdown: Option<&'static str>,
 }
 
 // SAFETY: 与 HdcBuf 同理——只在 UI 线程创建/使用，COM 与 GDI 资源不跨线程；
@@ -105,6 +120,8 @@ impl NativeSettings {
             content_h: 0.0,
             client: (0, 0),
             dpi: 96,
+            drag: None,
+            dropdown: None,
         }
     }
 
@@ -286,6 +303,8 @@ impl NativeSettings {
             view,
             scroll: self.scroll,
             title_h,
+            drag: self.drag,
+            dropdown: self.dropdown,
         };
         match paint::paint(&mut ctx) {
             Ok(content_h) => {
@@ -315,6 +334,13 @@ impl NativeSettings {
     }
 
     fn on_mouse_move(&mut self, x: f32, y: f32) {
+        if let Some((path, _)) = self.drag {
+            if let Some(v) = self.slider_value_at(path, x) {
+                self.drag = Some((path, v));
+                self.invalidate();
+            }
+            return;
+        }
         let kind = self.hit_at(x, y);
         if kind != self.hover {
             self.hover = kind;
@@ -322,8 +348,24 @@ impl NativeSettings {
         }
     }
 
+    /// 按滑条轨道命中区把逻辑 x 反算成 1..=100 的值。
+    fn slider_value_at(&self, path: &str, x: f32) -> Option<f32> {
+        let h = self.hits.iter().find(|h| matches!(&h.kind, HitKind::Slider(p) if *p == path))?;
+        if h.w <= 0.0 {
+            return None;
+        }
+        Some((1.0 + (x - h.x) / h.w * 99.0).clamp(1.0, 100.0))
+    }
+
     fn on_click(&mut self, x: f32, y: f32) {
-        let Some(kind) = self.hit_at(x, y) else { return };
+        let kind = self.hit_at(x, y);
+        // 点到下拉以外的地方 → 收起已展开的下拉
+        let keeps_dropdown = matches!(kind, Some(HitKind::Dropdown(_)) | Some(HitKind::DropItem(_, _)));
+        if self.dropdown.is_some() && !keeps_dropdown {
+            self.dropdown = None;
+            self.invalidate();
+        }
+        let Some(kind) = kind else { return };
         match kind {
             HitKind::Nav(sec) => {
                 if sec != self.section {
@@ -359,6 +401,46 @@ impl NativeSettings {
                     }
                 }
             }
+            HitKind::Theme(val) => self.dispatch_set("ui.theme", serde_json::Value::String(val)),
+            HitKind::Accent(val) => self.dispatch_set("ui.accent", serde_json::Value::String(val)),
+            HitKind::Slider(path) => {
+                if let Some(v) = self.slider_value_at(path, x) {
+                    self.drag = Some((path, v));
+                    if let Some(h) = self.hwnd {
+                        // SAFETY: 捕获鼠标以便拖出窗口仍能跟踪。
+                        unsafe { SetCapture(h) };
+                    }
+                    self.invalidate();
+                }
+            }
+            HitKind::Dropdown(path) => {
+                self.dropdown = if self.dropdown == Some(path) { None } else { Some(path) };
+                self.invalidate();
+            }
+            HitKind::DropItem(path, val) => {
+                self.dropdown = None;
+                let value = serde_json::json!(val.parse::<u64>().unwrap_or(0));
+                self.dispatch_set(path, value);
+            }
+        }
+    }
+
+    /// 松开左键：结束滑条拖拽并落盘一次。
+    fn on_mouse_up(&mut self) {
+        if let Some((path, val)) = self.drag.take() {
+            // SAFETY: 释放捕获。
+            unsafe {
+                let _ = ReleaseCapture();
+            }
+            self.dispatch_set(path, serde_json::json!(val.round()));
+            self.invalidate();
+        }
+    }
+
+    /// 捕获意外丢失（如系统菜单）→ 放弃拖拽。
+    fn on_capture_changed(&mut self) {
+        if self.drag.take().is_some() {
+            self.invalidate();
         }
     }
 
@@ -413,6 +495,8 @@ impl NativeSettings {
         self.d2d = None;
         self.hits.clear();
         self.hover = None;
+        self.drag = None;
+        self.dropdown = None;
         let Some(h) = self.hwnd.take() else { return };
         // SAFETY: IsWindow / DestroyWindow。
         unsafe {
@@ -491,6 +575,20 @@ unsafe extern "system" fn native_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                     let ly = (*ns).to_logical(y);
                     (*ns).on_click(lx, ly);
                 }
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONUP => {
+            if !ns.is_null() {
+                // SAFETY: ns 有效。
+                unsafe { (*ns).on_mouse_up() };
+            }
+            LRESULT(0)
+        }
+        WM_CAPTURECHANGED => {
+            if !ns.is_null() {
+                // SAFETY: ns 有效。
+                unsafe { (*ns).on_capture_changed() };
             }
             LRESULT(0)
         }
@@ -576,5 +674,17 @@ mod tests {
         c.volume.wheel_enabled = false;
         assert!(!read_bool(&c, "volume.wheel_enabled"));
         assert!(!read_bool(&c, "unknown.path"));
+    }
+
+    #[test]
+    fn slider_value_maps_and_clamps() {
+        let mut ns = NativeSettings::new();
+        ns.hits.push(Hit { x: 100.0, y: 0.0, w: 200.0, h: 40.0, kind: HitKind::Slider("appearance.idle_alpha") });
+        assert_eq!(ns.slider_value_at("appearance.idle_alpha", 100.0), Some(1.0));
+        assert_eq!(ns.slider_value_at("appearance.idle_alpha", 300.0), Some(100.0));
+        assert_eq!(ns.slider_value_at("appearance.idle_alpha", 200.0), Some(50.5));
+        assert_eq!(ns.slider_value_at("appearance.idle_alpha", 0.0), Some(1.0));
+        assert_eq!(ns.slider_value_at("appearance.idle_alpha", 400.0), Some(100.0));
+        assert_eq!(ns.slider_value_at("other.path", 200.0), None);
     }
 }

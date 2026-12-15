@@ -7,20 +7,20 @@
 use windows::core::{w, Result};
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::Win32::Graphics::Direct2D::{
-    ID2D1HwndRenderTarget, ID2D1SolidColorBrush, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ROUNDED_RECT,
-    D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+    ID2D1HwndRenderTarget, ID2D1SolidColorBrush, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE,
+    D2D1_ROUNDED_RECT, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
 };
 use windows::Win32::Graphics::DirectWrite::{
     IDWriteFactory, IDWriteTextFormat, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
     DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
     DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
-    DWRITE_TEXT_ALIGNMENT_LEADING,
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
 };
 
-use crate::config::Config;
+use crate::config::{Config, UiAccent, UiTheme};
 use crate::i18n::Lang;
 use crate::render::d2d::{color_f, d2d_rect, rounded};
-use crate::render::theme::Rgba;
+use crate::render::theme::{BackgroundMode, Rgba};
 
 use super::layout::{self, Section};
 use super::strings::t;
@@ -76,6 +76,10 @@ pub struct Ctx<'a> {
     pub scroll: f32,
     /// 自绘标题栏高度；0 = 用系统标题栏（G1），>0 = 自绘（G7）。
     pub title_h: f32,
+    /// 正在拖拽的滑条（路径, 预览值 1..=100）；渲染时覆盖配置值。
+    pub drag: Option<(&'static str, f32)>,
+    /// 当前展开的下拉路径；Some 时在该控件下方画弹出列表。
+    pub dropdown: Option<&'static str>,
 }
 
 impl Ctx<'_> {
@@ -146,6 +150,37 @@ impl Ctx<'_> {
 
     fn push_hit(&mut self, x: f32, y: f32, w: f32, h: f32, kind: HitKind) {
         self.hits.push(Hit { x, y, w, h, kind });
+    }
+
+    /// 水平 + 垂直居中文本（按钮 / 磁贴标签用）。
+    #[allow(clippy::too_many_arguments)]
+    fn text_c(&self, s: &str, fmt: &IDWriteTextFormat, x: f32, y: f32, w: f32, h: f32, c: Rgba) -> Result<()> {
+        let b = self.brush(c)?;
+        let wide: Vec<u16> = s.encode_utf16().collect();
+        let r = d2d_rect(x, y, w, h);
+        // SAFETY: wide 本调用期间存活。
+        unsafe {
+            fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+            fmt.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+            self.rt.DrawText(&wide, fmt, &r, &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+        }
+        Ok(())
+    }
+
+    fn fill_ellipse(&self, cx: f32, cy: f32, rx: f32, ry: f32, c: Rgba) -> Result<()> {
+        let b = self.brush(c)?;
+        let e = D2D1_ELLIPSE { point: windows_numerics::Vector2 { X: cx, Y: cy }, radiusX: rx, radiusY: ry };
+        // SAFETY: e 栈上。
+        unsafe { self.rt.FillEllipse(&e, &b) };
+        Ok(())
+    }
+
+    fn stroke_ellipse(&self, cx: f32, cy: f32, rx: f32, ry: f32, c: Rgba, w: f32) -> Result<()> {
+        let b = self.brush(c)?;
+        let e = D2D1_ELLIPSE { point: windows_numerics::Vector2 { X: cx, Y: cy }, radiusX: rx, radiusY: ry };
+        // SAFETY: e 栈上。
+        unsafe { self.rt.DrawEllipse(&e, &b, w, None) };
+        Ok(())
     }
 }
 
@@ -240,6 +275,7 @@ fn draw_content(ctx: &mut Ctx) -> Result<f32> {
 
     let content_h = match ctx.section {
         Section::Volume => draw_volume(ctx, cx, cw, &mut y)?,
+        Section::Appearance => draw_appearance(ctx, cx, cw, &mut y)?,
         other => {
             ctx.text(t(ctx.lang, other.nav_key()), &ctx.fmt.h1, cx, y, cw, 32.0, ctx.pal.text, false)?;
             y += 44.0;
@@ -375,6 +411,236 @@ fn draw_volume(ctx: &mut Ctx, cx: f32, cw: f32, y: &mut f32) -> Result<f32> {
     Ok(*y - start)
 }
 
+/// 外观分区：主题（磁贴 + 主题色）与小组件背景（模式 / 不透明度 / 显示器）。
+fn draw_appearance(ctx: &mut Ctx, cx: f32, cw: f32, y: &mut f32) -> Result<f32> {
+    let start = *y;
+    page_head(ctx, cx, cw, y, "nav.appearance", "appearance.sub", HitKind::Reset("group-appearance"))?;
+
+    // ---- 主题组 ----
+    group_head(ctx, cx, cw, y, "appearance.group.theme")?;
+    let card_y = *y;
+    let tile_h = 84.0;
+    let accent_row_h = 56.0;
+    let card_h = 16.0 + tile_h + 12.0 + accent_row_h + 8.0;
+    card_bg(ctx, cx, cw, card_y, card_h)?;
+    let inner_x = cx + 16.0;
+    let inner_w = cw - 32.0;
+    let gap = 12.0;
+    let tw = (inner_w - gap * 3.0) / 4.0;
+    let ty = card_y + 16.0;
+    let cur_theme = theme_str(ctx.cfg.ui.theme);
+    for (i, (val, key)) in [
+        ("follow", "appearance.theme.follow"),
+        ("light", "appearance.theme.light"),
+        ("dark", "appearance.theme.dark"),
+        ("custom", "appearance.theme.custom"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let tx = inner_x + (tw + gap) * i as f32;
+        draw_theme_tile(ctx, tx, ty, tw, tile_h, val, t(ctx.lang, key), *val == cur_theme)?;
+    }
+    // 主题色（仅自定义主题可用）
+    let ay = ty + tile_h + 12.0;
+    ctx.text(t(ctx.lang, "appearance.accent"), &ctx.fmt.body, inner_x, ay, 200.0, accent_row_h, ctx.pal.text, true)?;
+    let custom = matches!(ctx.cfg.ui.theme, UiTheme::Custom);
+    let cur_accent = accent_str(ctx.cfg.ui.accent);
+    let d = 22.0;
+    let agap = 12.0;
+    let total = d * 5.0 + agap * 4.0;
+    let ax0 = cx + cw - 16.0 - total;
+    for (i, name) in ["orange", "pink", "green", "blue", "purple"].iter().enumerate() {
+        let ccx = ax0 + d / 2.0 + (d + agap) * i as f32;
+        let ccy = ay + accent_row_h / 2.0;
+        let raw = accent_raw(name);
+        let col = if custom { raw } else { Rgba::new(raw.r, raw.g, raw.b, 89) };
+        ctx.fill_ellipse(ccx, ccy, d / 2.0, d / 2.0, col)?;
+        if custom && *name == cur_accent {
+            ctx.stroke_ellipse(ccx, ccy, d / 2.0 + 3.0, d / 2.0 + 3.0, ctx.pal.text, 2.0)?;
+        }
+        if custom {
+            ctx.push_hit(ccx - d / 2.0 - 4.0, ccy - d / 2.0 - 4.0, d + 8.0, d + 8.0, HitKind::Accent(name.to_string()));
+        }
+    }
+    *y = card_y + card_h + 16.0;
+
+    // ---- 小组件背景组 ----
+    group_head(ctx, cx, cw, y, "appearance.group.widget")?;
+    let card_y2 = *y;
+    let rh = layout::ROW_H;
+    card_bg(ctx, cx, cw, card_y2, rh * 5.0)?;
+    let bg_opts = [
+        (t(ctx.lang, "appearance.bg.transparent"), "transparent"),
+        (t(ctx.lang, "appearance.bg.translucent"), "translucent"),
+    ];
+    let idle_cur = bg_str(ctx.cfg.appearance.idle_mode);
+    let hover_cur = bg_str(ctx.cfg.appearance.background_mode);
+    row_seg(ctx, cx, cw, card_y2, Row { label: t(ctx.lang, "appearance.bg.idle"), desc: None, path: "appearance.idle_mode" }, &bg_opts, idle_cur)?;
+    row_slider(ctx, cx, cw, card_y2 + rh, Row { label: t(ctx.lang, "appearance.bg.idle.alpha"), desc: None, path: "appearance.idle_alpha" }, ctx.cfg.appearance.idle_alpha)?;
+    row_seg(ctx, cx, cw, card_y2 + rh * 2.0, Row { label: t(ctx.lang, "appearance.bg.hover"), desc: None, path: "appearance.background_mode" }, &bg_opts, hover_cur)?;
+    row_slider(ctx, cx, cw, card_y2 + rh * 3.0, Row { label: t(ctx.lang, "appearance.bg.hover.alpha"), desc: None, path: "appearance.hover_alpha" }, ctx.cfg.appearance.hover_alpha)?;
+    row_dropdown(ctx, cx, cw, card_y2 + rh * 4.0, Row { label: t(ctx.lang, "appearance.monitor"), desc: None, path: "appearance.monitor_index" }, t(ctx.lang, "appearance.monitor.primary"))?;
+    *y = card_y2 + rh * 5.0 + 16.0;
+
+    Ok(*y - start)
+}
+
+/// 主题预览磁贴。
+#[allow(clippy::too_many_arguments)]
+fn draw_theme_tile(ctx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, val: &str, name: &str, selected: bool) -> Result<()> {
+    ctx.fill_round(rounded(x, y, w, h, 8.0), ctx.pal.card)?;
+    let border = if selected { ctx.pal.accent } else { ctx.pal.border };
+    ctx.stroke_round(rounded(x, y, w, h, 8.0), border, if selected { 2.0 } else { 1.0 })?;
+    let px = x + 8.0;
+    let py = y + 8.0;
+    let pw = w - 16.0;
+    let ph = h - 34.0;
+    draw_theme_preview(ctx, px, py, pw, ph, val)?;
+    ctx.text_c(name, &ctx.fmt.body, x, y + h - 26.0, w, 22.0, ctx.pal.text)?;
+    ctx.push_hit(x, y, w, h, HitKind::Theme(val.to_string()));
+    Ok(())
+}
+
+/// 磁贴内的迷你主题预览（背景 + 卡片 + 强调点）。
+fn draw_theme_preview(ctx: &Ctx, x: f32, y: f32, w: f32, h: f32, val: &str) -> Result<()> {
+    let light_bg = Rgba::new(0xF3, 0xF3, 0xF3, 255);
+    let dark_bg = Rgba::new(0x20, 0x20, 0x20, 255);
+    let (bg, card, dot) = match val {
+        "light" => (light_bg, Rgba::new(255, 255, 255, 255), Rgba::new(0x00, 0x67, 0xC0, 255)),
+        "dark" => (dark_bg, Rgba::new(0x2B, 0x2B, 0x2B, 255), Rgba::new(0x4C, 0xC2, 0xFF, 255)),
+        "custom" => (
+            Rgba::new(0xFD, 0xF6, 0xEF, 255),
+            Rgba::new(255, 255, 255, 255),
+            accent_raw(accent_str(ctx.cfg.ui.accent)),
+        ),
+        // follow：左浅右深
+        _ => (light_bg, Rgba::new(255, 255, 255, 255), Rgba::new(0x00, 0x67, 0xC0, 255)),
+    };
+    ctx.fill_round(rounded(x, y, w, h, 4.0), bg)?;
+    if val == "follow" {
+        ctx.fill_rect(d2d_rect(x + w / 2.0, y, w / 2.0, h), dark_bg)?;
+    }
+    // 迷你卡片
+    let cw = w * 0.62;
+    let ch = h * 0.5;
+    let cx = x + (w - cw) / 2.0;
+    let cy = y + (h - ch) / 2.0;
+    ctx.fill_round(rounded(cx, cy, cw, ch, 3.0), card)?;
+    // 强调点
+    ctx.fill_ellipse(cx + cw - 6.0, cy + ch / 2.0, 3.0, 3.0, dot)?;
+    Ok(())
+}
+
+/// 滑条行（不透明度 1..=100）。拖拽预览值来自 `ctx.drag`。
+fn row_slider(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, row: Row<'_>, value: u8) -> Result<f32> {
+    let h = layout::ROW_H;
+    ctx.text(row.label, &ctx.fmt.body, cx + 16.0, y, cw - 320.0, h, ctx.pal.text, true)?;
+    let val = match ctx.drag {
+        Some((p, v)) if p == row.path => v,
+        _ => value as f32,
+    };
+    let track_w = 180.0;
+    let track_h = 4.0;
+    let vx_w = 48.0;
+    let right = cx + cw - 16.0;
+    let vx_x = right - vx_w;
+    let track_x = vx_x - 12.0 - track_w;
+    let ty = y + h / 2.0 - track_h / 2.0;
+    ctx.fill_round(rounded(track_x, ty, track_w, track_h, track_h / 2.0), ctx.pal.track)?;
+    let frac = ((val - 1.0) / 99.0).clamp(0.0, 1.0);
+    let fill_w = (track_w * frac).max(track_h);
+    ctx.fill_round(rounded(track_x, ty, fill_w, track_h, track_h / 2.0), ctx.pal.accent)?;
+    let kx = track_x + track_w * frac;
+    let ky = y + h / 2.0;
+    ctx.fill_ellipse(kx, ky, 8.0, 8.0, Rgba::new(255, 255, 255, 255))?;
+    ctx.stroke_ellipse(kx, ky, 8.0, 8.0, ctx.pal.accent, 2.0)?;
+    ctx.text(&format!("{}%", val.round() as u32), &ctx.fmt.body, vx_x, y, vx_w, h, ctx.pal.text2, true)?;
+    // 命中区即轨道（拖拽时按 hit.x / hit.w 反算值）
+    ctx.push_hit(track_x, y + 8.0, track_w, h - 16.0, HitKind::Slider(row.path));
+    Ok(h)
+}
+
+/// 下拉行。展开时在按钮下方画弹出列表。
+fn row_dropdown(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, row: Row<'_>, current_label: &str) -> Result<f32> {
+    let h = layout::ROW_H;
+    ctx.text(row.label, &ctx.fmt.body, cx + 16.0, y, cw - 320.0, h, ctx.pal.text, true)?;
+    let bw = 180.0;
+    let bh = 32.0;
+    let bx = cx + cw - 16.0 - bw;
+    let by = y + (h - bh) / 2.0;
+    let open = ctx.dropdown == Some(row.path);
+    let fill = if open || ctx.hovered(&HitKind::Dropdown(row.path)) { ctx.pal.nav_hover } else { ctx.pal.ctl };
+    ctx.fill_round(rounded(bx, by, bw, bh, layout::CTL_R), fill)?;
+    ctx.stroke_round(rounded(bx, by, bw, bh, layout::CTL_R), ctx.pal.ctl_border, 1.0)?;
+    ctx.text(current_label, &ctx.fmt.body, bx + 12.0, by, bw - 36.0, bh, ctx.pal.text, true)?;
+    ctx.text_c("▾", &ctx.fmt.body, bx + bw - 24.0, by, 16.0, bh, ctx.pal.text2)?;
+    ctx.push_hit(bx, by, bw, bh, HitKind::Dropdown(row.path));
+    if open {
+        let opts = dropdown_opts(ctx.lang, row.path);
+        let item_h = 32.0;
+        let ph = opts.len() as f32 * item_h + 8.0;
+        let py = by + bh + 4.0;
+        ctx.fill_round(rounded(bx, py, bw, ph, layout::CTL_R), ctx.pal.card)?;
+        ctx.stroke_round(rounded(bx, py, bw, ph, layout::CTL_R), ctx.pal.border, 1.0)?;
+        for (i, (label, val)) in opts.iter().enumerate() {
+            let iy = py + 4.0 + item_h * i as f32;
+            let kind = HitKind::DropItem(row.path, val.clone());
+            if ctx.hovered(&kind) {
+                ctx.fill_round(rounded(bx + 4.0, iy, bw - 8.0, item_h, 4.0), ctx.pal.nav_hover)?;
+            }
+            ctx.text(label, &ctx.fmt.body, bx + 12.0, iy, bw - 24.0, item_h, ctx.pal.text, true)?;
+            ctx.push_hit(bx + 4.0, iy, bw - 8.0, item_h, kind);
+        }
+    }
+    Ok(h)
+}
+
+/// 下拉选项（目前仅显示器：单一「主显示器」）。
+fn dropdown_opts(lang: Lang, path: &str) -> Vec<(String, String)> {
+    match path {
+        "appearance.monitor_index" => vec![(t(lang, "appearance.monitor.primary").to_string(), "0".to_string())],
+        _ => Vec::new(),
+    }
+}
+
+/// 主题色原始色（与 CSS `--raw-*` 同源）。
+fn accent_raw(name: &str) -> Rgba {
+    match name {
+        "pink" => Rgba::new(0xFF, 0x99, 0xFF, 255),
+        "green" => Rgba::new(0x00, 0xFF, 0x00, 255),
+        "blue" => Rgba::new(0x00, 0xFF, 0xFF, 255),
+        "purple" => Rgba::new(0xB2, 0x66, 0xFF, 255),
+        _ => Rgba::new(0xFF, 0x80, 0x00, 255),
+    }
+}
+
+fn theme_str(t: UiTheme) -> &'static str {
+    match t {
+        UiTheme::Light => "light",
+        UiTheme::Dark => "dark",
+        UiTheme::Custom => "custom",
+        UiTheme::Follow => "follow",
+    }
+}
+
+fn accent_str(a: UiAccent) -> &'static str {
+    match a {
+        UiAccent::Pink => "pink",
+        UiAccent::Green => "green",
+        UiAccent::Blue => "blue",
+        UiAccent::Purple => "purple",
+        UiAccent::Orange => "orange",
+    }
+}
+
+fn bg_str(m: BackgroundMode) -> &'static str {
+    match m {
+        BackgroundMode::Translucent => "translucent",
+        BackgroundMode::Transparent => "transparent",
+    }
+}
+
 /// 把 step 浮点映回分段值字符串（与 HTML data-value 一致）。
 fn format_step(step: f32) -> String {
     let v = if (step - 0.01).abs() < 1e-4 {
@@ -401,5 +667,35 @@ mod tests {
         assert_eq!(format_step(0.1), "0.1");
         // 非标准值落到默认 5%
         assert_eq!(format_step(0.07), "0.05");
+    }
+
+    #[test]
+    fn appearance_enum_strings_match_bridge_values() {
+        assert_eq!(theme_str(UiTheme::Follow), "follow");
+        assert_eq!(theme_str(UiTheme::Light), "light");
+        assert_eq!(theme_str(UiTheme::Dark), "dark");
+        assert_eq!(theme_str(UiTheme::Custom), "custom");
+        assert_eq!(accent_str(UiAccent::Orange), "orange");
+        assert_eq!(accent_str(UiAccent::Purple), "purple");
+        assert_eq!(bg_str(BackgroundMode::Transparent), "transparent");
+        assert_eq!(bg_str(BackgroundMode::Translucent), "translucent");
+    }
+
+    #[test]
+    fn accent_raw_matches_css_raw_colors() {
+        assert_eq!(accent_raw("orange").packed(), Rgba::new(0xFF, 0x80, 0x00, 255).packed());
+        assert_eq!(accent_raw("pink").packed(), Rgba::new(0xFF, 0x99, 0xFF, 255).packed());
+        assert_eq!(accent_raw("green").packed(), Rgba::new(0x00, 0xFF, 0x00, 255).packed());
+        assert_eq!(accent_raw("blue").packed(), Rgba::new(0x00, 0xFF, 0xFF, 255).packed());
+        assert_eq!(accent_raw("purple").packed(), Rgba::new(0xB2, 0x66, 0xFF, 255).packed());
+    }
+
+    #[test]
+    fn monitor_dropdown_has_single_primary_option() {
+        let zh = dropdown_opts(Lang::Zh, "appearance.monitor_index");
+        assert_eq!(zh.len(), 1);
+        assert_eq!(zh[0].1, "0");
+        assert_eq!(zh[0].0, "主显示器");
+        assert!(dropdown_opts(Lang::En, "unknown.path").is_empty());
     }
 }
