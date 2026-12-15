@@ -46,6 +46,45 @@ pub fn t(lang: Lang, key: &'static str) -> &'static str {
         (Lang::En, "volume.scope.current") => "Current player",
         (Lang::Zh, "volume.step") => "每次步进",
         (Lang::En, "volume.step") => "Step",
+        // ---- 歌词 ----
+        (Lang::Zh, "lyrics.sub") => "缓存歌词与本地 .lrc 的先后可在下方切换；在线歌词只在前两者都没有时使用。",
+        (Lang::En, "lyrics.sub") => "Choose whether cached lyrics or local .lrc files come first; online lyrics are used only when neither is available.",
+        (Lang::Zh, "lyrics.enabled") => "显示歌词",
+        (Lang::En, "lyrics.enabled") => "Show lyrics",
+        (Lang::Zh, "lyrics.group.display") => "歌词显示",
+        (Lang::En, "lyrics.group.display") => "Lyrics display",
+        (Lang::Zh, "lyrics.sweep") => "卡拉OK式歌词",
+        (Lang::En, "lyrics.sweep") => "Karaoke-style lyrics",
+        (Lang::Zh, "lyrics.online") => "在线歌词",
+        (Lang::En, "lyrics.online") => "Online lyrics",
+        (Lang::Zh, "lyrics.online.desc") => "lrclib 与网易云音乐并发查询，谁先返回可用结果用谁；8 秒内必有结论。",
+        (Lang::En, "lyrics.online.desc") => "Queries lrclib and NetEase Cloud Music in parallel; the first usable result wins, with an 8-second cap.",
+        (Lang::Zh, "lyrics.writeback") => "自动下载歌词",
+        (Lang::En, "lyrics.writeback") => "Auto-download lyrics",
+        (Lang::Zh, "lyrics.writeback.desc") => "只新建、不覆盖已有文件；保存到下方「歌词目录」的下载目录：{path}。",
+        (Lang::En, "lyrics.writeback.desc") => "New files only — never overwrites; saved to the Download folder under Lyric folders: {path}.",
+        (Lang::Zh, "lyrics.read_order") => "歌词读取顺序",
+        (Lang::En, "lyrics.read_order") => "Lyric lookup order",
+        (Lang::Zh, "lyrics.read_order.desc") => "缓存优先：先读内存/磁盘缓存；本地优先：先按下方歌词目录顺序查找。",
+        (Lang::En, "lyrics.read_order.desc") => "Cache first: memory/disk before lyric folders. Local first: lyric folders before the cache; folder order is the list below.",
+        (Lang::Zh, "lyrics.read_order.cache") => "缓存歌词优先",
+        (Lang::En, "lyrics.read_order.cache") => "Cache-first",
+        (Lang::Zh, "lyrics.read_order.local") => "本地歌词优先",
+        (Lang::En, "lyrics.read_order.local") => "Local-first",
+        (Lang::Zh, "lyrics.dirs") => "歌词目录",
+        (Lang::En, "lyrics.dirs") => "Lyric folders",
+        (Lang::Zh, "lyrics.dirs.add") => "添加",
+        (Lang::En, "lyrics.dirs.add") => "Add",
+        (Lang::Zh, "lyrics.dirs.change") => "更改",
+        (Lang::En, "lyrics.dirs.change") => "Change",
+        (Lang::Zh, "lyrics.dirs.empty") => "还没有添加目录",
+        (Lang::En, "lyrics.dirs.empty") => "No folders yet",
+        (Lang::Zh, "lyrics.dirs.local") => "本地",
+        (Lang::En, "lyrics.dirs.local") => "Local",
+        (Lang::Zh, "lyrics.dirs.download") => "下载",
+        (Lang::En, "lyrics.dirs.download") => "Download",
+        (Lang::Zh, "lyrics.dirs.reset") => "恢复默认",
+        (Lang::En, "lyrics.dirs.reset") => "Reset",
         // ---- 外观 ----
         (Lang::Zh, "appearance.sub") => "窗口主题，以及小组件的背景、缩放与显示位置。",
         (Lang::En, "appearance.sub") => "Window theme, plus the widget's background, scaling and position.",
@@ -115,6 +154,20 @@ mod tests {
             "appearance.bg.idle.alpha", "appearance.bg.hover", "appearance.bg.hover.alpha",
             "appearance.bg.transparent", "appearance.bg.translucent",
             "appearance.monitor", "appearance.monitor.primary",
+        ] {
+            assert_ne!(t(Lang::Zh, key), key, "zh 缺 {key}");
+            assert_ne!(t(Lang::En, key), key, "en 缺 {key}");
+        }
+    }
+
+    #[test]
+    fn lyrics_keys_exist_in_both_langs() {
+        for key in [
+            "lyrics.sub", "lyrics.enabled", "lyrics.group.display", "lyrics.sweep",
+            "lyrics.online", "lyrics.online.desc", "lyrics.writeback", "lyrics.writeback.desc",
+            "lyrics.read_order", "lyrics.read_order.desc", "lyrics.read_order.cache",
+            "lyrics.read_order.local", "lyrics.dirs", "lyrics.dirs.add", "lyrics.dirs.change",
+            "lyrics.dirs.empty", "lyrics.dirs.local", "lyrics.dirs.download", "lyrics.dirs.reset",
         ] {
             assert_ne!(t(Lang::Zh, key), key, "zh 缺 {key}");
             assert_ne!(t(Lang::En, key), key, "en 缺 {key}");

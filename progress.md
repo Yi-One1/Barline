@@ -42,8 +42,9 @@
 | --- | --- | --- |
 | G1 | 已提交 | 新增 `src/settings/native/`（`theme`/`strings`/`layout`/`paint`/`mod`）：Fluent 调色板（与 CSS 逐值同源）、设置文案 zh/en、导航与布局常量、立即模式 D2D 绘制、HWND 渲染目标 + WndProc + 鼠标命中 / 滚轮 / hover。G1 用系统标题栏（`title_h=0`），自绘标题栏留 G7。音量分区（总开关 / 作用范围 / 步进）完整可交互；其余分区显示占位。App 增 `native` 字段、`dispatch_settings_message`、`ui_lang`，`open_settings_at` 与 `Effect::OpenSettings` 按 env 开关分流。 |
 | G2 | 已提交 | 外观分区原生化：主题磁贴（跟随 / 浅 / 深 / 自定义，迷你预览 + 选中描边）、主题色色板（仅自定义可用，禁用态降透明度）、常规 / 悬停背景模式分段、两条不透明度滑条（拖拽实时预览、松手落盘一次、鼠标捕获）、显示器下拉（单一「主显示器」，弹出列表 + 点外收起）。新增 `HitKind::{Theme,Accent,Slider,Dropdown,DropItem}` 与 `Ctx.drag/dropdown` 状态；滑条值按轨道命中区反算并限幅 1..=100。交互仍走 `ui.theme/ui.accent/appearance.*` 既有路径。 |
+| G3 | 已提交 | 歌词分区原生化：总开关；歌词显示（卡拉OK / 在线 / 自动下载 / 读取顺序，随总开关置灰禁用，`Row.enabled` 统一控制）；歌词目录列表（路径点击打开、本地 / 下载徽标、上移 / 下移排序、更改、本地删除 / 下载恢复默认、添加）。目录排序用上下按钮替代 HTML 拖拽（纯 D2D 下更稳，功能等价），整表路径数组走 `lyrics.dirs_reorder`。新增 `HitKind::{Action,DirRemove,DirReset,DirMove}`；文件夹选择对话框父窗按「原生窗 → WebView2 窗 → 消息窗」取（`settings_parent_hwnd`）。 |
 
-- **测试**：G1 后 `897 passed`，G2 后 `902 passed / 0 failed / 1 ignored`（基线 886 + 新增 16）；clippy 0 警告；release 构建通过（exe ≈ 1431.5 KB）。
+- **测试**：G1 后 `897 passed`，G2 后 `902 passed`，G3 后 `904 passed / 0 failed / 1 ignored`（基线 886 + 新增 18）；clippy 0 警告；release 构建通过（exe ≈ 1444 KB）。
 - **白屏修复已退回**：v2.6.0 验收时报告的「打开设置窗先纯白」曾以主题骨架屏修复（`6af0332`/`de04701`），用户不满意要求退回纯白，已 `git reset --hard a8462e0`（被退提交在 reflog 可找回）。原生化后设置窗不再依赖 WebView2 冷启动，白屏问题随 G8 自然消失。
 
 ### 1.2 v2.5.1 上一版（已提交，已验收）

@@ -63,6 +63,14 @@ pub enum HitKind {
     Dropdown(&'static str),
     /// 下拉弹出项（路径, 序列化值）。
     DropItem(&'static str, String),
+    /// 通用动作按钮（payload 原样下发，如 `addLyricsDirBrowse` / `openLyricsDir:0`）。
+    Action(String),
+    /// 删除一条本地歌词目录（按解析后路径）。
+    DirRemove(String),
+    /// 下载目录恢复默认。
+    DirReset,
+    /// 歌词目录排序（行下标, 方向 -1 上 / +1 下）。
+    DirMove(usize, i32),
 }
 
 /// 一个命中区（逻辑像素坐标，已含滚动偏移）。
@@ -384,6 +392,8 @@ impl NativeSettings {
             HitKind::Seg(path, val) => {
                 let value = if path == "volume.step" {
                     serde_json::json!(val.parse::<f64>().unwrap_or(0.05))
+                } else if path == "lyrics.local_first" {
+                    serde_json::json!(val == "local")
                 } else {
                     serde_json::Value::String(val.clone())
                 };
@@ -422,7 +432,40 @@ impl NativeSettings {
                 let value = serde_json::json!(val.parse::<u64>().unwrap_or(0));
                 self.dispatch_set(path, value);
             }
+            HitKind::Action(payload) => self.dispatch_action(&payload),
+            HitKind::DirRemove(path) => self.dispatch_set("lyrics.dirs_remove", serde_json::Value::String(path)),
+            HitKind::DirReset => self.dispatch_set("lyrics.download_reset", serde_json::json!(true)),
+            HitKind::DirMove(idx, delta) => self.move_dir(idx, delta),
         }
+    }
+
+    /// 下发一个 action 消息（打开目录 / 浏览目录 / 添加目录等）。
+    fn dispatch_action(&mut self, payload: &str) {
+        let msg = serde_json::json!({ "type": "action", "payload": payload }).to_string();
+        self.dispatch(&msg);
+    }
+
+    /// 歌词目录上移 / 下移：按当前顺序交换相邻两项后整表重排。
+    fn move_dir(&mut self, idx: usize, delta: i32) {
+        if self.app.is_null() {
+            return;
+        }
+        // SAFETY: app 有效。
+        let app = unsafe { &*self.app };
+        let mut paths: Vec<String> = app
+            .config
+            .lyrics
+            .dirs
+            .iter()
+            .map(|d| d.resolved().to_string_lossy().to_string())
+            .collect();
+        let n = paths.len();
+        let target = idx as i32 + delta;
+        if idx >= n || target < 0 || target as usize >= n {
+            return;
+        }
+        paths.swap(idx, target as usize);
+        self.dispatch_set("lyrics.dirs_reorder", serde_json::json!(paths));
     }
 
     /// 松开左键：结束滑条拖拽并落盘一次。

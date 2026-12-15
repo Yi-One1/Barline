@@ -17,7 +17,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
 };
 
-use crate::config::{Config, UiAccent, UiTheme};
+use crate::config::{Config, LyricDirKind, UiAccent, UiTheme};
 use crate::i18n::Lang;
 use crate::render::d2d::{color_f, d2d_rect, rounded};
 use crate::render::theme::{BackgroundMode, Rgba};
@@ -276,6 +276,7 @@ fn draw_content(ctx: &mut Ctx) -> Result<f32> {
     let content_h = match ctx.section {
         Section::Volume => draw_volume(ctx, cx, cw, &mut y)?,
         Section::Appearance => draw_appearance(ctx, cx, cw, &mut y)?,
+        Section::Lyrics => draw_lyrics(ctx, cx, cw, &mut y)?,
         other => {
             ctx.text(t(ctx.lang, other.nav_key()), &ctx.fmt.h1, cx, y, cw, 32.0, ctx.pal.text, false)?;
             y += 44.0;
@@ -321,18 +322,20 @@ fn card_bg(ctx: &Ctx, cx: f32, cw: f32, y: f32, h: f32) -> Result<()> {
     Ok(())
 }
 
-/// 一行控件的文案与配置路径（几何另传）。
+/// 一行控件的文案与配置路径（几何另传）。`enabled=false` 时置灰且不响应点击。
 struct Row<'a> {
     label: &'a str,
     desc: Option<&'a str>,
     path: &'static str,
+    enabled: bool,
 }
 
 /// 开关行（卡片背景已先画）。返回行高。
 fn row_toggle(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, row: Row<'_>, on: bool) -> Result<f32> {
     let desc = row.desc;
     let h = if desc.is_some() { layout::ROW_H + 14.0 } else { layout::ROW_H };
-    ctx.text(row.label, &ctx.fmt.body, cx + 16.0, y, cw - 120.0, if desc.is_some() { 24.0 } else { h }, ctx.pal.text, desc.is_none())?;
+    let label_c = if row.enabled { ctx.pal.text } else { ctx.pal.text2 };
+    ctx.text(row.label, &ctx.fmt.body, cx + 16.0, y, cw - 120.0, if desc.is_some() { 24.0 } else { h }, label_c, desc.is_none())?;
     if let Some(d) = desc {
         ctx.text(d, &ctx.fmt.desc, cx + 16.0, y + 26.0, cw - 120.0, 18.0, ctx.pal.text2, false)?;
     }
@@ -340,11 +343,13 @@ fn row_toggle(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, row: Row<'_>, on: bool) -
     let th = 20.0;
     let tx = cx + cw - tw - 16.0;
     let ty = y + (h - th) / 2.0;
-    let track = if on { ctx.pal.accent } else { ctx.pal.track };
+    let track = if !row.enabled { ctx.pal.ctl } else if on { ctx.pal.accent } else { ctx.pal.track };
     ctx.fill_round(rounded(tx, ty, tw, th, th / 2.0), track)?;
     let knob_x = if on { tx + tw - th + 2.0 } else { tx + 2.0 };
     ctx.fill_round(rounded(knob_x, ty + 2.0, th - 4.0, th - 4.0, (th - 4.0) / 2.0), Rgba::new(255, 255, 255, 255))?;
-    ctx.push_hit(tx - 8.0, ty - 8.0, tw + 16.0, th + 16.0, HitKind::Toggle(row.path));
+    if row.enabled {
+        ctx.push_hit(tx - 8.0, ty - 8.0, tw + 16.0, th + 16.0, HitKind::Toggle(row.path));
+    }
     Ok(h)
 }
 
@@ -352,7 +357,8 @@ fn row_toggle(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, row: Row<'_>, on: bool) -
 fn row_seg(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, row: Row<'_>, opts: &[(&str, &str)], current: &str) -> Result<f32> {
     let desc = row.desc;
     let h = if desc.is_some() { layout::ROW_H + 14.0 } else { layout::ROW_H };
-    ctx.text(row.label, &ctx.fmt.body, cx + 16.0, y, cw - 320.0, if desc.is_some() { 24.0 } else { h }, ctx.pal.text, desc.is_none())?;
+    let label_c = if row.enabled { ctx.pal.text } else { ctx.pal.text2 };
+    ctx.text(row.label, &ctx.fmt.body, cx + 16.0, y, cw - 320.0, if desc.is_some() { 24.0 } else { h }, label_c, desc.is_none())?;
     if let Some(d) = desc {
         ctx.text(d, &ctx.fmt.desc, cx + 16.0, y + 26.0, cw - 320.0, 18.0, ctx.pal.text2, false)?;
     }
@@ -368,13 +374,16 @@ fn row_seg(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, row: Row<'_>, opts: &[(&str,
         let kind = HitKind::Seg(row.path, val.to_string());
         let selected = *val == current;
         if selected {
-            ctx.fill_round(rounded(ox + 2.0, sy + 2.0, opt_w - 4.0, seg_h - 4.0, layout::CTL_R - 2.0), ctx.pal.accent)?;
-        } else if ctx.hovered(&kind) {
+            let sel_c = if row.enabled { ctx.pal.accent } else { ctx.pal.track };
+            ctx.fill_round(rounded(ox + 2.0, sy + 2.0, opt_w - 4.0, seg_h - 4.0, layout::CTL_R - 2.0), sel_c)?;
+        } else if row.enabled && ctx.hovered(&kind) {
             ctx.fill_round(rounded(ox + 2.0, sy + 2.0, opt_w - 4.0, seg_h - 4.0, layout::CTL_R - 2.0), ctx.pal.nav_hover)?;
         }
-        let tc = if selected { Rgba::new(255, 255, 255, 255) } else { ctx.pal.text };
+        let tc = if selected { Rgba::new(255, 255, 255, 255) } else { label_c };
         ctx.text(label, &ctx.fmt.body, ox, sy, opt_w, seg_h, tc, true)?;
-        ctx.push_hit(ox, sy, opt_w, seg_h, kind);
+        if row.enabled {
+            ctx.push_hit(ox, sy, opt_w, seg_h, kind);
+        }
     }
     Ok(h)
 }
@@ -388,7 +397,7 @@ fn draw_volume(ctx: &mut Ctx, cx: f32, cw: f32, y: &mut f32) -> Result<f32> {
     group_head(ctx, cx, cw, y, "common.master")?;
     let card_y = *y;
     card_bg(ctx, cx, cw, card_y, layout::ROW_H)?;
-    let h1 = row_toggle(ctx, cx, cw, card_y, Row { label: t(ctx.lang, "volume.wheel"), desc: None, path: "volume.wheel_enabled" }, ctx.cfg.volume.wheel_enabled)?;
+    let h1 = row_toggle(ctx, cx, cw, card_y, Row { label: t(ctx.lang, "volume.wheel"), desc: None, path: "volume.wheel_enabled", enabled: true }, ctx.cfg.volume.wheel_enabled)?;
     *y = card_y + h1 + 16.0;
 
     // 滚轮与步进组（scope 带小字 = ROW_H+14，step 无小字 = ROW_H）
@@ -402,9 +411,9 @@ fn draw_volume(ctx: &mut Ctx, cx: f32, cw: f32, y: &mut f32) -> Result<f32> {
         crate::config::VolumeScope::CurrentPlayer => "current_player",
     };
     let step_cur = format_step(ctx.cfg.volume.step);
-    row_seg(ctx, cx, cw, card_y2, Row { label: t(ctx.lang, "volume.scope"), desc: Some(t(ctx.lang, "volume.scope.desc")), path: "volume.scope" },
+    row_seg(ctx, cx, cw, card_y2, Row { label: t(ctx.lang, "volume.scope"), desc: Some(t(ctx.lang, "volume.scope.desc")), path: "volume.scope", enabled: true },
         &[(t(ctx.lang, "volume.scope.system"), "system"), (t(ctx.lang, "volume.scope.current"), "current_player")], scope_cur)?;
-    row_seg(ctx, cx, cw, card_y2 + scope_h, Row { label: t(ctx.lang, "volume.step"), desc: None, path: "volume.step" },
+    row_seg(ctx, cx, cw, card_y2 + scope_h, Row { label: t(ctx.lang, "volume.step"), desc: None, path: "volume.step", enabled: true },
         &[("1%", "0.01"), ("2%", "0.02"), ("5%", "0.05"), ("10%", "0.1")], &step_cur)?;
     *y = card_y2 + scope_h + step_h + 16.0;
 
@@ -476,11 +485,11 @@ fn draw_appearance(ctx: &mut Ctx, cx: f32, cw: f32, y: &mut f32) -> Result<f32> 
     ];
     let idle_cur = bg_str(ctx.cfg.appearance.idle_mode);
     let hover_cur = bg_str(ctx.cfg.appearance.background_mode);
-    row_seg(ctx, cx, cw, card_y2, Row { label: t(ctx.lang, "appearance.bg.idle"), desc: None, path: "appearance.idle_mode" }, &bg_opts, idle_cur)?;
-    row_slider(ctx, cx, cw, card_y2 + rh, Row { label: t(ctx.lang, "appearance.bg.idle.alpha"), desc: None, path: "appearance.idle_alpha" }, ctx.cfg.appearance.idle_alpha)?;
-    row_seg(ctx, cx, cw, card_y2 + rh * 2.0, Row { label: t(ctx.lang, "appearance.bg.hover"), desc: None, path: "appearance.background_mode" }, &bg_opts, hover_cur)?;
-    row_slider(ctx, cx, cw, card_y2 + rh * 3.0, Row { label: t(ctx.lang, "appearance.bg.hover.alpha"), desc: None, path: "appearance.hover_alpha" }, ctx.cfg.appearance.hover_alpha)?;
-    row_dropdown(ctx, cx, cw, card_y2 + rh * 4.0, Row { label: t(ctx.lang, "appearance.monitor"), desc: None, path: "appearance.monitor_index" }, t(ctx.lang, "appearance.monitor.primary"))?;
+    row_seg(ctx, cx, cw, card_y2, Row { label: t(ctx.lang, "appearance.bg.idle"), desc: None, path: "appearance.idle_mode", enabled: true }, &bg_opts, idle_cur)?;
+    row_slider(ctx, cx, cw, card_y2 + rh, Row { label: t(ctx.lang, "appearance.bg.idle.alpha"), desc: None, path: "appearance.idle_alpha", enabled: true }, ctx.cfg.appearance.idle_alpha)?;
+    row_seg(ctx, cx, cw, card_y2 + rh * 2.0, Row { label: t(ctx.lang, "appearance.bg.hover"), desc: None, path: "appearance.background_mode", enabled: true }, &bg_opts, hover_cur)?;
+    row_slider(ctx, cx, cw, card_y2 + rh * 3.0, Row { label: t(ctx.lang, "appearance.bg.hover.alpha"), desc: None, path: "appearance.hover_alpha", enabled: true }, ctx.cfg.appearance.hover_alpha)?;
+    row_dropdown(ctx, cx, cw, card_y2 + rh * 4.0, Row { label: t(ctx.lang, "appearance.monitor"), desc: None, path: "appearance.monitor_index", enabled: true }, t(ctx.lang, "appearance.monitor.primary"))?;
     *y = card_y2 + rh * 5.0 + 16.0;
 
     Ok(*y - start)
@@ -535,7 +544,8 @@ fn draw_theme_preview(ctx: &Ctx, x: f32, y: f32, w: f32, h: f32, val: &str) -> R
 /// 滑条行（不透明度 1..=100）。拖拽预览值来自 `ctx.drag`。
 fn row_slider(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, row: Row<'_>, value: u8) -> Result<f32> {
     let h = layout::ROW_H;
-    ctx.text(row.label, &ctx.fmt.body, cx + 16.0, y, cw - 320.0, h, ctx.pal.text, true)?;
+    let label_c = if row.enabled { ctx.pal.text } else { ctx.pal.text2 };
+    ctx.text(row.label, &ctx.fmt.body, cx + 16.0, y, cw - 320.0, h, label_c, true)?;
     let val = match ctx.drag {
         Some((p, v)) if p == row.path => v,
         _ => value as f32,
@@ -550,32 +560,38 @@ fn row_slider(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, row: Row<'_>, value: u8) 
     ctx.fill_round(rounded(track_x, ty, track_w, track_h, track_h / 2.0), ctx.pal.track)?;
     let frac = ((val - 1.0) / 99.0).clamp(0.0, 1.0);
     let fill_w = (track_w * frac).max(track_h);
-    ctx.fill_round(rounded(track_x, ty, fill_w, track_h, track_h / 2.0), ctx.pal.accent)?;
+    let fill_c = if row.enabled { ctx.pal.accent } else { ctx.pal.track };
+    ctx.fill_round(rounded(track_x, ty, fill_w, track_h, track_h / 2.0), fill_c)?;
     let kx = track_x + track_w * frac;
     let ky = y + h / 2.0;
     ctx.fill_ellipse(kx, ky, 8.0, 8.0, Rgba::new(255, 255, 255, 255))?;
-    ctx.stroke_ellipse(kx, ky, 8.0, 8.0, ctx.pal.accent, 2.0)?;
+    ctx.stroke_ellipse(kx, ky, 8.0, 8.0, fill_c, 2.0)?;
     ctx.text(&format!("{}%", val.round() as u32), &ctx.fmt.body, vx_x, y, vx_w, h, ctx.pal.text2, true)?;
     // 命中区即轨道（拖拽时按 hit.x / hit.w 反算值）
-    ctx.push_hit(track_x, y + 8.0, track_w, h - 16.0, HitKind::Slider(row.path));
+    if row.enabled {
+        ctx.push_hit(track_x, y + 8.0, track_w, h - 16.0, HitKind::Slider(row.path));
+    }
     Ok(h)
 }
 
 /// 下拉行。展开时在按钮下方画弹出列表。
 fn row_dropdown(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, row: Row<'_>, current_label: &str) -> Result<f32> {
     let h = layout::ROW_H;
-    ctx.text(row.label, &ctx.fmt.body, cx + 16.0, y, cw - 320.0, h, ctx.pal.text, true)?;
+    let label_c = if row.enabled { ctx.pal.text } else { ctx.pal.text2 };
+    ctx.text(row.label, &ctx.fmt.body, cx + 16.0, y, cw - 320.0, h, label_c, true)?;
     let bw = 180.0;
     let bh = 32.0;
     let bx = cx + cw - 16.0 - bw;
     let by = y + (h - bh) / 2.0;
-    let open = ctx.dropdown == Some(row.path);
-    let fill = if open || ctx.hovered(&HitKind::Dropdown(row.path)) { ctx.pal.nav_hover } else { ctx.pal.ctl };
+    let open = row.enabled && ctx.dropdown == Some(row.path);
+    let fill = if open || (row.enabled && ctx.hovered(&HitKind::Dropdown(row.path))) { ctx.pal.nav_hover } else { ctx.pal.ctl };
     ctx.fill_round(rounded(bx, by, bw, bh, layout::CTL_R), fill)?;
     ctx.stroke_round(rounded(bx, by, bw, bh, layout::CTL_R), ctx.pal.ctl_border, 1.0)?;
-    ctx.text(current_label, &ctx.fmt.body, bx + 12.0, by, bw - 36.0, bh, ctx.pal.text, true)?;
+    ctx.text(current_label, &ctx.fmt.body, bx + 12.0, by, bw - 36.0, bh, label_c, true)?;
     ctx.text_c("▾", &ctx.fmt.body, bx + bw - 24.0, by, 16.0, bh, ctx.pal.text2)?;
-    ctx.push_hit(bx, by, bw, bh, HitKind::Dropdown(row.path));
+    if row.enabled {
+        ctx.push_hit(bx, by, bw, bh, HitKind::Dropdown(row.path));
+    }
     if open {
         let opts = dropdown_opts(ctx.lang, row.path);
         let item_h = 32.0;
@@ -641,6 +657,175 @@ fn bg_str(m: BackgroundMode) -> &'static str {
     }
 }
 
+/// 歌词分区：总开关、歌词显示（依赖总开关置灰）、歌词目录列表。
+fn draw_lyrics(ctx: &mut Ctx, cx: f32, cw: f32, y: &mut f32) -> Result<f32> {
+    let start = *y;
+    page_head(ctx, cx, cw, y, "nav.lyrics", "lyrics.sub", HitKind::Reset("group-lyrics"))?;
+    let on = ctx.cfg.lyrics.enabled;
+
+    // ---- 总开关 ----
+    group_head(ctx, cx, cw, y, "common.master")?;
+    let cy = *y;
+    card_bg(ctx, cx, cw, cy, layout::ROW_H)?;
+    row_toggle(ctx, cx, cw, cy, Row { label: t(ctx.lang, "lyrics.enabled"), desc: None, path: "lyrics.enabled", enabled: true }, on)?;
+    *y = cy + layout::ROW_H + 16.0;
+
+    // ---- 歌词显示 ----
+    group_head(ctx, cx, cw, y, "lyrics.group.display")?;
+    let cy2 = *y;
+    let h_sweep = layout::ROW_H;
+    let h_desc = layout::ROW_H + 14.0;
+    card_bg(ctx, cx, cw, cy2, h_sweep + h_desc * 3.0)?;
+    row_toggle(ctx, cx, cw, cy2, Row { label: t(ctx.lang, "lyrics.sweep"), desc: None, path: "lyrics.karaoke_sweep", enabled: on }, ctx.cfg.lyrics.karaoke_sweep)?;
+    row_toggle(ctx, cx, cw, cy2 + h_sweep, Row { label: t(ctx.lang, "lyrics.online"), desc: Some(t(ctx.lang, "lyrics.online.desc")), path: "lyrics.online_enabled", enabled: on }, ctx.cfg.lyrics.online_enabled)?;
+    let dl = download_dir_path(ctx.cfg);
+    let wb_desc = t(ctx.lang, "lyrics.writeback.desc").replace("{path}", &dl);
+    row_toggle(ctx, cx, cw, cy2 + h_sweep + h_desc, Row { label: t(ctx.lang, "lyrics.writeback"), desc: Some(&wb_desc), path: "lyrics.write_back", enabled: on }, ctx.cfg.lyrics.write_back)?;
+    let order_cur = if ctx.cfg.lyrics.local_first { "local" } else { "cache" };
+    row_seg(ctx, cx, cw, cy2 + h_sweep + h_desc * 2.0,
+        Row { label: t(ctx.lang, "lyrics.read_order"), desc: Some(t(ctx.lang, "lyrics.read_order.desc")), path: "lyrics.local_first", enabled: on },
+        &[(t(ctx.lang, "lyrics.read_order.cache"), "cache"), (t(ctx.lang, "lyrics.read_order.local"), "local")], order_cur)?;
+    *y = cy2 + h_sweep + h_desc * 3.0 + 16.0;
+
+    // ---- 歌词目录 ----
+    group_head_action(ctx, cx, cw, y, "lyrics.dirs", HitKind::Action("addLyricsDirBrowse".into()), t(ctx.lang, "lyrics.dirs.add"), on)?;
+    let cy3 = *y;
+    // 先收集目录数据，避免持有 ctx 借用期间再可变调用
+    let dirs: Vec<(String, bool, bool)> = ctx
+        .cfg
+        .lyrics
+        .dirs
+        .iter()
+        .map(|d| (d.resolved().to_string_lossy().to_string(), matches!(d.kind, LyricDirKind::Download), !d.path.trim().is_empty()))
+        .collect();
+    let n = dirs.len();
+    let row_h = 48.0;
+    let card_h = row_h * n.max(1) as f32;
+    card_bg(ctx, cx, cw, cy3, card_h)?;
+    if n == 0 {
+        ctx.text(t(ctx.lang, "lyrics.dirs.empty"), &ctx.fmt.body, cx + 16.0, cy3, cw - 32.0, row_h, ctx.pal.text2, true)?;
+    } else {
+        for (i, (path, is_dl, custom)) in dirs.iter().enumerate() {
+            draw_dir_row(ctx, cx, cw, cy3 + row_h * i as f32, row_h, i, path, *is_dl, *custom, n, on)?;
+        }
+    }
+    *y = cy3 + card_h + 16.0;
+
+    Ok(*y - start)
+}
+
+/// 歌词目录行：路径（点击打开）+ 类型徽标 + 上移 / 下移 + 更改 + 删除 / 恢复默认。
+#[allow(clippy::too_many_arguments)]
+fn draw_dir_row(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, h: f32, idx: usize, path: &str, is_dl: bool, custom: bool, n: usize, enabled: bool) -> Result<()> {
+    let gap = 8.0;
+    let bh = 28.0;
+    let by = y + (h - bh) / 2.0;
+    let mut rx = cx + cw - 16.0;
+    // 末位：本地 → 删除 ×；下载且自定义 → 恢复默认
+    if !is_dl {
+        let bw = 32.0;
+        rx -= bw;
+        button(ctx, rx, by, bw, bh, "×", true, enabled, HitKind::DirRemove(path.to_string()))?;
+        rx -= gap;
+    } else if custom {
+        let bw = 64.0;
+        rx -= bw;
+        button(ctx, rx, by, bw, bh, t(ctx.lang, "lyrics.dirs.reset"), false, enabled, HitKind::DirReset)?;
+        rx -= gap;
+    }
+    // 更改
+    let change_w = 56.0;
+    rx -= change_w;
+    button(ctx, rx, by, change_w, bh, t(ctx.lang, "lyrics.dirs.change"), false, enabled, HitKind::Action(format!("browseLyricsDir:{idx}")))?;
+    rx -= gap;
+    // 下移 / 上移
+    let mw = 26.0;
+    rx -= mw;
+    button(ctx, rx, by, mw, bh, "↓", false, enabled && idx + 1 < n, HitKind::DirMove(idx, 1))?;
+    rx -= 4.0;
+    rx -= mw;
+    button(ctx, rx, by, mw, bh, "↑", false, enabled && idx > 0, HitKind::DirMove(idx, -1))?;
+    rx -= gap;
+    // 类型徽标
+    let tag_w = 48.0;
+    rx -= tag_w;
+    dir_tag(ctx, rx, y + (h - 22.0) / 2.0, tag_w, 22.0, is_dl)?;
+    rx -= gap;
+    // 路径（点击打开目录）
+    let path_x = cx + 16.0;
+    let path_w = (rx - path_x - 8.0).max(40.0);
+    let link_c = if enabled { ctx.pal.accent_text } else { ctx.pal.text2 };
+    ctx.text(path, &ctx.fmt.body, path_x, y, path_w, h, link_c, true)?;
+    if enabled {
+        ctx.push_hit(path_x, y, path_w, h, HitKind::Action(format!("openLyricsDir:{idx}")));
+    }
+    Ok(())
+}
+
+/// 通用小按钮（圆角 + 居中文案）。`danger` 红底；`enabled=false` 置灰且无命中。
+#[allow(clippy::too_many_arguments)]
+fn button(ctx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, label: &str, danger: bool, enabled: bool, kind: HitKind) -> Result<()> {
+    let hovered = enabled && ctx.hovered(&kind);
+    let fill = if !enabled {
+        ctx.pal.ctl
+    } else if danger {
+        Rgba::new(0xC4, 0x2B, 0x1C, 255)
+    } else if hovered {
+        ctx.pal.nav_hover
+    } else {
+        ctx.pal.ctl
+    };
+    ctx.fill_round(rounded(x, y, w, h, layout::CTL_R), fill)?;
+    ctx.stroke_round(rounded(x, y, w, h, layout::CTL_R), ctx.pal.ctl_border, 1.0)?;
+    let tc = if !enabled {
+        ctx.pal.text2
+    } else if danger {
+        Rgba::new(255, 255, 255, 255)
+    } else {
+        ctx.pal.text
+    };
+    ctx.text_c(label, &ctx.fmt.body, x, y, w, h, tc)?;
+    if enabled {
+        ctx.push_hit(x, y, w, h, kind);
+    }
+    Ok(())
+}
+
+/// 目录类型徽标（本地 / 下载）。
+fn dir_tag(ctx: &Ctx, x: f32, y: f32, w: f32, h: f32, is_dl: bool) -> Result<()> {
+    let (bg, fg, key) = if is_dl {
+        (ctx.pal.nav_sel, ctx.pal.accent_text, "lyrics.dirs.download")
+    } else {
+        (ctx.pal.ctl, ctx.pal.text2, "lyrics.dirs.local")
+    };
+    ctx.fill_round(rounded(x, y, w, h, 4.0), bg)?;
+    ctx.text_c(t(ctx.lang, key), &ctx.fmt.desc, x, y, w, h, fg)?;
+    Ok(())
+}
+
+/// 带右侧动作按钮的分组标题。
+#[allow(clippy::too_many_arguments)]
+fn group_head_action(ctx: &mut Ctx, cx: f32, cw: f32, y: &mut f32, key: &'static str, kind: HitKind, label: &str, enabled: bool) -> Result<()> {
+    ctx.text(t(ctx.lang, key), &ctx.fmt.group, cx, *y, cw - 100.0, layout::GROUP_HEAD_H, ctx.pal.text2, true)?;
+    let bw = 64.0;
+    let bh = 28.0;
+    let bx = cx + cw - bw;
+    let by = *y + (layout::GROUP_HEAD_H - bh) / 2.0;
+    button(ctx, bx, by, bw, bh, label, false, enabled, kind)?;
+    *y += layout::GROUP_HEAD_H;
+    Ok(())
+}
+
+/// 当前下载目录的解析后绝对路径（用于「自动下载歌词」小字）。
+fn download_dir_path(cfg: &Config) -> String {
+    cfg.lyrics
+        .dirs
+        .iter()
+        .find(|d| matches!(d.kind, LyricDirKind::Download))
+        .map(|d| d.resolved().to_string_lossy().to_string())
+        .unwrap_or_default()
+}
+
 /// 把 step 浮点映回分段值字符串（与 HTML data-value 一致）。
 fn format_step(step: f32) -> String {
     let v = if (step - 0.01).abs() < 1e-4 {
@@ -697,5 +882,13 @@ mod tests {
         assert_eq!(zh[0].1, "0");
         assert_eq!(zh[0].0, "主显示器");
         assert!(dropdown_opts(Lang::En, "unknown.path").is_empty());
+    }
+
+    #[test]
+    fn download_dir_path_resolves_for_default_config() {
+        let c = Config::default();
+        let p = download_dir_path(&c);
+        assert!(!p.is_empty());
+        assert!(p.to_lowercase().contains("lyrics"));
     }
 }

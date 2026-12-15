@@ -1960,6 +1960,11 @@ impl App {
         self.lang
     }
 
+    /// 文件夹选择对话框的父窗口：原生设置窗优先，其次 WebView2 设置窗，再退回消息窗。
+    fn settings_parent_hwnd(&self) -> HWND {
+        self.native.hwnd().or_else(|| self.settings.hwnd()).unwrap_or(self.msg_hwnd)
+    }
+
     /// 原生设置窗交互入口：复用既有 `reduce_settings_message` 的全部副作用，
     /// 派发后重绘原生窗。
     pub fn dispatch_settings_message(&mut self, msg: &str) {
@@ -2405,7 +2410,7 @@ impl App {
             // → 选项记进配置，重启后由 storage::init_from_config 执行
             // （WebView2 / 日志句柄占用，运行中搬会损坏，必须延迟到启动）。
             "browseStorageDir" => {
-                let parent = self.settings.hwnd().unwrap_or(self.msg_hwnd);
+                let parent = self.settings_parent_hwnd();
                 let (caption, pick_t, q_migrate, q_delete, done, same) = match self.lang {
                     Lang::Zh => (
                         "数据目录",
@@ -2494,7 +2499,7 @@ impl App {
             }
             // v1.1.7 问题 4：「添加」改为系统目录选择对话框（新增目录无迁移语义）
             "addLyricsDirBrowse" => {
-                let parent = self.settings.hwnd().unwrap_or(self.msg_hwnd);
+                let parent = self.settings_parent_hwnd();
                 let (pick_t, dup) = match self.lang {
                     Lang::Zh => ("选择歌词目录", "该目录已在列表中"),
                     Lang::En => ("Choose lyrics folder", "Folder is already in the list"),
@@ -2782,7 +2787,7 @@ impl App {
 
     /// 「迁移？删除原文件？」两个确认弹窗。返回 `(迁移, 删除)`——用户各自决定。
     fn ask_migrate_delete(&self, caption: &str, q_migrate: &str, q_delete: &str) -> (bool, bool) {
-        let parent = self.settings.hwnd().unwrap_or(self.msg_hwnd);
+        let parent = self.settings_parent_hwnd();
         let migrate = crate::platform::confirm_dialog(parent, caption, q_migrate);
         let delete = crate::platform::confirm_dialog(parent, caption, q_delete);
         (migrate, delete)
@@ -2800,7 +2805,7 @@ impl App {
         };
         let is_download = entry.kind == crate::config::LyricDirKind::Download;
         let old = entry.resolved().to_string_lossy().to_string();
-        let parent = self.settings.hwnd().unwrap_or(self.msg_hwnd);
+        let parent = self.settings_parent_hwnd();
         let (pick_t, dup, q_migrate, q_delete, done) = match self.lang {
             Lang::Zh => (
                 "更改歌词目录",
