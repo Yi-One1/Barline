@@ -1,6 +1,6 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
-> 最后更新：2026-12-15 ｜ 当前分支：`main` ｜ 当前版本：**v2.5.0**
+> 最后更新：2026-12-15 ｜ 当前分支：`main` ｜ 当前版本：**v2.5.1**
 > 新对话先读本文件，再执行 `git status` / `git log --oneline -8` 核对现场；文档与源码冲突时，以源码、测试和 `git` 记录为准。
 
 ## 0. 项目速览
@@ -17,43 +17,44 @@
 
 ## 1. 当前状态
 
-### 1.1 v2.5.0 本轮改动（已提交，已验收）
+### 1.1 v2.5.1 本轮改动（已提交，待验收）
+
+| 组 | 提交 | 核心改动 |
+| --- | --- | --- |
+| G1 | `d4fa865` | 自动更新静默安装不再弹终端：NSIS 安装 / 卸载里的 `taskkill` 改用 `nsExec::Exec`；补契约测试。 |
+
+- **根因**：NSIS 的 `.onInit` 和卸载段用 `ExecWait` 调 `taskkill.exe`。`taskkill` 是控制台程序，即使 `/S` 静默安装也会闪一个黑框；Rust 启动 setup 的 `CREATE_NO_WINDOW` 只盖住 setup 本身，盖不住它再拉起的 `taskkill`。
+- **修复**：两处 `ExecWait` 改为 `nsExec::Exec`（插件隐藏控制台），并 `Pop $0` 取返回码；Rust 侧 `run_installer` 继续用 `CREATE_NO_WINDOW`。
+- **测试**：`installer_script_contract` 锁定 nsi 必须含 `nsExec::Exec '"$SYSDIR\taskkill.exe"...`，且不得再出现对应的 `ExecWait`。
+- **版本**：PATCH `2.5.0 → 2.5.1`（bug fix，无配置与存储变化）。
+- **验证**：`-Task test` **884 passed / 0 failed / 1 ignored**；`-Task clippy` 0 警告；`-Task package` 编译通过。
+
+### 1.2 v2.5.0 上一版（已发布）
 
 | 组 | 提交 | 核心改动 |
 | --- | --- | --- |
 | G1 | `77cbca3` | 版本升 2.5.0；安装包 / 便携 zip 文件名带 `x64`；便携版改为 zip，根目录三文件并在构建时解压回读校验。 |
 | G2 | `d114b49` | 更新器只认 `Barline-v<版本>-x64-setup.exe`；删除未使用的旧别名函数；页面与桥接样例同步，新增旧名拒绝测试。 |
 
-两项需求对应关系：
+### 1.3 关键决策及理由
 
-1. **打包命名**：本地输出 `曲栏Barline-v2.5.0-x64-setup.exe` / `曲栏Barline-v2.5.0-x64-portable.zip`；上传 GitHub 后中文前缀被过滤为 `Barline-v2.5.0-x64-setup.exe` / `Barline-v2.5.0-x64-portable.zip`。NSIS 用 `${ARCH}` 占位，`build.ps1` 传 `/DARCH=x64`，以后加架构只改一处。
-2. **便携 zip**：根目录只放 `barline.exe`、`README.txt`、`LICENSE.txt`，不套文件夹；README 由 `installer/portable-README.txt` 生成并替换版本号；打包后用 `Expand-Archive` 回读校验条目，缺一项即失败。
-3. **更新器**：`asset_name()` 与页面 `setupName` 都只生成新名；`legacy_asset_name()` 已删除；`validate_request()` 对旧名 URL 直接拒绝。v2.5.0 发布时额外上传一份旧名 `Barline-v2.5.0-setup.exe`，仅供 v2.4.0 及更早安装版过渡，之后不再发布旧名。
+- **静默更新用 nsExec**：`nsExec::Exec` 会创建隐藏控制台并等待返回码，正好覆盖 `taskkill`；`ExecWait` 会继承可见控制台，是本次弹窗的根因。Rust 的 `CREATE_NO_WINDOW` 保留，作为第一层保护。
+- **PATCH 版本**：只修静默安装行为，无新功能、无配置格式变化 → `2.5.0 → 2.5.1`。
+- **v2.5.0 的打包决策**：架构标识用 `x64`；便携版按主流做法放 `barline.exe` / `README.txt` / `LICENSE.txt` 三文件；更新器只认新资产名，旧名只在 v2.5.0 一次性兼容。
 
-### 1.2 关键决策及理由
-
-- **架构标识写死 x64**：当前只出 x64 包，没有 arm64 构建链；NSIS 与脚本保留 `ARCH` 变量，避免以后改架构时满仓库替换。
-- **便携版用 zip 而不是单 exe**：主流 portable 包都是「exe + README + LICENSE，解压即用」；单 exe 放不下许可与使用说明，也容易被误认为安装器。zip 根目录不套文件夹，解压后直接看到 `barline.exe`。
-- **更新器只认新名**：旧名兼容只放在 Release 资产层，不写进客户端匹配逻辑；否则新代码会长期背两条命名规则。旧名只本次上传一次，Release Notes 与 README 都写明一次性。
-- **校验方式不变**：继续用 GitHub 资产 `digest`，缺失才回退同名 `.sha256`；不额外生成校验文件。
-- **版本判定**：发布命名与更新资产名变更、无配置格式变化 → **MINOR**，`v2.4.0 → v2.5.0`（用户确认）。
-
-### 1.3 发布资产（v2.5.0，已发布）
+### 1.4 待验收包（v2.5.1）
 
 | 资产 | 字节 | SHA-256 |
 | --- | ---: | --- |
-| `Barline-v2.5.0-x64-setup.exe`（主安装包） | 623,495 | `6492A7A8B3A5C81A36AFF99CD76A522F828AFF528D2090C4C8929F7BBB18B41B` |
-| `Barline-v2.5.0-x64-portable.zip`（便携版） | 583,824 | `954340404DC9F2B5857D0403DF9600E546E5D5706A7A1D76CB586CCFB2505623` |
-| `Barline-v2.5.0-setup.exe`（一次性旧名兼容） | 623,495 | `6492A7A8B3A5C81A36AFF99CD76A522F828AFF528D2090C4C8929F7BBB18B41B` |
+| `曲栏Barline-v2.5.1-x64-setup.exe` | 630,135 | `F3962138FA963CF8DBD2165F4DE75B948D9C7A280EFCBAF2546B28D4A6A45A72` |
+| `曲栏Barline-v2.5.1-x64-portable.zip` | 583,832 | `AEF36DC07789C43DA53A716B99B73855FAF6D0F6E2668DD490C140F1B923822C` |
 
-- 本地 `dist\` 文件名：`曲栏Barline-v2.5.0-x64-setup.exe` / `曲栏Barline-v2.5.0-x64-portable.zip` / `曲栏Barline-v2.5.0-setup.exe`；上传 GitHub 后中文前缀被过滤为上面的资产名。
-- GitHub Release 资产 digest 已核对，与本地 SHA-256 一致（小写形式）；setup 与一次性旧名包字节完全相同。
-- zip 根目录实测：`barline.exe`（1,410,048）、`README.txt`（1,286）、`LICENSE.txt`（1,063），无文件夹。
-- 发布材料：`dist\RELEASE-NOTES-v2.5.0.md`；清理材料：`dist\CLEANUP-MANIFEST-v2.5.0.txt` / `dist\CLEANUP-REPORT-v2.5.0.txt`；v2.4.0 的安装包、发布说明与清理材料已移入 `dist\历史版本\`。
-- **已发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.5.0>（2026-12-15，非 Draft、非 Pre-release；三个资产已上传）。
+- 当前只在 `target\nsis\`，尚未复制到 `dist\`、未打 tag、未发布；等用户验收后再收尾。
+- setup 的 FileVersion / ProductVersion 均为 `2.5.1`；zip 根目录仍是三文件，`README.txt` 首行为 v2.5.1。
 
-### 1.4 历史版本
+### 1.5 历史版本
 
+- `v2.5.0`（2026-12-15）：发布文件名带 x64、便携版改 zip、更新器只认新资产名；tag `v2.5.0`，Release <https://github.com/Yi-One1/Barline/releases/tag/v2.5.0>。
 - `v2.4.0`（2026-12-15）：窗口拖边缩放、缓存占用合并、删除长歌词滚动开关、步进默认 5%、播控三键悬停；提交 `05e7d7a`，Release 已发布。
 - `v2.3.2`（2026-12-14）：预览启动器换 PowerShell、开关光标语义、恢复默认按钮对齐 BarWright。发布页 <https://github.com/Yi-One1/Barline/releases/tag/v2.3.2>。
 - `v2.3.1`（2026-12-12）：设置页 Fluent 布局精修，新增设计系统文档与验收单。
@@ -91,6 +92,7 @@
 15. **窗口缩放**：只走「页面 8 块热区 → `begin_resize` → `WM_NCLBUTTONDOWN`」；热区四边 6px / 四角 12px、`z-index: 300`；最大化必须隐藏热区；最小 720×520。
 16. **缓存占用**：一行承载路径 / 占用 / 规则 / 清空，右侧只许一个「清空」；确认框必须居中，不用 `window.confirm`。
 17. **播控悬停**：`BUTTON_HOVER_SCALE=1.08`、进 120ms / 出 160ms；只放大绘制，28×28 命中区不变；按下 0.94 优先；动画结束停表。
+18. **静默更新**：Rust 用 `CREATE_NO_WINDOW` 启动 setup；NSIS 安装 / 卸载里的 `taskkill` 必须走 `nsExec::Exec`，禁止 `ExecWait`，否则静默安装会闪控制台窗口。
 
 ### 2.3 已废弃 / 别重犯
 
@@ -114,10 +116,20 @@
 - 不恢复 `lyrics.scroll` 字段 / 开关；长歌词滚动固定开启。
 - 不把「每次步进」默认值改回 2%。
 - 不把三键 hover 的命中区跟着放大，也不让按下态比 hover 更大。
+- 不把 NSIS 里的 `taskkill` 改回 `ExecWait`；静默更新必须用 `nsExec::Exec` 隐藏控制台。
 
 ## 3. 未完成待办
 
-### 3.1 本次收尾（v2.5.0）
+### 3.1 当前待办（v2.5.1）
+
+- [x] 修复 NSIS `taskkill` 控制台窗口：`ExecWait` → `nsExec::Exec`，安装与卸载两处；提交 `d4fa865`。
+- [x] `installer_script_contract` 锁住 `nsExec` 且拒绝对应 `ExecWait`。
+- [x] 全量 `-Task test` + `-Task clippy`：**884 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- [x] `-Task package` 实测：setup `630,135` 字节、便携 zip `583,832` 字节；FileVersion / ProductVersion 2.5.1。
+- [ ] 用户验收（代码契约、包版本、静默安装行为）。
+- [ ] 验收后收尾：复制到 `dist\`、推送、tag `v2.5.1`、Release；具体按用户安排执行。
+
+### 3.2 上一版收尾（v2.5.0，已完成）
 
 - [x] 升版本 `v2.5.0`（`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi` / README / 现行文档）。
 - [x] G1 打包命名与便携 zip：提交 `77cbca3`。
@@ -129,7 +141,7 @@
 - [x] 验收后收尾：复制到 `dist\`、生成一次性旧名兼容包、推送 `main`（`bad1c91..ee7a842`）、tag `v2.5.0`（指向 `ee7a842`）、Release 上传三个资产并核对 digest。
 - [x] 清理文件：按建议删除 37 项，共 3,510,604 字节；报告 `dist\CLEANUP-REPORT-v2.5.0.txt`，`target\release\` 与 `dist\` 全部保留。
 
-### 3.2 后续候选（按需立项，均不阻塞）
+### 3.3 后续候选（按需立项，均不阻塞）
 
 1. **签名更新清单**：`latest.json` + Ed25519/minisign 签名，客户端内置公钥验签；比 GitHub digest 多一层独立信任根。
 2. **G7 遗留 P3 · D2**：完全没有 AUMID 的会话仍在枚举阶段被丢弃；是否显示灰态行属产品口径，待定。
@@ -138,7 +150,7 @@
 5. **配置导出 / 导入**：`config.json` 是唯一需要备份的文件，可做 MINOR 新功能。
 6. **表外播放器显示进程名**：目前显示「未知播放器」；可改成显示 `xxx.exe`，待用户决定。
 
-### 3.3 已裁决不再议
+### 3.4 已裁决不再议
 
 - 不修网易云 seek：它恒报 `(0,0)`，改判据会重新打开已验收的歌词钟修复。
 - G8-① 三条已知限制、G8-⑤ 判据不再改。
@@ -152,6 +164,7 @@
 - 单测覆盖纯逻辑：布局、主题/亮度状态机、歌词清洗与择优、配置迁移、SMTC 分层节奏/退避/锚点、perf 阈值、全屏判定、限流器、抓屏统计、心跳门控、更新校验、菜单几何与动画契约、歌词目录归一化/迁移/索引缓存、音量范围/别名归一化、未知播放器识别判据、封面单击立即派发、Electron 托盘消息常量、字体令牌/字号梯度/胶囊光学居中/小组件对齐、页头与控件几何、四档 DPI 排版。
 - v2.4.0 追加：拖边热区到 `HT*` 映射、`windowResizeStart` 源码锁、按钮 `nowrap` 契约、缓存占用行只有「清空」、长歌词滚动设置消失且旧字段被忽略、步进默认 5%、三键 hover 缩放的进入/退出/切换/停表真值表。
 - v2.5.0 追加：打包名与便携 zip 三文件契约（NSIS `${ARCH}`、`build.ps1` 的 `/DARCH=x64`、setup/zip 名、解压回读条目）、更新器新资产名、旧资产名 URL 必须拒绝。
+- v2.5.1 追加：`installer_script_contract` 锁定安装 / 卸载的 `taskkill` 必须走 `nsExec::Exec`，并拒绝 `ExecWait` 写法。
 - 当前基线 **884 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - 渲染像素、真实热键、卡顿体感必须用户真机看；截图需先征得同意。
 - 每组交付前自己跑 `-Task test` / `-Task clippy` 并读汇总，不信自述。
@@ -180,8 +193,8 @@
 
 - **现行文档（与当前实现同步）**：`README.md`、`CHANGELOG.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DATA-STORAGE.md`、本文件。
 - **设计选型**：`docs/DESIGN-SYSTEMS.md` 只回答“该用哪套设计系统”，具体值以对应官方文档为准；本项目已登记的选型与例外见 `PROJECT-DESIGN.md`。
-- **2026-12-15 文档检查**：`PROJECT-DESIGN.md`、`docs/DESIGN-SYSTEMS.md` 未受 v2.5.0 影响，已检查、无需修改；`assets/screenshots/` 两张 README 截图只含程序界面与示例歌曲信息，无本地绝对路径、个人信息或 Token；历史归档文档不随现行实现同步。
-- **验收记录**：`docs/UI-ACCEPTANCE.md`，v2.4.0 六项于 2026-12-15 由用户验收通过；v2.5.0 仅打包命名与更新器变更，无界面验收项。
+- **2026-12-15 文档检查**：`PROJECT-DESIGN.md`、`docs/DESIGN-SYSTEMS.md` 未受 v2.5.1 影响，已检查、无需修改；`assets/screenshots/` 两张 README 截图只含程序界面与示例歌曲信息，无本地绝对路径、个人信息或 Token；历史归档文档不随现行实现同步。
+- **验收记录**：`docs/UI-ACCEPTANCE.md`，v2.4.0 六项于 2026-12-15 由用户验收通过；v2.5.0 仅打包命名与更新器变更，v2.5.1 仅静默安装修复，均无界面验收项。
 - **历史归档（只作追溯，不与现行实现同步）**：`docs/ARCH-G7-*`、`docs/PRD-G7-*`、`docs/ARCH-v1.8.0-*`、`docs/PRD-v1.8.0-*`、`docs/M1–M4-REPORT.md`、`docs/QA-M*-REPORT.md`、`docs/TASKS.md`、`docs/spike-taskbar-child-2026-11-22.md`、`docs/class-diagram.mermaid`、`docs/sequence-diagram.mermaid`。
 - 历史文档若与现行实现冲突，以现行文档和源码为准；不要按旧报告回滚。
 
