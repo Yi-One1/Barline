@@ -4,7 +4,7 @@
 | --- | --- |
 | 文档 | `docs/ARCHITECTURE.md` |
 | 版本 | 文档基线 v1.0；2026-12-15 同步至产品 **v2.5.1**（v2.0–v2.2 见历史；v2.3.x 统一 Fluent 字体与组件几何；v2.3.2 修正光标语义与恢复默认按钮；v2.4.0 窗口缩放、缓存占用合并、移除长歌词滚动开关、三键悬停；v2.5.0 发布文件名带 x64、便携版改 zip、更新器只认新资产名；v2.5.1 静默更新隐藏 taskkill 控制台） |
-| 作者 | 高见远（架构师） |
+| 作者 | 毅One |
 | 上游输入 | `docs/PRD.md`（543 行 / 30 条需求 / P0 16 条） |
 | 下游产出 | `docs/TASKS.md`（20 个任务 / 5 个里程碑） |
 | 语言/框架 | Rust 2021 + `windows` 0.62.2 + `webview2-com` 0.39.1 |
@@ -289,7 +289,7 @@ version      = "0.0.1"
 edition      = "2021"
 rust-version = "1.82"
 description  = "曲栏 Barline — Windows 11 任务栏媒体播控小组件"
-authors      = ["Barline"]
+authors      = ["毅One"]
 
 [[bin]]
 name = "barline"

@@ -399,6 +399,50 @@ mod tests {
         assert!(INDEX_HTML.contains(".about-status .btn { margin-left: auto; }"));
     }
 
+    /// **作者统一为「毅One」**：关于页显示、Cargo 元数据、当前架构文档、
+    /// Windows 资源与安装器必须一致；GitHub 账号 `Yi-One1` 只出现在仓库 URL，
+    /// 不属于作者显示名，不能跟着替换。
+    #[test]
+    fn author_metadata_uses_yione_everywhere() {
+        let at = INDEX_HTML
+            .find("data-i18n=\"about.author\"")
+            .expect("关于页缺少作者行");
+        let start = INDEX_HTML[..at]
+            .rfind("<div class=\"about-line\">")
+            .unwrap_or(0);
+        let end = INDEX_HTML[at..]
+            .find("</div>")
+            .map(|i| at + i)
+            .unwrap_or(INDEX_HTML.len());
+        let row = &INDEX_HTML[start..end];
+        assert!(row.contains(">毅One<"), "关于页作者必须显示「毅One」：{row}");
+        assert!(!row.contains("Yi-One1"), "关于页作者不能再用 GitHub 账号");
+
+        let cargo = include_str!("../../Cargo.toml");
+        assert!(
+            cargo.contains("authors      = [\"毅One\"]"),
+            "Cargo.toml 作者必须为毅One"
+        );
+
+        let arch = include_str!("../../docs/ARCHITECTURE.md");
+        assert!(
+            arch.contains("| 作者 | 毅One |"),
+            "当前架构文档作者必须为毅One"
+        );
+        assert!(
+            arch.contains("authors      = [\"毅One\"]"),
+            "架构文档中的 Cargo 示例作者必须为毅One"
+        );
+
+        let rc = include_str!("../../assets/barline.rc");
+        assert!(rc.contains("\"CompanyName\",      \"毅One\""));
+        assert!(rc.contains("\"MIT License. 毅One.\""));
+        let nsi = include_str!("../../installer/barline.nsi");
+        assert!(nsi.contains("!define PUBLISHER \"毅One\""));
+        assert!(nsi.contains("\"MIT License. 毅One.\""));
+        assert!(include_str!("../../LICENSE").contains("Copyright (c) 2026 毅One"));
+    }
+
     /// v1.16.0 / G6：安装版在设置页里下载、校验并静默安装；便携版只打开发布页。
     #[test]
     fn auto_update_ui_is_wired() {

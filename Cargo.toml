@@ -4,7 +4,7 @@ version      = "2.5.1"
 edition      = "2021"
 rust-version = "1.82"
 description  = "曲栏 Barline — Windows 11 任务栏媒体播控小组件"
-authors      = ["Barline"]
+authors      = ["毅One"]
 
 [[bin]]
 name = "barline"
