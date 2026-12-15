@@ -44,8 +44,9 @@
 | G2 | 已提交 | 外观分区原生化：主题磁贴（跟随 / 浅 / 深 / 自定义，迷你预览 + 选中描边）、主题色色板（仅自定义可用，禁用态降透明度）、常规 / 悬停背景模式分段、两条不透明度滑条（拖拽实时预览、松手落盘一次、鼠标捕获）、显示器下拉（单一「主显示器」，弹出列表 + 点外收起）。新增 `HitKind::{Theme,Accent,Slider,Dropdown,DropItem}` 与 `Ctx.drag/dropdown` 状态；滑条值按轨道命中区反算并限幅 1..=100。交互仍走 `ui.theme/ui.accent/appearance.*` 既有路径。 |
 | G3 | 已提交 | 歌词分区原生化：总开关；歌词显示（卡拉OK / 在线 / 自动下载 / 读取顺序，随总开关置灰禁用，`Row.enabled` 统一控制）；歌词目录列表（路径点击打开、本地 / 下载徽标、上移 / 下移排序、更改、本地删除 / 下载恢复默认、添加）。目录排序用上下按钮替代 HTML 拖拽（纯 D2D 下更稳，功能等价），整表路径数组走 `lyrics.dirs_reorder`。新增 `HitKind::{Action,DirRemove,DirReset,DirMove}`；文件夹选择对话框父窗按「原生窗 → WebView2 窗 → 消息窗」取（`settings_parent_hwnd`）。 |
 | G4 | 已提交 | 通用分区原生化：启动与显示（自启 / 启动最小化 / 关闭行为 / 界面语言 / 托盘单击双击 / 小组件双击共 7 项）；数据与缓存（数据目录路径可点 + 更改 / 恢复默认；缓存占用 = 路径 + 实时占用统计 + 30 天 / 5 MB 说明 + 清空）。新增**居中确认弹窗** `ModalKind::{Reset,CacheClear,Quit}`：恢复默认、清空缓存、关闭行为选退出均先弹居中对话框（遮罩屏蔽底层命中），替代旧 `window.confirm` 贴顶问题；缓存占用进分区 / 清空后同步统计。新增 `HitKind::{CacheClear,ModalOk,ModalCancel}`。 |
+| G5 | 已提交 | 媒体筛选分区原生化：总开关 + 三合一卡片（筛选方式 / 当前名单 / 检测到的应用）。名单条目走品牌名（别名 > `player_map` 内置表 > 原值），行尾 `×` 移除；检测行显示进程名，已在名单内则按钮换成禁用态「已在名单内」，未解析进程置灰禁点。**清空名单改居中弹窗** `ModalKind::FilterClear`（新增 `HitKind::{SetStr,FilterClear}`，`SetStr` 承载名单增删的路径 + 值）。进入分区自动触发 `blacklistEnumerate`，媒体线程结果经 `App::reduce_media_apps` → `NativeSettings::set_detected` 回填（异步，不阻塞 UI）；枚举投递失败时 `note_detect_done` 解除「尚未检测」态。检测时间按本地 `HH:MM` 显示（`Win32_System_Time`）。别名内联编辑未原生化（显示名只读，属精简取舍）。 |
 
-- **测试**：G1 后 `897`，G2 后 `902`，G3 后 `904`，G4 后 `907 passed / 0 failed / 1 ignored`（基线 886 + 新增 21）；clippy 0 警告；release 构建通过（exe ≈ 1460.5 KB）。
+- **测试**：G1 后 `897`，G2 后 `902`，G3 后 `904`，G4 后 `907`，G5 后 `915 passed / 0 failed / 1 ignored`（基线 886 + 新增 29）；clippy 0 警告；release 构建通过（exe ≈ 1474.5 KB）。
 - **白屏修复已退回**：v2.6.0 验收时报告的「打开设置窗先纯白」曾以主题骨架屏修复（`6af0332`/`de04701`），用户不满意要求退回纯白，已 `git reset --hard a8462e0`（被退提交在 reflog 可找回）。原生化后设置窗不再依赖 WebView2 冷启动，白屏问题随 G8 自然消失。
 
 ### 1.2 v2.5.1 上一版（已提交，已验收）

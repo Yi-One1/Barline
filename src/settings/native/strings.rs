@@ -168,6 +168,61 @@ pub fn t(lang: Lang, key: &'static str) -> &'static str {
         (Lang::En, "quit.confirm.message") => "After this, clicking the title-bar × or pressing Esc will quit the app (the tray icon disappears too).",
         (Lang::Zh, "quit.confirm.ok") => "仍然退出",
         (Lang::En, "quit.confirm.ok") => "Quit anyway",
+        // ---- 媒体筛选 ----
+        (Lang::Zh, "filter.enabled") => "媒体筛选",
+        (Lang::En, "filter.enabled") => "Media filter",
+        (Lang::Zh, "filter.sub") => "一次只用一种筛选方式：选哪一档，就只有那一份名单参与判定。另一份会原样保留，切回来还在。",
+        (Lang::En, "filter.sub") => "One filter at a time: whichever side is selected is the only list that counts. The other list is kept as-is and comes back when you switch.",
+        (Lang::Zh, "filter.group.settings") => "筛选设置",
+        (Lang::En, "filter.group.settings") => "Filter settings",
+        (Lang::Zh, "filter.group.mode") => "筛选方式",
+        (Lang::En, "filter.group.mode") => "Filter mode",
+        (Lang::Zh, "filter.mode.current") => "使用名单",
+        (Lang::En, "filter.mode.current") => "Active list",
+        (Lang::Zh, "filter.mode.blacklist") => "黑名单",
+        (Lang::En, "filter.mode.blacklist") => "Blacklist",
+        (Lang::Zh, "filter.mode.whitelist") => "白名单",
+        (Lang::En, "filter.mode.whitelist") => "Whitelist",
+        (Lang::Zh, "filter.title.blacklist") => "黑名单（{n}）",
+        (Lang::En, "filter.title.blacklist") => "Blacklist ({n})",
+        (Lang::Zh, "filter.title.blacklist.empty") => "黑名单",
+        (Lang::En, "filter.title.blacklist.empty") => "Blacklist",
+        (Lang::Zh, "filter.title.whitelist") => "白名单（{n}）",
+        (Lang::En, "filter.title.whitelist") => "Whitelist ({n})",
+        (Lang::Zh, "filter.title.whitelist.empty") => "白名单",
+        (Lang::En, "filter.title.whitelist.empty") => "Whitelist",
+        (Lang::Zh, "filter.empty.blacklist") => "黑名单为空 —— 所有应用都会被接管。",
+        (Lang::En, "filter.empty.blacklist") => "The blacklist is empty — every app is picked up.",
+        (Lang::Zh, "filter.empty.whitelist") => "白名单为空 —— 不接管任何应用，小组件显示空态。",
+        (Lang::En, "filter.empty.whitelist") => "The whitelist is empty — no app is picked up, so the widget shows its empty state.",
+        (Lang::Zh, "filter.clear") => "清空",
+        (Lang::En, "filter.clear") => "Clear",
+        (Lang::Zh, "filter.clear.confirm") => "清空当前这份名单？另一份名单不受影响。",
+        (Lang::En, "filter.clear.confirm") => "Clear this list? The other list is not affected.",
+        (Lang::Zh, "filter.detected.toBlacklist") => "加入黑名单",
+        (Lang::En, "filter.detected.toBlacklist") => "Add to blacklist",
+        (Lang::Zh, "filter.detected.toWhitelist") => "加入白名单",
+        (Lang::En, "filter.detected.toWhitelist") => "Add to whitelist",
+        (Lang::Zh, "filter.detected.inList") => "已在名单内",
+        (Lang::En, "filter.detected.inList") => "Already on the list",
+        (Lang::Zh, "blacklist.remove") => "移除",
+        (Lang::En, "blacklist.remove") => "Remove",
+        (Lang::Zh, "blacklist.detected.title") => "检测到的应用",
+        (Lang::En, "blacklist.detected.title") => "Detected apps",
+        (Lang::Zh, "blacklist.detected.at") => "上次检测：",
+        (Lang::En, "blacklist.detected.at") => "Last checked: ",
+        (Lang::Zh, "blacklist.detected.never") => "尚未检测",
+        (Lang::En, "blacklist.detected.never") => "Not checked yet",
+        (Lang::Zh, "blacklist.detected.refresh") => "刷新",
+        (Lang::En, "blacklist.detected.refresh") => "Refresh",
+        (Lang::Zh, "blacklist.detected.empty") => "未检测到正在播放的应用。",
+        (Lang::En, "blacklist.detected.empty") => "No playing apps detected.",
+        (Lang::Zh, "blacklist.detected.unparsed") => "无法解析进程名",
+        (Lang::En, "blacklist.detected.unparsed") => "Cannot resolve process name",
+        (Lang::Zh, "blacklist.detected.unverified") => "进程名未校验",
+        (Lang::En, "blacklist.detected.unverified") => "unverified name",
+        (Lang::Zh, "blacklist.detected.unknown") => "未知应用",
+        (Lang::En, "blacklist.detected.unknown") => "Unknown app",
         // ---- 外观 ----
         (Lang::Zh, "appearance.sub") => "窗口主题，以及小组件的背景、缩放与显示位置。",
         (Lang::En, "appearance.sub") => "Window theme, plus the widget's background, scaling and position.",
@@ -276,5 +331,26 @@ mod tests {
             assert_ne!(t(Lang::Zh, key), key, "zh 缺 {key}");
             assert_ne!(t(Lang::En, key), key, "en 缺 {key}");
         }
+    }
+
+    #[test]
+    fn filter_and_blacklist_keys_exist_in_both_langs() {
+        for key in [
+            "filter.enabled", "filter.sub", "filter.group.settings", "filter.group.mode",
+            "filter.mode.current", "filter.mode.blacklist", "filter.mode.whitelist",
+            "filter.title.blacklist", "filter.title.blacklist.empty", "filter.title.whitelist",
+            "filter.title.whitelist.empty", "filter.empty.blacklist", "filter.empty.whitelist",
+            "filter.clear", "filter.clear.confirm", "filter.detected.toBlacklist",
+            "filter.detected.toWhitelist", "filter.detected.inList", "blacklist.remove",
+            "blacklist.detected.title", "blacklist.detected.at", "blacklist.detected.never",
+            "blacklist.detected.refresh", "blacklist.detected.empty", "blacklist.detected.unparsed",
+            "blacklist.detected.unverified", "blacklist.detected.unknown",
+        ] {
+            assert_ne!(t(Lang::Zh, key), key, "zh 缺 {key}");
+            assert_ne!(t(Lang::En, key), key, "en 缺 {key}");
+        }
+        // 计数占位符必须由调用方替换，模板里要带 {n}
+        assert!(t(Lang::Zh, "filter.title.blacklist").contains("{n}"));
+        assert!(t(Lang::En, "filter.title.whitelist").contains("{n}"));
     }
 }

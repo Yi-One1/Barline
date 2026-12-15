@@ -2576,6 +2576,7 @@ impl App {
                     .unwrap_or(false);
                 if !delivered {
                     crate::log_warn!("媒体服务未就绪或已退出，枚举请求丢弃");
+                    self.native.note_detect_done();
                     let toast = crate::settings::bridge::toast_json(
                         "info",
                         i18n::t(self.lang, "toast.blacklist.enum_failed"),
@@ -2747,6 +2748,7 @@ impl App {
         let changed =
             crate::media::blacklist::merge_learned(&mut self.config.media.app_names, &snap.learned);
         self.index.set(&self.config.media); // merge 之后才 set
+        self.native.set_detected(snap);
         let json = crate::settings::bridge::media_apps_json(snap);
         // post（不碰 last_state）：mediaApps 是一次点查的结果，
         // 混进 last_state 会让窗口重建后补推错内容（R8）

@@ -27,6 +27,8 @@ windows = { version = "0.62.2", features = [
   "Win32_System_Console",
   # T09：AUMID 拿不到进程 id 时用 CreateToolhelp32Snapshot 按进程名反查
   "Win32_System_Diagnostics_ToolHelp",
+  # 原生设置窗（媒体筛选）：把枚举时间戳转本地 HH:MM 显示
+  "Win32_System_Time",
 
   # ---- COM / WinRT ----
   "Win32_System_Com",

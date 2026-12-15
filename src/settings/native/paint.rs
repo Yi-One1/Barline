@@ -4,6 +4,8 @@
 //! 所以这里一律按 96 DPI 基准的逻辑像素绘制。文本走 DirectWrite（Segoe UI）。
 //! hover 用 [`HitKind`] 比对（与命中区在 Vec 里的顺序无关）。
 
+use std::collections::BTreeMap;
+
 use windows::core::{w, Result};
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
 use windows::Win32::Graphics::Direct2D::{
@@ -17,7 +19,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
 };
 
-use crate::config::{Config, LangSerde, LyricDirKind, UiAccent, UiTheme};
+use crate::config::{Config, FilterMode, LangSerde, LyricDirKind, UiAccent, UiTheme};
 use crate::i18n::Lang;
 use crate::render::d2d::{color_f, d2d_rect, rounded};
 use crate::render::theme::{BackgroundMode, Rgba};
@@ -25,7 +27,7 @@ use crate::render::theme::{BackgroundMode, Rgba};
 use super::layout::{self, Section};
 use super::strings::t;
 use super::theme::Palette;
-use super::{Hit, HitKind, ModalKind};
+use super::{DetectedApp, Hit, HitKind, ModalKind};
 
 /// 缓存的文本格式（字号为 DIP，RT 按 DPI 缩放）。
 pub struct Formats {
@@ -86,6 +88,12 @@ pub struct Ctx<'a> {
     pub cache_usage: &'a str,
     /// 缓存目录路径（通用分区显示）。
     pub cache_dir: &'a str,
+    /// 检测到的应用（媒体筛选分区）。
+    pub detected: &'a [DetectedApp],
+    /// 是否已完成至少一次枚举。
+    pub detected_loaded: bool,
+    /// 上次枚举时间（epoch 毫秒）。
+    pub detected_at: u64,
 }
 
 impl Ctx<'_> {
@@ -285,6 +293,7 @@ fn draw_content(ctx: &mut Ctx) -> Result<f32> {
         Section::Appearance => draw_appearance(ctx, cx, cw, &mut y)?,
         Section::Lyrics => draw_lyrics(ctx, cx, cw, &mut y)?,
         Section::General => draw_general(ctx, cx, cw, &mut y)?,
+        Section::Blacklist => draw_blacklist(ctx, cx, cw, &mut y)?,
         other => {
             ctx.text(t(ctx.lang, other.nav_key()), &ctx.fmt.h1, cx, y, cw, 32.0, ctx.pal.text, false)?;
             y += 44.0;
@@ -911,6 +920,221 @@ fn draw_cache_row(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, h: f32) -> Result<()>
     Ok(())
 }
 
+// ---- 媒体筛选（G5） ----
+
+/// 卡片内分段标题高度。
+const SEC_HEAD_H: f32 = 38.0;
+/// 名单条目行高。
+const ITEM_H: f32 = 40.0;
+/// 检测条目行高（两行文字）。
+const DET_H: f32 = 50.0;
+/// 空态占位行高。
+const EMPTY_H: f32 = 40.0;
+
+/// 显示名：别名 > 内置播放器表 > 原值。
+fn app_label(cfg: &Config, names: &BTreeMap<String, String>, entry: &str) -> String {
+    cfg.media
+        .aliases
+        .get(entry)
+        .or_else(|| names.get(entry))
+        .cloned()
+        .unwrap_or_else(|| entry.to_string())
+}
+
+/// 与 Rust 侧 `matches_entry` 同口径：去掉 `.exe` 后小写全等。
+fn same_app(a: &str, b: &str) -> bool {
+    fn strip(v: &str) -> String {
+        let s = v.trim().to_lowercase();
+        match s.strip_suffix(".exe") {
+            Some(x) => x.to_string(),
+            None => s,
+        }
+    }
+    let (x, y) = (strip(a), strip(b));
+    !x.is_empty() && x == y
+}
+
+/// 卡片内分段标题（左标题 + 极轻分隔线）。
+fn sec_head(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, label: &str) -> Result<()> {
+    ctx.text(label, &ctx.fmt.group, cx + 16.0, y, cw - 32.0, SEC_HEAD_H, ctx.pal.text2, true)?;
+    Ok(())
+}
+
+/// 分段标题 + 右侧按钮（清空 / 刷新）。
+#[allow(clippy::too_many_arguments)]
+fn sec_head_action(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, label: &str, kind: HitKind, btn: &str, enabled: bool) -> Result<()> {
+    let bw = 64.0;
+    let bh = 26.0;
+    let bx = cx + cw - 16.0 - bw;
+    let by = y + (SEC_HEAD_H - bh) / 2.0;
+    let tw = (bx - 8.0 - (cx + 16.0)).max(40.0);
+    ctx.text(label, &ctx.fmt.group, cx + 16.0, y, tw, SEC_HEAD_H, ctx.pal.text2, true)?;
+    button(ctx, bx, by, bw, bh, btn, true, enabled, kind)?;
+    Ok(())
+}
+
+/// 媒体筛选分区：总开关 + 筛选设置（筛选方式 / 名单 / 检测到的应用）。
+fn draw_blacklist(ctx: &mut Ctx, cx: f32, cw: f32, y: &mut f32) -> Result<f32> {
+    let start = *y;
+    page_head(ctx, cx, cw, y, "nav.blacklist", "filter.sub", HitKind::Reset("group-blacklist"))?;
+
+    let cfg = ctx.cfg;
+    let on = cfg.media.enabled;
+
+    // ---- 总开关 ----
+    group_head(ctx, cx, cw, y, "common.master")?;
+    let cy = *y;
+    card_bg(ctx, cx, cw, cy, layout::ROW_H)?;
+    row_toggle(ctx, cx, cw, cy, Row { label: t(ctx.lang, "filter.enabled"), desc: None, path: "media.enabled", enabled: true }, on)?;
+    *y = cy + layout::ROW_H + 16.0;
+
+    // ---- 筛选设置（三段合一卡） ----
+    group_head(ctx, cx, cw, y, "filter.group.settings")?;
+    let white = matches!(cfg.media.mode, FilterMode::Whitelist);
+    // 名单/检测都是小表（几条到几十条），拷一份免去与 &mut ctx 的借用冲突
+    let list: Vec<String> = if white { cfg.media.whitelist.clone() } else { cfg.media.blacklist.clone() };
+    let detected: Vec<DetectedApp> = ctx.detected.to_vec();
+    let names = crate::media::player_map::display_names();
+    let list_h = if list.is_empty() { EMPTY_H } else { list.len() as f32 * ITEM_H };
+    let det_h = if !ctx.detected_loaded || detected.is_empty() { EMPTY_H } else { detected.len() as f32 * DET_H };
+    let card_top = *y;
+    let card_h = SEC_HEAD_H + layout::ROW_H + SEC_HEAD_H + list_h + SEC_HEAD_H + det_h;
+    card_bg(ctx, cx, cw, card_top, card_h)?;
+    let mut ry = card_top;
+
+    // 段一：筛选方式
+    sec_head(ctx, cx, cw, ry, t(ctx.lang, "filter.group.mode"))?;
+    ry += SEC_HEAD_H;
+    row_seg(
+        ctx,
+        cx,
+        cw,
+        ry,
+        Row { label: t(ctx.lang, "filter.mode.current"), desc: None, path: "media.mode", enabled: on },
+        &[(t(ctx.lang, "filter.mode.blacklist"), "blacklist"), (t(ctx.lang, "filter.mode.whitelist"), "whitelist")],
+        cfg.media.mode.as_str(),
+    )?;
+    ry += layout::ROW_H;
+    ctx.fill_rect(d2d_rect(cx + 16.0, ry, cw - 32.0, 1.0), ctx.pal.border)?;
+
+    // 段二：当前名单
+    let title_key = match (white, list.is_empty()) {
+        (false, false) => "filter.title.blacklist",
+        (false, true) => "filter.title.blacklist.empty",
+        (true, false) => "filter.title.whitelist",
+        (true, true) => "filter.title.whitelist.empty",
+    };
+    let title = t(ctx.lang, title_key).replace("{n}", &list.len().to_string());
+    let remove_path: &'static str = if white { "media.whitelist_remove" } else { "media.blacklist_remove" };
+    sec_head_action(ctx, cx, cw, ry, &title, HitKind::FilterClear, t(ctx.lang, "filter.clear"), on && !list.is_empty())?;
+    ry += SEC_HEAD_H;
+    if list.is_empty() {
+        let key = if white { "filter.empty.whitelist" } else { "filter.empty.blacklist" };
+        ctx.text(t(ctx.lang, key), &ctx.fmt.desc, cx + 16.0, ry, cw - 32.0, EMPTY_H, ctx.pal.text2, true)?;
+        ry += EMPTY_H;
+    } else {
+        for entry in &list {
+            let name = app_label(cfg, &names, entry);
+            let bw = 32.0;
+            let bh = 24.0;
+            let bx = cx + cw - 16.0 - bw;
+            let by = ry + (ITEM_H - bh) / 2.0;
+            let left_w = (bx - 12.0 - (cx + 16.0)).max(60.0);
+            ctx.text(&name, &ctx.fmt.body, cx + 16.0, ry, left_w, ITEM_H, ctx.pal.text, true)?;
+            button(ctx, bx, by, bw, bh, "×", true, on, HitKind::SetStr(remove_path, entry.clone()))?;
+            ry += ITEM_H;
+        }
+    }
+    ctx.fill_rect(d2d_rect(cx + 16.0, ry, cw - 32.0, 1.0), ctx.pal.border)?;
+
+    // 段三：检测到的应用
+    let at = if !ctx.detected_loaded {
+        t(ctx.lang, "blacklist.detected.never").to_string()
+    } else if ctx.detected_at == 0 {
+        String::new()
+    } else {
+        format!("{}{}", t(ctx.lang, "blacklist.detected.at"), fmt_clock(ctx.detected_at))
+    };
+    let refresh_kind = HitKind::Action("blacklistEnumerate".into());
+    let bw = 64.0;
+    let bh = 26.0;
+    let bx = cx + cw - 16.0 - bw;
+    let by = ry + (SEC_HEAD_H - bh) / 2.0;
+    let tw = (bx - 8.0 - (cx + 16.0)).max(40.0);
+    ctx.text(t(ctx.lang, "blacklist.detected.title"), &ctx.fmt.group, cx + 16.0, ry, tw - 150.0, SEC_HEAD_H, ctx.pal.text2, true)?;
+    let at_w = (tw - 8.0).min(150.0);
+    ctx.text_c(&at, &ctx.fmt.desc, bx - 8.0 - at_w, ry + (SEC_HEAD_H - 18.0) / 2.0, at_w, 18.0, ctx.pal.text2)?;
+    button(ctx, bx, by, bw, bh, t(ctx.lang, "blacklist.detected.refresh"), false, on, refresh_kind)?;
+    ry += SEC_HEAD_H;
+
+    if !ctx.detected_loaded {
+        let key = "blacklist.detected.never";
+        ctx.text(t(ctx.lang, key), &ctx.fmt.desc, cx + 16.0, ry, cw - 32.0, EMPTY_H, ctx.pal.text2, true)?;
+    } else if detected.is_empty() {
+        let key = "blacklist.detected.empty";
+        ctx.text(t(ctx.lang, key), &ctx.fmt.desc, cx + 16.0, ry, cw - 32.0, EMPTY_H, ctx.pal.text2, true)?;
+    } else {
+        let add_path: &'static str = if white { "media.whitelist_add" } else { "media.blacklist_add" };
+        let add_label = t(ctx.lang, if white { "filter.detected.toWhitelist" } else { "filter.detected.toBlacklist" });
+        let in_list_label = t(ctx.lang, "filter.detected.inList");
+        for a in &detected {
+            let in_list = !a.process.is_empty() && list.iter().any(|e| same_app(e, &a.process));
+            let name = if a.process.is_empty() {
+                t(ctx.lang, "blacklist.detected.unknown").to_string()
+            } else {
+                app_label(cfg, &names, &a.process)
+            };
+            let mut sub = if a.process.is_empty() {
+                t(ctx.lang, "blacklist.detected.unparsed").to_string()
+            } else {
+                a.process.clone()
+            };
+            if a.playable && !a.resolved {
+                sub = format!("{sub} · {}", t(ctx.lang, "blacklist.detected.unverified"));
+            }
+            let bw = 96.0;
+            let bh = 28.0;
+            let bx = cx + cw - 16.0 - bw;
+            let by2 = ry + (DET_H - bh) / 2.0;
+            let left_w = (bx - 12.0 - (cx + 16.0)).max(60.0);
+            let label_c = if a.playable { ctx.pal.text } else { ctx.pal.text2 };
+            ctx.text(&name, &ctx.fmt.body, cx + 16.0, ry + 5.0, left_w, 20.0, label_c, false)?;
+            ctx.text(&sub, &ctx.fmt.desc, cx + 16.0, ry + 26.0, left_w, 18.0, ctx.pal.text2, false)?;
+            let (lbl, kind, can_add) = if in_list {
+                (in_list_label, HitKind::Action(String::new()), false)
+            } else {
+                (add_label, HitKind::SetStr(add_path, a.process.clone()), true)
+            };
+            button(ctx, bx, by2, bw, bh, lbl, false, on && can_add && a.playable && !a.process.is_empty(), kind)?;
+            ry += DET_H;
+        }
+    }
+
+    *y = card_top + card_h + 16.0;
+    Ok(*y - start)
+}
+
+/// epoch 毫秒 → 本地 `HH:MM`（失败返回空串，调用方退化为只显示前缀）。
+fn fmt_clock(ms: u64) -> String {
+    use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    // 1601-01-01 → 1970-01-01 共 11644473600 秒；FILETIME 单位 100ns
+    let ticks = (ms + 11_644_473_600_000) * 10_000;
+    let ft = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    let mut utc = SYSTEMTIME::default();
+    let mut local = SYSTEMTIME::default();
+    // SAFETY: 三个结构体都在栈上，函数只写它们。
+    unsafe {
+        if FileTimeToSystemTime(&ft, &mut utc).is_err() {
+            return String::new();
+        }
+        if SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).is_err() {
+            return String::new();
+        }
+    }
+    format!("{:02}:{:02}", local.wHour, local.wMinute)
+}
+
 /// 可点击的路径链接（强调色，点击发 action 打开目录）。
 fn path_link(ctx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, path: &str, action: String) -> Result<()> {
     ctx.text(path, &ctx.fmt.body, x, y, w, h, ctx.pal.accent_text, true)?;
@@ -950,6 +1174,11 @@ fn draw_modal(ctx: &mut Ctx) -> Result<()> {
             t(ctx.lang, "quit.confirm.title").to_string(),
             t(ctx.lang, "quit.confirm.message").to_string(),
             "quit.confirm.ok",
+        ),
+        ModalKind::FilterClear => (
+            t(ctx.lang, "filter.clear").to_string(),
+            t(ctx.lang, "filter.clear.confirm").to_string(),
+            "filter.clear",
         ),
     };
     ctx.text(&title, &ctx.fmt.body, bx + 24.0, by + 20.0, bw - 48.0, 26.0, ctx.pal.text, false)?;
@@ -1050,5 +1279,36 @@ mod tests {
         assert_eq!(reset_msg_key("group-general"), "reset.msg.general");
         assert_eq!(reset_msg_key("group-volume"), "reset.msg.default");
         assert_eq!(reset_msg_key("unknown"), "reset.msg.default");
+    }
+
+    #[test]
+    fn same_app_ignores_case_and_exe_suffix() {
+        assert!(same_app("Spotify.exe", "spotify"));
+        assert!(same_app("spotify", "Spotify.EXE"));
+        assert!(!same_app("spotify", "qqmusic.exe"));
+        // 空串永不算命中（无法解析的进程不能误标「已在名单内」）
+        assert!(!same_app("", ""));
+        assert!(!same_app("", "spotify"));
+    }
+
+    #[test]
+    fn app_label_prefers_alias_then_table_then_raw() {
+        let mut c = Config::default();
+        let mut names = BTreeMap::new();
+        names.insert("spotify.exe".to_string(), "Spotify".to_string());
+        // 表里没有 → 原值
+        assert_eq!(app_label(&c, &names, "weird.exe"), "weird.exe");
+        // 表里命中 → 品牌名
+        assert_eq!(app_label(&c, &names, "spotify.exe"), "Spotify");
+        // 用户别名优先级最高
+        c.media.aliases.insert("spotify.exe".to_string(), "我的音乐".to_string());
+        assert_eq!(app_label(&c, &names, "spotify.exe"), "我的音乐");
+    }
+
+    #[test]
+    fn fmt_clock_renders_hh_mm() {
+        let s = fmt_clock(1_700_000_000_000);
+        // 转换失败返回空串（不 panic）；成功则必须是 HH:MM
+        assert!(s.is_empty() || (s.len() == 5 && s.as_bytes()[2] == b':'), "unexpected: {s}");
     }
 }

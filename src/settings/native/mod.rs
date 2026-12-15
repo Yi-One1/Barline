@@ -77,6 +77,10 @@ pub enum HitKind {
     ModalOk,
     /// 确认弹窗：取消 / 点遮罩。
     ModalCancel,
+    /// 通用字符串 set（媒体名单增删等，路径 + 值）。
+    SetStr(&'static str, String),
+    /// 打开「清空当前名单」确认弹窗。
+    FilterClear,
 }
 
 /// 居中确认弹窗的种类。
@@ -88,6 +92,17 @@ pub enum ModalKind {
     CacheClear,
     /// 「关闭窗口时」选退出程序前的确认。
     Quit,
+    /// 清空当前媒体名单。
+    FilterClear,
+}
+
+/// 检测到的应用（原生窗自有副本，来自媒体线程枚举快照）。
+#[derive(Debug, Clone)]
+pub struct DetectedApp {
+    pub process: String,
+    pub display_name: String,
+    pub playable: bool,
+    pub resolved: bool,
 }
 
 /// 一个命中区（逻辑像素坐标，已含滚动偏移）。
@@ -124,6 +139,12 @@ pub struct NativeSettings {
     cache_usage: String,
     /// 缓存目录路径（显示用）。
     cache_dir: String,
+    /// 检测到的应用（媒体筛选分区）。
+    detected: Vec<DetectedApp>,
+    /// 是否已完成至少一次枚举。
+    detected_loaded: bool,
+    /// 上次枚举时间（epoch 毫秒）。
+    detected_at: u64,
 }
 
 // SAFETY: 与 HdcBuf 同理——只在 UI 线程创建/使用，COM 与 GDI 资源不跨线程；
@@ -156,6 +177,9 @@ impl NativeSettings {
             modal: None,
             cache_usage: String::new(),
             cache_dir: String::new(),
+            detected: Vec::new(),
+            detected_loaded: false,
+            detected_at: 0,
         }
     }
 
@@ -169,6 +193,9 @@ impl NativeSettings {
         self.section = section;
         if section == Section::General {
             self.refresh_cache_usage();
+        }
+        if section == Section::Blacklist {
+            self.dispatch_action("blacklistEnumerate");
         }
         if let Some(h) = self.hwnd {
             // SAFETY: IsWindow 只读。
@@ -325,6 +352,29 @@ impl NativeSettings {
             .replace("{files}", &st.files.to_string());
     }
 
+    /// 媒体线程枚举结果落地（由 `App::reduce_media_apps` 调用）。
+    pub fn set_detected(&mut self, snap: &crate::media::MediaAppsSnapshot) {
+        self.detected = snap
+            .apps
+            .iter()
+            .map(|a| DetectedApp {
+                process: a.process.clone(),
+                display_name: a.display_name.clone(),
+                playable: a.playable,
+                resolved: a.resolved,
+            })
+            .collect();
+        self.detected_loaded = true;
+        self.detected_at = snap.at_ms;
+        self.invalidate();
+    }
+
+    /// 枚举命令未能投递：也解除「尚未检测」态（沿用已有结果）。
+    pub fn note_detect_done(&mut self) {
+        self.detected_loaded = true;
+        self.invalidate();
+    }
+
     /// 重绘（WM_PAINT 调用）。
     fn repaint(&mut self) {
         if self.app.is_null() {
@@ -361,6 +411,9 @@ impl NativeSettings {
             modal: self.modal.clone(),
             cache_usage: &self.cache_usage,
             cache_dir: &self.cache_dir,
+            detected: &self.detected,
+            detected_loaded: self.detected_loaded,
+            detected_at: self.detected_at,
         };
         match paint::paint(&mut ctx) {
             Ok(content_h) => {
@@ -431,6 +484,9 @@ impl NativeSettings {
                     if sec == Section::General {
                         self.refresh_cache_usage();
                     }
+                    if sec == Section::Blacklist {
+                        self.dispatch_action("blacklistEnumerate");
+                    }
                     self.invalidate();
                 }
             }
@@ -497,6 +553,11 @@ impl NativeSettings {
                 self.modal = Some(ModalKind::CacheClear);
                 self.invalidate();
             }
+            HitKind::SetStr(path, val) => self.dispatch_set(path, serde_json::Value::String(val)),
+            HitKind::FilterClear => {
+                self.modal = Some(ModalKind::FilterClear);
+                self.invalidate();
+            }
             HitKind::ModalCancel => {
                 self.modal = None;
                 self.invalidate();
@@ -513,6 +574,12 @@ impl NativeSettings {
                         self.refresh_cache_usage();
                     }
                     ModalKind::Quit => self.dispatch_set("general.close_action", serde_json::json!("quit")),
+                    ModalKind::FilterClear => {
+                        // SAFETY: app 有效。
+                        let mode = unsafe { (*self.app).config.media.mode.as_str() };
+                        let path = if mode == "whitelist" { "media.whitelist_clear" } else { "media.blacklist_clear" };
+                        self.dispatch_set(path, serde_json::json!(true));
+                    }
                 }
                 self.invalidate();
             }
@@ -645,6 +712,7 @@ fn read_bool(cfg: &crate::config::Config, path: &str) -> bool {
         "lyrics.enabled" => cfg.lyrics.enabled,
         "general.autostart" => cfg.general.autostart,
         "general.start_minimized" => cfg.general.start_minimized,
+        "media.enabled" => cfg.media.enabled,
         _ => false,
     }
 }
@@ -658,6 +726,33 @@ fn human_size(b: u64) -> String {
     } else {
         format!("{b} B")
     }
+}
+
+/// Unix epoch 毫秒 → Windows FILETIME（自 1601-01-01 起的 100ns 计数）。
+fn filetime_100ns(epoch_ms: u64) -> u64 {
+    epoch_ms.saturating_mul(10_000).saturating_add(116_444_736_000_000_000)
+}
+
+/// 枚举时间戳 → 本地 HH:MM（失败返回空串）。
+fn format_hhmm(epoch_ms: u64) -> String {
+    use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+    use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+    let v = filetime_100ns(epoch_ms);
+    let ft = FILETIME {
+        dwLowDateTime: (v & 0xFFFF_FFFF) as u32,
+        dwHighDateTime: (v >> 32) as u32,
+    };
+    let mut utc = SYSTEMTIME::default();
+    // SAFETY: ft 与 utc 均为栈上有效结构。
+    if unsafe { FileTimeToSystemTime(&ft, &mut utc) }.is_err() {
+        return String::new();
+    }
+    let mut local = SYSTEMTIME::default();
+    // SAFETY: None = 当前时区；utc/local 栈上有效。
+    if unsafe { SystemTimeToTzSpecificLocalTime(None, &utc, &mut local) }.is_err() {
+        return String::new();
+    }
+    format!("{:02}:{:02}", local.wHour, local.wMinute)
 }
 
 /// 窗口过程。
@@ -830,5 +925,53 @@ mod tests {
         assert_eq!(human_size(512), "512 B");
         assert_eq!(human_size(2048), "2.0 KB");
         assert_eq!(human_size(5 * 1024 * 1024), "5.0 MB");
+    }
+
+    #[test]
+    fn read_bool_covers_media_master() {
+        let mut c = crate::config::Config::default();
+        c.media.enabled = true;
+        assert!(read_bool(&c, "media.enabled"));
+        c.media.enabled = false;
+        assert!(!read_bool(&c, "media.enabled"));
+    }
+
+    #[test]
+    fn set_detected_fills_rows_and_marks_loaded() {
+        let mut ns = NativeSettings::new();
+        assert!(!ns.detected_loaded);
+        let snap = crate::media::MediaAppsSnapshot {
+            apps: vec![crate::media::smtc::MediaAppEntry {
+                process: "spotify.exe".into(),
+                display_name: "Spotify".into(),
+                playable: true,
+                resolved: true,
+                source: "table",
+            }],
+            at_ms: 1_700_000_000_000,
+            learned: Vec::new(),
+            over_budget: false,
+        };
+        ns.set_detected(&snap);
+        assert!(ns.detected_loaded);
+        assert_eq!(ns.detected_at, 1_700_000_000_000);
+        assert_eq!(ns.detected.len(), 1);
+        assert_eq!(ns.detected[0].process, "spotify.exe");
+        assert!(ns.detected[0].playable);
+    }
+
+    #[test]
+    fn note_detect_done_unblocks_empty_state() {
+        let mut ns = NativeSettings::new();
+        ns.note_detect_done();
+        assert!(ns.detected_loaded);
+        assert!(ns.detected.is_empty());
+    }
+
+    #[test]
+    fn filter_clear_modal_is_its_own_kind() {
+        assert_ne!(ModalKind::FilterClear, ModalKind::CacheClear);
+        assert_ne!(ModalKind::FilterClear, ModalKind::Quit);
+        assert_eq!(ModalKind::FilterClear, ModalKind::FilterClear);
     }
 }
