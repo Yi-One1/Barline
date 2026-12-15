@@ -47,7 +47,7 @@
 | 资产 | 字节 | SHA-256 |
 | --- | ---: | --- |
 | `曲栏Barline-v2.5.1-x64-setup.exe` | 630,135 | `F3962138FA963CF8DBD2165F4DE75B948D9C7A280EFCBAF2546B28D4A6A45A72` |
-| `曲栏Barline-v2.5.1-x64-portable.zip` | 583,832 | `AEF36DC07789C43DA53A716B99B73855FAF6D0F6E2668DD490C140F1B923822C` |
+| `曲栏Barline-v2.5.1-x64-portable.zip` | 583,832 | `1A4C465C19512A1F6C61489DF57F6A6EDD57671B95F39A46A09AE5E2122BAAAF` |
 
 - 当前只在 `target\nsis\`，尚未复制到 `dist\`、未打 tag、未发布；等用户验收后再收尾。
 - setup 的 FileVersion / ProductVersion 均为 `2.5.1`；zip 根目录仍是三文件，`README.txt` 首行为 v2.5.1。
