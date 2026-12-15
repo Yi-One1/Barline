@@ -17,7 +17,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
 };
 
-use crate::config::{Config, LyricDirKind, UiAccent, UiTheme};
+use crate::config::{Config, LangSerde, LyricDirKind, UiAccent, UiTheme};
 use crate::i18n::Lang;
 use crate::render::d2d::{color_f, d2d_rect, rounded};
 use crate::render::theme::{BackgroundMode, Rgba};
@@ -25,7 +25,7 @@ use crate::render::theme::{BackgroundMode, Rgba};
 use super::layout::{self, Section};
 use super::strings::t;
 use super::theme::Palette;
-use super::{Hit, HitKind};
+use super::{Hit, HitKind, ModalKind};
 
 /// 缓存的文本格式（字号为 DIP，RT 按 DPI 缩放）。
 pub struct Formats {
@@ -80,6 +80,12 @@ pub struct Ctx<'a> {
     pub drag: Option<(&'static str, f32)>,
     /// 当前展开的下拉路径；Some 时在该控件下方画弹出列表。
     pub dropdown: Option<&'static str>,
+    /// 当前居中确认弹窗；Some 时画遮罩 + 居中对话框（屏蔽底层命中）。
+    pub modal: Option<ModalKind>,
+    /// 缓存占用文案（通用分区显示）。
+    pub cache_usage: &'a str,
+    /// 缓存目录路径（通用分区显示）。
+    pub cache_dir: &'a str,
 }
 
 impl Ctx<'_> {
@@ -197,6 +203,7 @@ pub fn paint(ctx: &mut Ctx) -> Result<f32> {
     }
     draw_nav(ctx)?;
     let content_h = draw_content(ctx)?;
+    draw_modal(ctx)?;
 
     // SAFETY: EndDraw 呈现。
     unsafe { rt.EndDraw(None, None) }?;
@@ -277,6 +284,7 @@ fn draw_content(ctx: &mut Ctx) -> Result<f32> {
         Section::Volume => draw_volume(ctx, cx, cw, &mut y)?,
         Section::Appearance => draw_appearance(ctx, cx, cw, &mut y)?,
         Section::Lyrics => draw_lyrics(ctx, cx, cw, &mut y)?,
+        Section::General => draw_general(ctx, cx, cw, &mut y)?,
         other => {
             ctx.text(t(ctx.lang, other.nav_key()), &ctx.fmt.h1, cx, y, cw, 32.0, ctx.pal.text, false)?;
             y += 44.0;
@@ -826,6 +834,149 @@ fn download_dir_path(cfg: &Config) -> String {
         .unwrap_or_default()
 }
 
+/// 通用分区：启动与显示（自启 / 最小化 / 关闭行为 / 语言 / 三个点击行为）+ 数据与缓存。
+fn draw_general(ctx: &mut Ctx, cx: f32, cw: f32, y: &mut f32) -> Result<f32> {
+    let start = *y;
+    page_head(ctx, cx, cw, y, "nav.general", "general.sub", HitKind::Reset("group-general"))?;
+
+    // ---- 启动与显示 ----
+    group_head(ctx, cx, cw, y, "general.group")?;
+    let cy = *y;
+    let rh = layout::ROW_H;
+    let dh = layout::ROW_H + 14.0;
+    let card_h = rh * 6.0 + dh;
+    card_bg(ctx, cx, cw, cy, card_h)?;
+    let g = &ctx.cfg.general;
+    row_toggle(ctx, cx, cw, cy, Row { label: t(ctx.lang, "general.autostart"), desc: None, path: "general.autostart", enabled: true }, g.autostart)?;
+    row_toggle(ctx, cx, cw, cy + rh, Row { label: t(ctx.lang, "general.start_minimized"), desc: Some(t(ctx.lang, "general.start_minimized.desc")), path: "general.start_minimized", enabled: true }, g.start_minimized)?;
+    let mut ry = cy + rh + dh;
+    row_seg(ctx, cx, cw, ry, Row { label: t(ctx.lang, "general.close_action"), desc: None, path: "general.close_action", enabled: true },
+        &[(t(ctx.lang, "general.close_action.hide"), "hide"), (t(ctx.lang, "general.close_action.quit"), "quit")], g.close_action.as_str())?;
+    ry += rh;
+    let lang_cur = match g.language { LangSerde::Zh => "zh", LangSerde::En => "en", LangSerde::System => "system" };
+    row_seg(ctx, cx, cw, ry, Row { label: t(ctx.lang, "general.language"), desc: None, path: "general.language", enabled: true },
+        &[(t(ctx.lang, "general.lang.system"), "system"), ("中文", "zh"), ("English", "en")], lang_cur)?;
+    ry += rh;
+    let click_opts = [(t(ctx.lang, "general.click.none"), "none"), (t(ctx.lang, "general.click.open_app"), "open_app")];
+    row_seg(ctx, cx, cw, ry, Row { label: t(ctx.lang, "general.tray_single_click"), desc: None, path: "general.tray_single_click", enabled: true }, &click_opts, g.tray_single_click.as_str())?;
+    ry += rh;
+    row_seg(ctx, cx, cw, ry, Row { label: t(ctx.lang, "general.tray_double_click"), desc: None, path: "general.tray_double_click", enabled: true }, &click_opts, g.tray_double_click.as_str())?;
+    ry += rh;
+    row_seg(ctx, cx, cw, ry, Row { label: t(ctx.lang, "general.widget_double_click"), desc: None, path: "general.widget_double_click", enabled: true }, &click_opts, g.widget_double_click.as_str())?;
+    *y = cy + card_h + 16.0;
+
+    // ---- 数据与缓存 ----
+    group_head(ctx, cx, cw, y, "general.group.storage")?;
+    let cy2 = *y;
+    let storage_h = 84.0;
+    let cache_h = 104.0;
+    card_bg(ctx, cx, cw, cy2, storage_h + cache_h)?;
+    draw_storage_row(ctx, cx, cw, cy2, storage_h)?;
+    draw_cache_row(ctx, cx, cw, cy2 + storage_h, cache_h)?;
+    *y = cy2 + storage_h + cache_h + 16.0;
+
+    Ok(*y - start)
+}
+
+/// 数据目录行：标签 + 可点路径 + 小字；右侧「更改 / 恢复默认」。
+fn draw_storage_row(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, h: f32) -> Result<()> {
+    let by = y + (h - 32.0) / 2.0;
+    let right = cx + cw - 16.0;
+    let reset_w = 88.0;
+    let rx = right - reset_w;
+    button(ctx, rx, by, reset_w, 32.0, t(ctx.lang, "storage.reset"), false, true, HitKind::Action("resetStorageDir".into()))?;
+    let change_w = 72.0;
+    let chx = rx - 12.0 - change_w;
+    button(ctx, chx, by, change_w, 32.0, t(ctx.lang, "storage.browse"), false, true, HitKind::Action("browseStorageDir".into()))?;
+    let left_w = (chx - 16.0 - (cx + 16.0)).max(80.0);
+    ctx.text(t(ctx.lang, "storage.dir"), &ctx.fmt.body, cx + 16.0, y + 10.0, left_w, 20.0, ctx.pal.text, false)?;
+    let dir = crate::platform::data_dir().to_string_lossy().to_string();
+    path_link(ctx, cx + 16.0, y + 32.0, left_w, 20.0, &dir, "openLogDir".into())?;
+    ctx.text(t(ctx.lang, "storage.dir.desc"), &ctx.fmt.desc, cx + 16.0, y + 54.0, left_w, 18.0, ctx.pal.text2, false)?;
+    Ok(())
+}
+
+/// 缓存占用行：标签 + 可点路径 + 占用统计 + 说明；右侧「清空」（居中确认）。
+fn draw_cache_row(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, h: f32) -> Result<()> {
+    let by = y + (h - 32.0) / 2.0;
+    let clear_w = 64.0;
+    let bx = cx + cw - 16.0 - clear_w;
+    button(ctx, bx, by, clear_w, 32.0, t(ctx.lang, "lyrics.cache.clear"), true, true, HitKind::CacheClear)?;
+    let left_w = (bx - 16.0 - (cx + 16.0)).max(80.0);
+    ctx.text(t(ctx.lang, "lyrics.cache"), &ctx.fmt.body, cx + 16.0, y + 10.0, left_w, 20.0, ctx.pal.text, false)?;
+    path_link(ctx, cx + 16.0, y + 32.0, left_w, 20.0, ctx.cache_dir, "openLyricsCacheDir".into())?;
+    let usage = if ctx.cache_usage.is_empty() { t(ctx.lang, "lyrics.cache.scanning") } else { ctx.cache_usage };
+    ctx.text(usage, &ctx.fmt.desc, cx + 16.0, y + 54.0, left_w, 18.0, ctx.pal.text2, false)?;
+    ctx.text(t(ctx.lang, "lyrics.cache.detail"), &ctx.fmt.desc, cx + 16.0, y + 74.0, left_w, 30.0, ctx.pal.text2, false)?;
+    Ok(())
+}
+
+/// 可点击的路径链接（强调色，点击发 action 打开目录）。
+fn path_link(ctx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, path: &str, action: String) -> Result<()> {
+    ctx.text(path, &ctx.fmt.body, x, y, w, h, ctx.pal.accent_text, true)?;
+    ctx.push_hit(x, y, w, h, HitKind::Action(action));
+    Ok(())
+}
+
+/// 居中确认弹窗：半透明遮罩 + 居中卡片（标题 / 说明 / 取消 / 确定）。
+/// 遮罩命中区铺满整窗并压在底层命中区之上 → 弹窗打开时屏蔽底层交互。
+fn draw_modal(ctx: &mut Ctx) -> Result<()> {
+    let Some(kind) = ctx.modal.clone() else { return Ok(()) };
+    let tw = layout::NAV_W + ctx.view.2;
+    let th = ctx.title_h + ctx.view.3;
+    ctx.fill_rect(d2d_rect(0.0, 0.0, tw, th), Rgba::new(0, 0, 0, 120))?;
+    ctx.push_hit(0.0, 0.0, tw, th, HitKind::ModalCancel);
+    let bw = 440.0;
+    let bh = 190.0;
+    let bx = (tw - bw) / 2.0;
+    let by = (th - bh) / 2.0;
+    ctx.fill_round(rounded(bx, by, bw, bh, 12.0), ctx.pal.card)?;
+    ctx.stroke_round(rounded(bx, by, bw, bh, 12.0), ctx.pal.border, 1.0)?;
+    let (title, msg, ok_key) = match &kind {
+        ModalKind::Reset(sec) => {
+            let nav = Section::from_id(sec).map(|s| t(ctx.lang, s.nav_key())).unwrap_or("");
+            (
+                t(ctx.lang, "reset.title").replace("{section}", nav),
+                t(ctx.lang, reset_msg_key(sec)).to_string(),
+                "common.reset.confirm",
+            )
+        }
+        ModalKind::CacheClear => (
+            t(ctx.lang, "lyrics.cache.clear.title").to_string(),
+            t(ctx.lang, "lyrics.cache.clear.confirm").to_string(),
+            "lyrics.cache.clear",
+        ),
+        ModalKind::Quit => (
+            t(ctx.lang, "quit.confirm.title").to_string(),
+            t(ctx.lang, "quit.confirm.message").to_string(),
+            "quit.confirm.ok",
+        ),
+    };
+    ctx.text(&title, &ctx.fmt.body, bx + 24.0, by + 20.0, bw - 48.0, 26.0, ctx.pal.text, false)?;
+    ctx.text(&msg, &ctx.fmt.desc, bx + 24.0, by + 54.0, bw - 48.0, 70.0, ctx.pal.text2, false)?;
+    let btn_h = 32.0;
+    let ok_w = 96.0;
+    let cancel_w = 80.0;
+    let ok_x = bx + bw - 24.0 - ok_w;
+    let cancel_x = ok_x - 12.0 - cancel_w;
+    let btn_y = by + bh - 24.0 - btn_h;
+    button(ctx, cancel_x, btn_y, cancel_w, btn_h, t(ctx.lang, "common.cancel"), false, true, HitKind::ModalCancel)?;
+    button(ctx, ok_x, btn_y, ok_w, btn_h, t(ctx.lang, ok_key), true, true, HitKind::ModalOk)?;
+    Ok(())
+}
+
+/// 分区 id → 恢复默认确认文案键。
+fn reset_msg_key(sec: &str) -> &'static str {
+    match sec {
+        "group-appearance" => "reset.msg.appearance",
+        "group-lyrics" => "reset.msg.lyrics",
+        "group-blacklist" => "reset.msg.blacklist",
+        "group-hotkeys" => "reset.msg.hotkeys",
+        "group-general" => "reset.msg.general",
+        _ => "reset.msg.default",
+    }
+}
+
 /// 把 step 浮点映回分段值字符串（与 HTML data-value 一致）。
 fn format_step(step: f32) -> String {
     let v = if (step - 0.01).abs() < 1e-4 {
@@ -890,5 +1041,14 @@ mod tests {
         let p = download_dir_path(&c);
         assert!(!p.is_empty());
         assert!(p.to_lowercase().contains("lyrics"));
+    }
+
+    #[test]
+    fn reset_msg_key_maps_sections() {
+        assert_eq!(reset_msg_key("group-appearance"), "reset.msg.appearance");
+        assert_eq!(reset_msg_key("group-lyrics"), "reset.msg.lyrics");
+        assert_eq!(reset_msg_key("group-general"), "reset.msg.general");
+        assert_eq!(reset_msg_key("group-volume"), "reset.msg.default");
+        assert_eq!(reset_msg_key("unknown"), "reset.msg.default");
     }
 }

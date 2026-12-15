@@ -71,6 +71,23 @@ pub enum HitKind {
     DirReset,
     /// 歌词目录排序（行下标, 方向 -1 上 / +1 下）。
     DirMove(usize, i32),
+    /// 打开「清空缓存」确认弹窗。
+    CacheClear,
+    /// 确认弹窗：确定。
+    ModalOk,
+    /// 确认弹窗：取消 / 点遮罩。
+    ModalCancel,
+}
+
+/// 居中确认弹窗的种类。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ModalKind {
+    /// 恢复某分区默认（分区 DOM id）。
+    Reset(&'static str),
+    /// 清空歌词缓存。
+    CacheClear,
+    /// 「关闭窗口时」选退出程序前的确认。
+    Quit,
 }
 
 /// 一个命中区（逻辑像素坐标，已含滚动偏移）。
@@ -101,6 +118,12 @@ pub struct NativeSettings {
     drag: Option<(&'static str, f32)>,
     /// 当前展开的下拉路径。
     dropdown: Option<&'static str>,
+    /// 当前居中确认弹窗。
+    modal: Option<ModalKind>,
+    /// 缓存占用文案（进入通用分区 / 清空后刷新）。
+    cache_usage: String,
+    /// 缓存目录路径（显示用）。
+    cache_dir: String,
 }
 
 // SAFETY: 与 HdcBuf 同理——只在 UI 线程创建/使用，COM 与 GDI 资源不跨线程；
@@ -130,6 +153,9 @@ impl NativeSettings {
             dpi: 96,
             drag: None,
             dropdown: None,
+            modal: None,
+            cache_usage: String::new(),
+            cache_dir: String::new(),
         }
     }
 
@@ -141,6 +167,9 @@ impl NativeSettings {
     pub fn open(&mut self, app: *mut App, hinstance: windows::Win32::Foundation::HINSTANCE, section: Section) {
         self.app = app;
         self.section = section;
+        if section == Section::General {
+            self.refresh_cache_usage();
+        }
         if let Some(h) = self.hwnd {
             // SAFETY: IsWindow 只读。
             if unsafe { IsWindow(Some(h)).as_bool() } {
@@ -280,6 +309,22 @@ impl NativeSettings {
         self.invalidate();
     }
 
+    /// 统计歌词缓存占用并格式化文案（进入通用分区 / 清空后调用）。
+    fn refresh_cache_usage(&mut self) {
+        let lang = if self.app.is_null() {
+            crate::i18n::Lang::Zh
+        } else {
+            // SAFETY: app 有效。
+            unsafe { (*self.app).ui_lang() }
+        };
+        let st = crate::lyric::cache::stats();
+        self.cache_dir = st.dir.to_string_lossy().to_string();
+        let key = if st.truncated { "lyrics.cache.usage.more" } else { "lyrics.cache.usage" };
+        self.cache_usage = strings::t(lang, key)
+            .replace("{size}", &human_size(st.bytes))
+            .replace("{files}", &st.files.to_string());
+    }
+
     /// 重绘（WM_PAINT 调用）。
     fn repaint(&mut self) {
         if self.app.is_null() {
@@ -313,6 +358,9 @@ impl NativeSettings {
             title_h,
             drag: self.drag,
             dropdown: self.dropdown,
+            modal: self.modal.clone(),
+            cache_usage: &self.cache_usage,
+            cache_dir: &self.cache_dir,
         };
         match paint::paint(&mut ctx) {
             Ok(content_h) => {
@@ -380,6 +428,9 @@ impl NativeSettings {
                     self.section = sec;
                     self.scroll = 0.0;
                     self.hover = None;
+                    if sec == Section::General {
+                        self.refresh_cache_usage();
+                    }
                     self.invalidate();
                 }
             }
@@ -390,6 +441,12 @@ impl NativeSettings {
                 self.dispatch_set(path, serde_json::Value::Bool(!cur));
             }
             HitKind::Seg(path, val) => {
+                // 「关闭窗口时」选退出 → 先弹居中确认，确认后才写配置
+                if path == "general.close_action" && val == "quit" {
+                    self.modal = Some(ModalKind::Quit);
+                    self.invalidate();
+                    return;
+                }
                 let value = if path == "volume.step" {
                     serde_json::json!(val.parse::<f64>().unwrap_or(0.05))
                 } else if path == "lyrics.local_first" {
@@ -400,8 +457,8 @@ impl NativeSettings {
                 self.dispatch_set(path, value);
             }
             HitKind::Reset(section) => {
-                let msg = serde_json::json!({ "type": "resetSection", "payload": section }).to_string();
-                self.dispatch(&msg);
+                self.modal = Some(ModalKind::Reset(section));
+                self.invalidate();
             }
             HitKind::Close => {
                 if let Some(h) = self.hwnd {
@@ -436,6 +493,29 @@ impl NativeSettings {
             HitKind::DirRemove(path) => self.dispatch_set("lyrics.dirs_remove", serde_json::Value::String(path)),
             HitKind::DirReset => self.dispatch_set("lyrics.download_reset", serde_json::json!(true)),
             HitKind::DirMove(idx, delta) => self.move_dir(idx, delta),
+            HitKind::CacheClear => {
+                self.modal = Some(ModalKind::CacheClear);
+                self.invalidate();
+            }
+            HitKind::ModalCancel => {
+                self.modal = None;
+                self.invalidate();
+            }
+            HitKind::ModalOk => {
+                let Some(kind) = self.modal.take() else { return };
+                match kind {
+                    ModalKind::Reset(section) => {
+                        let msg = serde_json::json!({ "type": "resetSection", "payload": section }).to_string();
+                        self.dispatch(&msg);
+                    }
+                    ModalKind::CacheClear => {
+                        self.dispatch_action("lyricsCacheClear");
+                        self.refresh_cache_usage();
+                    }
+                    ModalKind::Quit => self.dispatch_set("general.close_action", serde_json::json!("quit")),
+                }
+                self.invalidate();
+            }
         }
     }
 
@@ -540,6 +620,7 @@ impl NativeSettings {
         self.hover = None;
         self.drag = None;
         self.dropdown = None;
+        self.modal = None;
         let Some(h) = self.hwnd.take() else { return };
         // SAFETY: IsWindow / DestroyWindow。
         unsafe {
@@ -562,7 +643,20 @@ fn read_bool(cfg: &crate::config::Config, path: &str) -> bool {
     match path {
         "volume.wheel_enabled" => cfg.volume.wheel_enabled,
         "lyrics.enabled" => cfg.lyrics.enabled,
+        "general.autostart" => cfg.general.autostart,
+        "general.start_minimized" => cfg.general.start_minimized,
         _ => false,
+    }
+}
+
+/// 字节数 → 人类可读（B / KB / MB）。
+fn human_size(b: u64) -> String {
+    if b >= 1024 * 1024 {
+        format!("{:.1} MB", b as f64 / (1024.0 * 1024.0))
+    } else if b >= 1024 {
+        format!("{:.1} KB", b as f64 / 1024.0)
+    } else {
+        format!("{b} B")
     }
 }
 
@@ -729,5 +823,12 @@ mod tests {
         assert_eq!(ns.slider_value_at("appearance.idle_alpha", 0.0), Some(1.0));
         assert_eq!(ns.slider_value_at("appearance.idle_alpha", 400.0), Some(100.0));
         assert_eq!(ns.slider_value_at("other.path", 200.0), None);
+    }
+
+    #[test]
+    fn human_size_scales_units() {
+        assert_eq!(human_size(512), "512 B");
+        assert_eq!(human_size(2048), "2.0 KB");
+        assert_eq!(human_size(5 * 1024 * 1024), "5.0 MB");
     }
 }
