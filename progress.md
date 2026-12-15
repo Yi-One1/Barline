@@ -106,6 +106,7 @@
 - 本地 `dist\` 文件名：`曲栏Barline-v2.6.0-x64-setup.exe` / `曲栏Barline-v2.6.0-x64-portable.zip`；上传 GitHub 后中文前缀被过滤为上面的资产名。
 - setup 的 FileVersion / ProductVersion 均为 `2.6.0`，CompanyName 为「毅One」；zip 根目录三文件，`README.txt` 首行为 `曲栏 Barline v2.6.0（x64 便携版）`。
 - 本版不需要旧名兼容包：v2.5.0 起更新器只认 `Barline-v<版本>-x64-setup.exe`，2.5.x 用户可直接升级。
+- 清理材料：`dist\CLEANUP-MANIFEST-v2.6.0.txt` / `dist\CLEANUP-REPORT-v2.6.0.txt`（38 项，13.38 MB）。
 - **已发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.6.0>（2026-12-15，非 Draft、非 Pre-release；两个资产已上传）。
 
 ### 1.7 发布资产（v2.5.1，历史）
@@ -204,7 +205,9 @@
 - [x] 全量 `-Task test` + `-Task clippy`：**890 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - [x] `-Task package` 实测：setup `633,859` 字节、便携 zip `588,439` 字节；FileVersion / ProductVersion 均为 `2.6.0`。
 - [x] 文档：`README.md` / `CHANGELOG.md` / 本文件 / `docs/ARCHITECTURE.md` / `docs/DATA-STORAGE.md` / `docs/PRD.md` 同步 v2.6.0 口径。
-- [ ] 仓库体检、推送、tag `v2.6.0`、Release 与清理（进行中，见本文件后续更新）。
+- [x] 仓库体检：112 个跟踪文件，无本机绝对路径、账号、Token 或私人信息；`.gitignore` 清理了已删除 Python 脚本的旧规则。
+- [x] 推送 `main`（`4ab846b..5621c6f`）、tag `v2.6.0`（指向 `5621c6f`）、Release 上传两个资产；digest 与本地 SHA-256 一致。
+- [x] 清理文件：按确认清单删除 38 项，共 14,026,517 字节（13.38 MB）；报告 `dist\CLEANUP-REPORT-v2.6.0.txt`；构建缓存、当前包与 `dist\历史版本\` 全部保留。
 
 ### 3.2 上一版收尾（v2.5.1，已完成）
 
