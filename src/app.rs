@@ -1329,8 +1329,15 @@ impl App {
             // 双击后系统还会补一条左键抬起；先置位，避免它又触发单击动作。
             self.tray_suppress_left_up = true;
             self.cancel_tray_single_click_timer();
-            crate::log_info!("托盘图标双击 → 打开软件界面");
             let effects = tray_double_click_effects(&self.config);
+            if effects.is_empty() {
+                crate::log_debug!("托盘图标双击：tray_double_click=none，零动作");
+            } else {
+                crate::log_info!(
+                    "托盘图标双击 → 打开软件界面（tray_double_click={}）",
+                    self.config.general.tray_double_click.as_str()
+                );
+            }
             self.apply(effects);
         } else if crate::ui::tray::is_left_down(lparam) {
             // 新的一轮点击开始，上一轮双击留下的“吞抬起”标记失效。
@@ -1357,6 +1364,14 @@ impl App {
     pub fn on_tray_single_click_timeout(&mut self) {
         self.cancel_tray_single_click_timer();
         let effects = tray_single_click_effects(&self.config);
+        if effects.is_empty() {
+            crate::log_debug!("托盘图标单击定时器到点：tray_single_click=none，零动作");
+        } else {
+            crate::log_info!(
+                "托盘图标单击定时器到点 → 打开软件界面（tray_single_click={}）",
+                self.config.general.tray_single_click.as_str()
+            );
+        }
         self.apply(effects);
     }
 
