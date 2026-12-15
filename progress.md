@@ -50,6 +50,8 @@
 | G7 | 已提交 | 窗口外壳与交互原生化：自绘 Fluent 标题栏（高 40，rail 底色 + 底部 1px 分隔线 + 品牌标记 + 名称 + 版本 + 三个 46×40 窗口按钮，关闭按钮 hover 用 `#C42B1C`），`WM_NCCALCSIZE` 吃掉系统非客户区、`WM_NCHITTEST` 手写八向缩放边与标题栏拖动区（最大化时不响应边缘）、`WM_DPICHANGED` 重建渲染目标、`WM_GETMINMAXINFO` 按显示器工作区算最大化边界（不盖任务栏）；鼠标进非客户区清 hover，避免按钮高亮卡住。 |
 | G8 | 已提交 | 切除 WebView2：删除 `settings/webview.rs`、`settings/assets.rs`（147 KB HTML 及 85 条 DOM 静态断言）与 `assets/ui/index.html`，`settings/mod.rs` 只剩 `bridge` + `native`；`bridge.rs` 删掉全部页面侧 JSON 组装（`state_json*`/`media_apps_json`/`toast_json`/`window_state_json`/`detect_failed_json`/`cache_stats_json`/`sections_at_defaults`）与对应测试；`app.rs` 移除 `SettingsService` 字段及全部 push/post 调用、`settings_state_json*`、`SETTINGS_SECTIONS`/`accept_section`/`last_section`、`show_webview_missing`，`open_settings_at` 与 `Effect::OpenSettings` 统一走 `native.open`；`event.rs` 删 `SettingsWebViewReady/Failed`；`i18n` 删 WebView2 缺失文案；`storage` 的迁移目录去掉 `WebView2`；`Cargo.toml` 去掉 `webview2-com`（连同 webview2-com-sys 4.4 万行绑定）。发布契约测试（作者 / 安装器 / 打包命名 / 版本同步 / 预览启动器）迁到新模块 `src/release_contract.rs` 继续生效。 |
 
+| G9 | 已提交 | 清理 `scripts/` 下的 11 个 Python 开发脚本（`grab-screen` / `m2-*` / `m3-*` / `m4-*` / `make-demo-media` / `probe-widgets`），目录里只留 `build.ps1`。历史上 M1–M4 验收报告里对它们的引用保留原样（那是当时的记录，不改写）；后续验收/自动化统一用 PowerShell + Rust 单测。 |
+
 - **测试**：G1 后 `897`，G2 后 `902`，G3 后 `904`，G4 后 `907`，G5 后 `915`，G6 后 `921`，G7 后 `922`；G8 因删除 85 条 DOM 静态断言降到 `837 passed / 0 failed / 1 ignored`（原 HTML 契约由原生窗口的实现与新增的窗口/分区锁覆盖，发布契约测试已迁到 `src/release_contract.rs`）。clippy 0 警告；release 构建通过，exe 从 1503 KB 降到 **1270 KB**（去掉 webview2 绑定）。
 - **白屏问题已随架构消失**：v2.6.0 验收时报告的「打开设置窗先纯白」曾以主题骨架屏修复（`6af0332`/`de04701`），用户不满意要求退回纯白，已 `git reset --hard a8462e0`（被退提交在 reflog 可找回）。G8 之后设置窗不再有 WebView2 冷启动，首帧就是 D2D 直绘。
 

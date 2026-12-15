@@ -18,6 +18,7 @@
 
 - 设置页整体改为纯手绘 Direct2D 原生窗口（`src/settings/native/`），HTML/CSS/JS + WebView2 一并删除：不再依赖 Microsoft Edge WebView2 运行时，`webview2-com` 依赖与 `assets/ui/index.html` 全部移除，安装包体积随之下降（exe 1503 KB → 1270 KB）。七个分区（音量 / 外观 / 歌词 / 通用 / 媒体筛选 / 快捷键 / 关于）与自绘标题栏、八向缩放、高 DPI 跟随、居中的二次确认弹窗全部是 Rust 直绘；设置协议（`set` / `action` / `resetSection` / `record` / `installUpdate`）保持不变。
 - 数据目录不再包含 `WebView2\` 子目录；安装器的卸载询问文案同步去掉这一项。
+- 仓库清理：删除 `scripts/` 下的 11 个 Python 开发/验收脚本（不随软件发布），只保留 `build.ps1`。
 
 ## [v2.5.1] - 2026-12-15
 

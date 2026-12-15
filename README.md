@@ -134,11 +134,11 @@ pwsh -NoProfile -File scripts\build.ps1 -Task package    # release + NSIS 安装
 
 ```text
 Barline/
-├─ assets/              图标、资源脚本、设置页 HTML、截图
+├─ assets/              图标、资源脚本、截图
 ├─ docs/                PRD、架构、数据存储、设计系统与验收记录
 ├─ installer/           NSIS 安装脚本
-├─ scripts/             构建、测试与验收脚本
-├─ src/                 Rust 源码：任务栏宿主、播控、歌词、设置桥
+├─ scripts/             PowerShell 构建脚本（build.ps1）
+├─ src/                 Rust 源码：任务栏宿主、播控、歌词、设置窗
 ├─ build.rs             构建期生成图标与资源
 ├─ Cargo.toml           Rust 包与版本号
 ├─ PROJECT-DESIGN.md    本项目设计差异记录
