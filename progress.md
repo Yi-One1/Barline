@@ -17,7 +17,7 @@
 
 ## 1. 当前状态
 
-### 1.1 v2.5.1 本轮改动（已提交，待验收）
+### 1.1 v2.5.1 本轮改动（已提交，已验收）
 
 | 组 | 提交 | 核心改动 |
 | --- | --- | --- |
@@ -126,7 +126,7 @@
 - [x] `installer_script_contract` 锁住 `nsExec` 且拒绝对应 `ExecWait`。
 - [x] 全量 `-Task test` + `-Task clippy`：**884 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - [x] `-Task package` 实测：setup `630,135` 字节、便携 zip `583,832` 字节；FileVersion / ProductVersion 2.5.1。
-- [ ] 用户验收（代码契约、包版本、静默安装行为）。
+- [x] 用户验收：2026-12-15 回复「没问题」（代码契约、包版本、静默安装行为均通过）。
 - [ ] 验收后收尾：复制到 `dist\`、推送、tag `v2.5.1`、Release；具体按用户安排执行。
 
 ### 3.2 上一版收尾（v2.5.0，已完成）
