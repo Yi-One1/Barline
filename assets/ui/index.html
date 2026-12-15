@@ -1,0 +1,3396 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="follow" data-accent="orange">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>曲栏 Barline</title>
+<style>
+/* ============================================================
+   Fluent（Windows 11 设置）观感：纯手写，零框架、零构建步骤。
+   主题由 <html data-theme> 决定：follow / light / dark / custom。
+   custom 固定浅色底，再由 data-accent 切五套 tint；
+   其余三档一律系统中性色（强调色 = 系统蓝）。
+   ============================================================ */
+:root {
+  color-scheme: light;
+  /* 字体：同一个 Segoe UI Variable 可变字体，按字号选三个带后缀的实例族名。
+     Small ≤12px / Text 13–19px / Display ≥20px；WebView2/Chromium 不解析裸名
+     "Segoe UI Variable"（会回退到 Segoe UI），三档全名是必须写法，不是第二套字体。
+     Win10 没有该字体，回退 Segoe UI。 */
+  --font-small: "Segoe UI Variable Small", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, monospace;
+  /* 五套强调色的原始色：色块与「自定义」磁贴预览圆点共用同一组，
+     避免两处各写一份十六进制、换主题时出现「一个橙一个红」。 */
+  --raw-orange: #FF8000;
+  --raw-pink: #FF99FF;
+  --raw-green: #00FF00;
+  --raw-blue: #00FFFF;
+  --raw-purple: #B266FF;
+  --accent: #0067C0;
+  --accent-text: var(--accent);
+  --bg: #F3F3F3;
+  --rail: #F3F3F3;
+  --card: #FFFFFF;
+  --border: #E5E5E5;
+  --border-strong: #D6D6D6;
+  --text: #1A1A1A;
+  --text-2: #5C5C5C;
+  --text-3: #8A8A8A;
+  --nav-sel: #FFFFFF;
+  --nav-hover: rgba(0,0,0,.045);
+  --track: #C9C9C9;
+  --ctl: #FFFFFF;
+  --ctl-border: #D6D6D6;
+  --shadow: 0 1px 2px rgba(0,0,0,.06);
+  --radius-card: 12px;
+  --radius-ctl: 6px;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+}
+/* 明确选深色：不依赖系统。 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #202020;
+  --rail: #202020;
+  --card: #2B2B2B;
+  --border: #3A3A3A;
+  --border-strong: #4A4A4A;
+  --text: #F0F0F0;
+  --text-2: #A8A8A8;
+  --text-3: #8F8F8F;
+  --nav-sel: #333333;
+  --nav-hover: rgba(255,255,255,.055);
+  --track: #4A4A4A;
+  --ctl: #323232;
+  --ctl-border: #4A4A4A;
+  --shadow: none;
+}
+/* 跟随系统：只有系统是深色时才套深色。 */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="follow"] {
+    color-scheme: dark;
+    --bg: #202020;
+    --rail: #202020;
+    --card: #2B2B2B;
+    --border: #3A3A3A;
+    --border-strong: #4A4A4A;
+    --text: #F0F0F0;
+    --text-2: #A8A8A8;
+    --text-3: #8F8F8F;
+    --nav-sel: #333333;
+    --nav-hover: rgba(255,255,255,.055);
+    --track: #4A4A4A;
+    --ctl: #323232;
+    --ctl-border: #4A4A4A;
+    --shadow: none;
+  }
+}
+/* 自定义：固定浅色底 + 五套 tint（底色 / 侧栏 / 描边 / 强调色一起换）。 */
+:root[data-theme="custom"][data-accent="orange"] {
+  --bg: #FDF6EF; --rail: #F8EFE4; --border: #EFE2D2; --border-strong: #DDCBB6;
+  --accent: #E8730C; --accent-text: #B45309; --nav-sel: #FFFFFF;
+  --nav-hover: rgba(232,115,12,.08); --track: #DDCBB6; --ctl-border: #DDCBB6;
+}
+:root[data-theme="custom"][data-accent="pink"] {
+  --bg: #FDF4F8; --rail: #F9EDF3; --border: #F0DCE7; --border-strong: #E2C3D4;
+  --accent: #D6336C; --accent-text: #B02A5B; --nav-sel: #FFFFFF;
+  --nav-hover: rgba(214,51,108,.08); --track: #E2C3D4; --ctl-border: #E2C3D4;
+}
+:root[data-theme="custom"][data-accent="green"] {
+  --bg: #F3F8F4; --rail: #EAF3ED; --border: #DBE9DF; --border-strong: #C2D8C9;
+  --accent: #15803D; --accent-text: #166534; --nav-sel: #FFFFFF;
+  --nav-hover: rgba(21,128,61,.08); --track: #C2D8C9; --ctl-border: #C2D8C9;
+}
+:root[data-theme="custom"][data-accent="blue"] {
+  --bg: #F2F6FC; --rail: #E9F0F9; --border: #DBE6F3; --border-strong: #C3D5EA;
+  --accent: #2563EB; --accent-text: #1D4ED8; --nav-sel: #FFFFFF;
+  --nav-hover: rgba(37,99,235,.08); --track: #C3D5EA; --ctl-border: #C3D5EA;
+}
+:root[data-theme="custom"][data-accent="purple"] {
+  --bg: #F7F4FD; --rail: #EFEAF9; --border: #E4DCF3; --border-strong: #D0C3EA;
+  --accent: #7C5CD6; --accent-text: #6D28D9; --nav-sel: #FFFFFF;
+  --nav-hover: rgba(124,92,214,.08); --track: #D0C3EA; --ctl-border: #D0C3EA;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%;
+  font-family: var(--font); font-size: 14px; line-height: 20px;
+  color: var(--text); background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  user-select: none; overflow: hidden;
+}
+.app { display: flex; flex-direction: column; height: 100%; }
+
+/* 窗口缩放热区（v2.4.0）：WebView2 子窗口覆盖整个客户区，父窗口的
+   WM_NCHITTEST 收不到边缘命中。八块透明热区只负责两件事：给出缩放光标、
+   把按下转成 windowResizeStart（Rust 再走原生缩放循环）。最大化时隐藏。 */
+.win-resize { position: fixed; z-index: 300; }
+.win-resize[data-edge="top"] { top: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
+.win-resize[data-edge="bottom"] { bottom: 0; left: 12px; right: 12px; height: 6px; cursor: ns-resize; }
+.win-resize[data-edge="left"] { left: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
+.win-resize[data-edge="right"] { right: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
+.win-resize[data-edge="top-left"] { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.win-resize[data-edge="top-right"] { top: 0; right: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.win-resize[data-edge="bottom-left"] { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.win-resize[data-edge="bottom-right"] { bottom: 0; right: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.window-maximized .win-resize { display: none; }
+
+/* G4：Win11 键盘焦点与减少动效（全局一次定义，组件不再各写一套） */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.win-btn:focus-visible { outline-offset: -2px; }
+select:focus-visible,
+input[type="text"]:focus-visible { outline: none; }
+.switch input:focus-visible { outline: none; }
+.switch input:focus-visible ~ .track { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------------- 自绘标题栏（40px） ----------------
+   原生标题栏由 WM_NCCALCSIZE 去掉，这一行才是窗口外壳：
+   左侧图标 + 产品名 + 版本，右侧最小化 / 最大化 / 关闭。
+   拖动 / 双击最大化由 Rust 的 WM_NCHITTEST 返回 HTCAPTION 交给系统原生处理
+   （WebView2 下 CSS 拖动区不可靠）；右侧按钮区返回 HTCLIENT。 */
+.titlebar {
+  flex: none; display: flex; align-items: center; height: 40px;
+  background: var(--rail); border-bottom: 1px solid var(--border);
+}
+.titlebar-brand {
+  display: flex; align-items: center; gap: var(--s2);
+  height: 100%; min-width: 0; padding: 0 var(--s3);
+}
+.titlebar-logo { width: 18px; height: 18px; display: block; flex: none; }
+.titlebar-name { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.titlebar-version {
+  font-size: 12px; color: var(--text-3); white-space: nowrap;
+  font-family: var(--font-small); font-variant-numeric: tabular-nums;
+}
+/* v1.19.0（需求 8）：标题栏「新版本 vX.Y.Z」胶囊 + 更新按钮。
+   注意它虽然长在 titlebar-brand 里，但**必须算拖动区之外**——标题栏的
+   mousedown / dblclick 两个处理器都跳过 .titlebar-update，否则点按钮会变成拖窗口。 */
+.titlebar-update { display: flex; align-items: center; gap: 6px; margin-left: var(--s2); }
+.titlebar-update[hidden] { display: none; }
+.update-pill {
+  height: 20px;
+  /* 光学居中（按 12px Small 实测）：中文墨迹中心比盒中心低 0.5px；
+     下 1 / 上 0 把文字上移 0.5px。水平仍按中英混排的墨迹偏移，
+     左 8.5 / 右 7.5 右移 0.5px。 */
+  padding: 0 7.5px 1px 8.5px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-family: var(--font-small); font-size: 12px; font-weight: 600; line-height: 1;
+  white-space: nowrap; text-align: center;
+  color: var(--accent-text); font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  cursor: pointer;
+}
+.update-pill:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.update-go {
+  height: 22px; padding: 0 10px; border-radius: 6px; border: 1px solid transparent;
+  background: var(--accent); color: #fff;
+  font-size: 12px; font-weight: 600; cursor: pointer;
+  font-family: var(--font-small);
+}
+.update-go:hover { filter: brightness(1.06); }
+.update-go:active { filter: brightness(.94); }
+.titlebar-drag { flex: 1; height: 100%; }
+.win-controls { display: flex; height: 100%; }
+.win-btn {
+  width: 46px; height: 100%; padding: 0; border: 0;
+  display: grid; place-items: center;
+  background: transparent; color: var(--text-2); cursor: default;
+  transition: background-color .12s ease, color .12s ease;
+}
+.win-btn:hover { background: var(--nav-hover); color: var(--text); }
+.win-btn:active { background: rgba(0,0,0,.08); }
+.win-btn-close:hover, .win-btn-close:active { background: #C42B1C; color: #fff; }
+.win-btn svg[hidden] { display: none; }
+
+/* ---------------- 左栏 + 内容区 ----------------
+   186px 固定左栏（BarWright 同款）。两页共用同一条左栏：
+   功能页 = 歌词 / 音量 / 媒体筛选；设置页 = 外观 / 快捷键 / 通用 / 关于。 */
+.shell { display: grid; grid-template-columns: 186px minmax(0, 1fr); flex: 1; min-height: 0; }
+nav.rail {
+  display: flex; flex-direction: column; min-height: 0;
+  padding: var(--s3) var(--s2) var(--s2);
+  background: var(--rail); border-right: 1px solid var(--border);
+}
+.rail-page { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 2px; }
+.rail-page[hidden] { display: none; }
+nav .brand {
+  display: flex; align-items: center; gap: var(--s2);
+  padding: var(--s1) var(--s2) var(--s4);
+}
+nav .brand .logo { width: 26px; height: 26px; flex: none; display: block; }
+.brand-text { min-width: 0; }
+.brand-name {
+  font-size: 14px; font-weight: 600; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.brand-sub {
+  font-size: 12px; color: var(--text-3); white-space: nowrap;
+  font-family: var(--font-small); font-variant-numeric: tabular-nums;
+}
+.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav button {
+  position: relative; display: flex; align-items: center; gap: var(--s2);
+  width: 100%; height: 32px; padding: 0 var(--s2);
+  border: 0; border-radius: var(--radius-ctl);
+  background: transparent; color: var(--text-2);
+  font-family: var(--font); font-size: 14px; text-align: left; cursor: pointer;
+  transition: background-color .12s ease, color .12s ease;
+}
+.nav button:hover { background: var(--nav-hover); color: var(--text); }
+.nav button.active {
+  background: var(--nav-sel); color: var(--text);
+  font-weight: 600; box-shadow: var(--shadow);
+}
+.nav button.active::before {
+  content: ""; position: absolute; left: 0; top: 8px; bottom: 8px;
+  width: 2px; border-radius: 2px; background: var(--accent);
+}
+.nav button .ico,
+.settings-entry .ico {
+  width: 16px; height: 16px; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  opacity: .85;
+}
+.nav button .ico svg,
+.settings-entry .ico svg { width: 16px; height: 16px; display: block; }
+.nav button.active .ico { opacity: 1; color: var(--accent-text); }
+.rail-top { display: flex; flex-direction: column; gap: var(--s2); margin-bottom: var(--s2); }
+/* 设置页顶部「返回」用 .settings-entry 原样（满宽 170px）；
+   功能页左下「设置」在带 s2 水平内边距的 .rail-foot 里，自然收成 154px 并水平居中
+   （参照 BarWright：186 左栏 → 16px 两侧留白，比满宽窄、比 fit-content 宽）。 */
+.rail-foot { margin-top: auto; padding: var(--s2) var(--s2) var(--s3); }
+.settings-entry {
+  display: flex; align-items: center; gap: var(--s2);
+  width: 100%; height: 32px; padding: 0 var(--s2);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-ctl);
+  background: var(--card); color: var(--text-2);
+  font-family: var(--font); font-size: 14px; text-align: left; cursor: pointer;
+  transition: background-color .12s ease, color .12s ease;
+}
+.settings-entry:hover { background: var(--nav-hover); color: var(--text); }
+
+/* ---------------- 设置搜索（G3） ----------------
+   只在设置页出现；Ctrl+F 把焦点送进来。过滤对象是左栏 4 个设置分区，
+   匹配范围 = 分区标题 / 副标题 / 组标题 / 每行标签与说明。 */
+.settings-search {
+  display: flex; align-items: center; gap: var(--s2);
+  height: 32px; padding: 0 var(--s2);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-ctl);
+  background: var(--card); color: var(--text-3);
+  transition: border-color .12s ease;
+}
+.settings-search:focus-within { border-color: var(--accent); }
+.settings-search svg { flex: none; }
+/* 选择器带 [type="text"]：下面的全局 `input[type="text"]` 晚于本规则且同权重，
+   只有提高权重才能压掉它的边框 / 背景 / 内边距，否则搜索框里会再套一个小框。 */
+.settings-search input[type="text"] {
+  flex: 1; min-width: 0; width: auto; padding: 0;
+  border: 0; border-radius: 0; outline: 0;
+  background: transparent; color: var(--text);
+  font-family: var(--font); font-size: 14px; user-select: text;
+}
+.settings-search input[type="text"]:focus { border: 0; }
+.settings-search input::placeholder { color: var(--text-3); }
+.nav button[hidden] { display: none; }
+.nav-empty {
+  padding: var(--s2); color: var(--text-3); font-size: 12px;
+  font-family: var(--font-small);
+}
+.search-empty {
+  padding: var(--s6) 0; text-align: center;
+  color: var(--text-3); font-size: 14px;
+}
+.search-empty[hidden], .nav-empty[hidden] { display: none; }
+
+/* 确认框：只在「恢复默认」时出现 */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 100;
+  display: flex; align-items: center; justify-content: center;
+  padding: var(--s5); background: rgba(0, 0, 0, .28);
+}
+.modal-backdrop[hidden] { display: none; }
+.modal {
+  /* 规范 §5：二次确认框最多 400px */
+  width: min(400px, 100%);
+  padding: 20px;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--card); color: var(--text);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .24);
+}
+.modal-title { margin: 0 0 var(--s2); font-size: 18px; line-height: 24px; font-weight: 600; }
+.modal-text { margin: 0 0 var(--s4); color: var(--text-2); font-size: 14px; line-height: 20px; font-family: var(--font); }
+.modal-actions { display: flex; justify-content: flex-end; gap: var(--s2); }
+
+/* ---------------- 右侧内容 ---------------- */
+main { min-width: 0; overflow-y: auto; overflow-x: hidden; padding: var(--s5) var(--s6) var(--s6); }
+main::-webkit-scrollbar { width: 12px; }
+main::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 6px; border: 3px solid transparent; background-clip: content-box; }
+section { display: none; max-width: 720px; position: relative; }
+section.active { display: block; }
+.page-head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: var(--s4); margin-bottom: var(--s5);
+}
+.page-head-text { min-width: 0; }
+h1 { font-family: var(--font-display); font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -.01em; margin: 0; }
+.sub { color: var(--text-3); font-size: 14px; line-height: 20px; margin: var(--s1) 0 0; }
+
+/* 节 / 组 / 行：组标题在卡片**外面**（与卡片里的行标题拉开层级），
+   卡片 12px 圆角、行 12/16 内边距——与 BarWright 同款版式。
+   间距只认「相邻两个顶层块」，避免裸卡片与 group 混排时出现不一致间距。 */
+.group + .group { margin-top: var(--s3); }
+.group-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--s3); margin: 0 calc(var(--s4) + 1px) var(--s2);
+}
+.group-actions { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.group-actions .desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.group-title {
+  margin: 0; font-size: 14px; line-height: 20px; font-weight: 600;
+  letter-spacing: .01em; color: var(--text);
+}
+.card {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius-card); overflow: hidden;
+}
+.card > .list { padding: var(--s3) var(--s4); }
+.card > .desc { padding: 0 var(--s4) var(--s3); }
+.card > .list + .row { border-top: 1px solid var(--border); }
+/* v1.21.0（G5）：媒体筛选三卡合一。一张卡里分三段，段标题比行标签小一号、
+   弱一档，不跟组标题抢层级；段与段之间用同一条 border 分隔。 */
+.sec + .sec { border-top: 1px solid var(--border); }
+.sec-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--s3); padding: var(--s3) var(--s4) 0;
+  font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text-2);
+}
+/* v1.21.0（G5 回修）：段里的列表自成一块——左右与卡片内边距对齐（16px），
+   上下各留 12px 呼吸（最后一段补底部），行间距放宽到 8px；列表与下方
+   「进程名 + 添加」行之间不再画分隔线，靠留白分组，免得横线压在列表胶囊下面。 */
+.sec > .list { padding: var(--s3) var(--s4) 0; gap: var(--s2); }
+.sec > .list:last-child { padding-bottom: var(--s3); }
+/* 行内也松一档：8 / 12（原 6 / 10 配 12px 等宽字太挤，检测行还是两行）。 */
+.sec > .list .item { padding: var(--s2) var(--s3); }
+.sec > .list + .row { border-top: 0; padding-top: var(--s2); }
+.row {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--s4); padding: var(--s3) var(--s4); min-height: 48px;
+}
+.row + .row { border-top: 1px solid var(--border); }
+.row.end { justify-content: flex-end; }
+.row .label { font-size: 14px; line-height: 20px; font-weight: 400; }
+.row .desc { font-size: 12px; line-height: 16px; color: var(--text-3); margin-top: 2px; font-family: var(--font-small); }
+/* 自动下载歌词的说明里带真实绝对路径，长路径允许在任意位置换行 */
+.row .desc.lyrics-writeback-desc { overflow-wrap: anywhere; }
+.row .right { display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); flex: 0 0 auto; min-width: 168px; }
+
+/* ---------------- 窗口主题卡（v1.16.0 / G2） ----------------
+   4 档主题 + 5 个强调色。主题只改本窗口，不碰小组件。 */
+.theme-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s2); padding: 0 var(--s4) var(--s3);
+}
+/* 主题卡的首个块：组标题已在卡片外，内部不需要再留一行标签。 */
+.card > .theme-grid:first-child { padding-top: var(--s3); }
+.theme-tile {
+  --pv-bg: #F3F3F3; --pv-card: #FFFFFF; --pv-dot: #0067C0;
+  display: flex; flex-direction: column; gap: var(--s2);
+  padding: var(--s2); border: 1px solid var(--border); border-radius: var(--radius-ctl);
+  background: var(--ctl); color: var(--text); cursor: pointer; text-align: left;
+  font-family: var(--font-small); font-size: 12px;
+  transition: background-color .12s ease, border-color .12s ease;
+}
+.theme-tile:hover { background: var(--nav-hover); border-color: var(--border-strong); }
+.theme-tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.theme-tile[data-theme-choice="follow"] {
+  --pv-bg: linear-gradient(90deg, #F3F3F3 0 50%, #202020 50%);
+  --pv-card: linear-gradient(90deg, #FFFFFF 0 50%, #2B2B2B 50%);
+}
+.theme-tile[data-theme-choice="dark"] { --pv-bg: #202020; --pv-card: #2B2B2B; --pv-dot: #4CC2FF; }
+.theme-tile[data-theme-choice="custom"] { --pv-bg: #FDF6EF; --pv-card: #FFFFFF; }
+/* 「自定义」的圆点跟着当前强调色走，与色块共用同一组原始色。 */
+.theme-preview[data-accent-dot="orange"] { --pv-dot: var(--raw-orange); }
+.theme-preview[data-accent-dot="pink"] { --pv-dot: var(--raw-pink); }
+.theme-preview[data-accent-dot="green"] { --pv-dot: var(--raw-green); }
+.theme-preview[data-accent-dot="blue"] { --pv-dot: var(--raw-blue); }
+.theme-preview[data-accent-dot="purple"] { --pv-dot: var(--raw-purple); }
+.theme-preview {
+  position: relative; height: 46px; border-radius: var(--radius-ctl); overflow: hidden;
+  border: 1px solid var(--border); background: var(--pv-bg);
+}
+.theme-preview::before {
+  content: ""; position: absolute; left: 8%; top: 50%; width: 9px; height: 9px;
+  border-radius: 3px; background: var(--pv-dot); transform: translateY(-50%);
+}
+.theme-preview::after {
+  content: ""; position: absolute; left: 28%; top: 7px; right: 7px; bottom: 7px;
+  border-radius: 4px; background: var(--pv-card);
+}
+.accent-picker { display: flex; align-items: center; gap: 8px; }
+.accent-swatch {
+  width: 44px; height: 26px; padding: 0; border: 0;
+  border-radius: var(--radius-ctl); cursor: pointer; flex: 0 0 auto;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent);
+  transition: transform .12s ease;
+}
+.accent-swatch:hover { transform: scale(1.06); }
+/* 色块与「自定义」预览圆点共用 --raw-*，主题 tint 仍用各自的 --accent。 */
+.accent-swatch[data-accent="orange"] { background: var(--raw-orange); }
+.accent-swatch[data-accent="pink"] { background: var(--raw-pink); }
+.accent-swatch[data-accent="green"] { background: var(--raw-green); }
+.accent-swatch[data-accent="blue"] { background: var(--raw-blue); }
+.accent-swatch[data-accent="purple"] { background: var(--raw-purple); }
+.accent-swatch[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
+.accent-picker[aria-disabled="true"] .accent-swatch { opacity: .35; cursor: default; transform: none; }
+
+/* v1.1.22：「显示歌词」关闭时，依赖歌词的整块降透明度（含标题与描述文字）。
+   交互由 JS 写 disabled 属性拦住，这里只负责视觉；主开关本身不加 dimmed。 */
+.group, .row, .card, .sec { transition: opacity .12s ease; }
+.group.dimmed, .row.dimmed, .card.dimmed, .sec.dimmed { opacity: .45; }
+
+/* v1.11.0 / D2：黑名单「检测到的应用」里的灰态行。
+   此前 JS 给行加了 .item.dimmed（index.html 的 renderDetected），但这里只写了
+   .row.dimmed —— 选择器对不上，于是那一行看起来跟可点的一模一样，
+   用户会去点一个永远点不动的「加入」。.list 是这类行的容器。 */
+.list .item { transition: opacity .12s ease; }
+.list .item.dimmed { opacity: .45; }
+
+/* ---------------- 控件 ---------------- */
+select, input[type="text"] {
+  font-family: var(--font); font-size: 14px; color: var(--text);
+  background: var(--ctl); border: 1px solid var(--ctl-border);
+  border-radius: var(--radius-ctl); min-width: 132px; outline: none;
+}
+select { height: 28px; padding: 0 10px; cursor: pointer; }
+input[type="text"] { padding: 6px 10px; }
+select:focus, input[type="text"]:focus { border-color: var(--accent); }
+select:disabled { cursor: default; }
+
+/* 分段控件：2–4 个短选项代替下拉框（Win11 设置页同款） */
+.seg {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  border: 1px solid var(--border); border-radius: var(--radius-ctl);
+}
+.seg button {
+  height: 24px; padding: 0 10px; border: 0; border-radius: var(--radius-ctl);
+  background: transparent; color: var(--text-2);
+  font-family: var(--font-small); font-size: 12px; cursor: pointer;
+  /* v2.4.0：分段按钮同样不许换行 / 被压扁（英文长选项在窄窗口下会拆行）。 */
+  flex: 0 0 auto; white-space: nowrap;
+}
+.seg button:hover { background: var(--nav-hover); color: var(--text); }
+/* v2.3.2：CSS 的 pointer 会盖掉浏览器给 disabled 按钮的默认箭头，这里显式回落 */
+.seg button:disabled { cursor: default; }
+.seg button[aria-checked="true"] {
+  background: var(--nav-sel); color: var(--text); font-weight: 600;
+  box-shadow: 0 0 0 1px var(--border), 0 1px 2px rgba(0,0,0,.08);
+}
+.seg button:focus-visible { outline-offset: -2px; }
+/* 两档都是六字中文，收紧内边距，避免在右列里挤成两行 */
+.seg[data-seg="lyrics-read-order"] button { padding: 0 8px; font-size: 12px; }
+
+/* 两行式字段：标签/说明/输入或路径在左，操作按钮在右 */
+.field-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.field-main input[type="text"] { width: 100%; }
+.path {
+  display: block; width: 100%; padding: 0; border: 0; background: transparent;
+  color: var(--accent-text); text-align: left; cursor: pointer;
+  font-family: var(--font-mono); font-size: 12px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.path:hover { text-decoration: underline; }
+.value { font-size: 14px; color: var(--text-2); }
+
+/* v1.1.12：不透明度滑条（Fluent 观感，强调色填充） */
+input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex: 0 0 auto; }
+/* v1.19.0 G2：不透明度数值挪到滑轨右侧（定宽右对齐，拖动时滑轨不会被数字宽度带着跳） */
+#idle-alpha-val, #hover-alpha-val {
+  min-width: 40px; text-align: right; font-variant-numeric: tabular-nums;
+}
+
+/* ToggleSwitch：Win11 规格 40×23，滑块 15px，开态用强调色 */
+.switch { position: relative; width: 40px; height: 23px; flex: 0 0 auto; }
+.switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.switch .track {
+  position: absolute; inset: 0; border-radius: 11.5px; background: var(--track);
+  border: 1px solid var(--ctl-border); transition: background .12s ease;
+}
+.switch .knob {
+  position: absolute; top: 4px; left: 4px; width: 15px; height: 15px; border-radius: 50%;
+  background: var(--text-2); transition: transform .12s ease, background .12s ease;
+}
+/* v2.3.2：轨道与滑块只是装饰层，必须对指针透明。它们画在透明的 input 之上，
+   悬停时命中的是这两层 span，input 上的 cursor: pointer 永远轮不到，开关就一直是箭头。
+   Fluent UI React 的 Switch 用同一手法（indicator 设 pointer-events: none）。 */
+.switch .track, .switch .knob { pointer-events: none; }
+.switch input:checked ~ .track { background: var(--accent); border-color: var(--accent); }
+.switch input:checked ~ .knob { transform: translateX(17px); background: #fff; }
+.switch input:disabled ~ .track { opacity: .5; }
+.switch input:disabled { cursor: default; }
+
+.btn {
+  font-family: var(--font); font-size: 14px; height: 32px; padding: 0 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-ctl); border: 1px solid var(--ctl-border);
+  background: var(--ctl); color: var(--text); cursor: pointer;
+  /* v2.4.0：按钮永不被 flex 压扁、也不把文案拆成两行——页头「恢复默认设置」
+     在窄窗口下曾被挤成「恢复默认 / 设置」两行。 */
+  flex: 0 0 auto; white-space: nowrap;
+}
+.btn:hover { background: var(--nav-hover); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.primary:hover { filter: brightness(1.08); }
+.btn.danger { color: #C42B1C; }
+.btn:disabled { opacity: .5; cursor: default; }
+/* G5：「关于」里仓库 / 问题反馈 / 检查更新用的小号按钮 */
+.btn.compact { height: 24px; padding: 0 10px; font-size: 12px; font-family: var(--font-small); }
+/* v1.2.3：快捷键每行的「恢复默认」小图标按钮（↺）。只加新类，不动 .btn 本体。 */
+.btn.icon {
+  padding: 3px 8px; min-width: 28px; line-height: 16px;
+  font-size: 14px; text-align: center;
+}
+
+/* 快捷键录制 */
+.kbd {
+  display: inline-block; min-width: 148px; padding: 5px 10px; border-radius: 4px;
+  border: 1px solid var(--ctl-border); background: var(--ctl);
+  font-family: var(--font-mono); font-size: 12px; text-align: center;
+}
+.kbd.recording { border-color: var(--accent); color: var(--accent-text); }
+.kbd.conflict { border-color: #C42B1C; color: #C42B1C; }
+.conflict-tip { color: #C42B1C; font-size: 12px; font-family: var(--font-small); margin-top: 4px; }
+
+.list { display: flex; flex-direction: column; gap: 6px; }
+.list .item {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px;
+  font-size: 14px; font-family: var(--font);
+}
+/* 名单行：应用名用 UI 字体，进程名才用等宽；中文说明不跟等宽回退走。 */
+.list .item .desc {
+  font-family: var(--font-small); font-size: 12px; line-height: 16px;
+}
+.list .item .process { font-family: var(--font-mono); }
+.list .item .link {
+  font-family: var(--font-mono); font-size: 12px; line-height: 16px;
+}
+/* 路径文本吃满剩余宽度，操作按钮成组靠右相邻（v1.1.8 修复更改按钮偏左） */
+.list .item > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.list .item .btn { flex: none; margin-left: 6px; }
+/* v2.2.0：名单条目单击改名——名字本身变成输入框，不新增任何按钮。 */
+.list .item .label.alias-editable { cursor: text; }
+.list .item .label .alias-input { width: 100%; height: 24px; padding: 0 6px; }
+/* v1.22.0：检测行「已在名单内」标签——贴在应用名右侧，用品牌强调色小胶囊
+   （不抢主标题：只有 12px / 600 字重，底色为强调色的低透明混合）。
+   G5 返工：胶囊统一「固定 18px 高 + flex 双向居中 + Small 光学尺寸 + line-height:1」。
+   列表行已改回 UI 字体，进程名才用等宽；中文不再跟 Consolas 的 CJK 回退走。 */
+.list .item .item-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.list .item .item-title .label {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.list .item .item-title .badge {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  height: 18px;
+  /* 光学居中（按 12px Small 实测）：原始墨迹中心比盒中心低 0.5px；旧样式的“上 0.5”
+     又把它下移 0.25px。改为“下 1 / 上 0”：抵消旧下移，再上移 0.5px，正好回中。 */
+  padding: 0 7px 1px; border-radius: 999px;
+  font-family: var(--font-small); font-size: 12px; font-weight: 600; line-height: 1;
+  white-space: nowrap; text-align: center;
+  color: var(--accent-text);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.list .empty { color: var(--text-2); font-size: 12px; font-family: var(--font-small); }
+
+/* v2.0.0：歌词目录行——拖拽手柄 + 类型标签。
+   G5 返工（用户反馈「⋮⋮ 太小看不清」）：改成 20×22 命中区 + 六点握把。
+   握把用 CSS 画点（2 列 × 3 行），不依赖字体是否带 ⋮ 字形，也不怕字号缩放。 */
+.list .item .drag-handle {
+  flex: none; width: 20px; height: 22px; border-radius: 4px;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: grab; user-select: none; touch-action: none;
+  color: var(--text-2); opacity: .9;
+}
+.list .item .drag-handle::before {
+  content: ""; width: 8px; height: 12px;
+  background-image: radial-gradient(circle at 2px 2px, currentColor 1.3px, transparent 1.45px);
+  background-size: 4px 4px;
+}
+.list .item .drag-handle:hover { opacity: 1; background: var(--nav-hover); }
+.list .item .drag-handle:active { cursor: grabbing; }
+/* 拖拽中：被拖行变淡，插入位置画一条强调色横线（WebView2 里唯一的落点提示） */
+.list .item.dragging { opacity: .55; border-style: dashed; }
+.list .drop-line {
+  flex: none; height: 2px; border-radius: 2px;
+  background: var(--accent); margin: 1px 2px;
+}
+.list .item .dir-tag {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  height: 18px;
+  /* 光学居中（按 12px Small 实测）：原始墨迹中心比盒中心低 0.5px；旧样式的“上 1”
+     把它下移到低 1px，且左 6.5 / 右 7.5 让文字左偏 0.5px。改为“下 1 / 上 0 + 水平 7/7”回中。 */
+  padding: 0 7px 1px; border-radius: 999px;
+  font-family: var(--font-small); font-size: 12px; font-weight: 600; line-height: 1;
+  white-space: nowrap; text-align: center;
+}
+.list .item .dir-tag-local { color: var(--text-2); background: color-mix(in srgb, var(--text-2) 14%, transparent); }
+.list .item .dir-tag-download { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 13%, transparent); }
+
+.link { color: var(--accent-text); cursor: pointer; text-decoration: none; }
+.link:hover { text-decoration: underline; }
+/* v1.21.0：三处路径（数据目录 / 缓存位置 / 歌词默认目录）都走 .path，
+   旧的比例字体路径规则已全部删除，不再需要针对 desc 双类名补链接色。 */
+.about-line { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; padding: 6px 0; }
+.card > .about-line { padding: 6px var(--s4); }
+.card > .about-line + .about-line { border-top: 1px solid var(--border); }
+.about-line .k { color: var(--text-2); min-width: 88px; }
+/* 产品名后的「（安装版）/（便携版）」：次要色、不抢产品名 */
+.about-kind { color: var(--text-2); font-size: 14px; }
+.mono { font-variant-numeric: tabular-nums; }
+.about-value { display: flex; flex: 1; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+/* G5 验收：行尾按钮贴卡片最右，不紧贴链接文字 */
+.about-value .btn { margin-left: auto; }
+.about-status { display: flex; flex: 1; align-items: center; gap: 8px; flex-wrap: wrap; }
+.about-status .btn { margin-left: auto; }
+.about-status-text.strong { color: var(--accent); font-weight: 600; }
+.about-notes { padding: 10px var(--s4) 12px; border-top: 1px solid var(--border); }
+.about-notes-title { margin-bottom: 4px; color: var(--text-2); font-size: 12px; font-family: var(--font-small); }
+.about-notes-body {
+  max-height: 180px; overflow: auto;
+  color: var(--text-2); font-size: 14px; line-height: 22px;
+  white-space: pre-wrap; user-select: text;
+}
+
+#toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(8px);
+  background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 16px; font-size: 14px; line-height: 20px; box-shadow: 0 4px 16px rgba(0,0,0,.16);
+  opacity: 0; pointer-events: none; transition: opacity .16s ease, transform .16s ease;
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<!-- 品牌图标几何：与小组件 / 托盘 / exe 资源**同一份几何**（src/render/icon_geom.rs）。
+     96 单位设计盒；白色满幅圆角底 + 紫→红平滑彩虹渐变。标题栏与左栏都引用这一份，
+     改这里必须同步 icon_geom.rs —— 单测会比对几何与色标。 -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="barline-logo" viewBox="0 0 96 96" data-icon="barline-note">
+      <defs>
+        <linearGradient id="barline-rainbow" gradientUnits="userSpaceOnUse"
+                        x1="4.934" y1="48" x2="91.066" y2="48">
+          <stop offset="0" stop-color="#8B5CF6"/>
+          <stop offset="0.166667" stop-color="#3B82F6"/>
+          <stop offset="0.333333" stop-color="#06B6D4"/>
+          <stop offset="0.5" stop-color="#22C55E"/>
+          <stop offset="0.666667" stop-color="#FACC15"/>
+          <stop offset="0.833333" stop-color="#F97316"/>
+          <stop offset="1" stop-color="#EF4444"/>
+        </linearGradient>
+      </defs>
+      <rect x="0.5" y="0.5" width="95" height="95" rx="20.9" fill="#FFFFFF"
+            stroke="#E5E7EB" stroke-width="1" vector-effect="non-scaling-stroke"/>
+      <!-- 音符整体缩到白底的 72%（四周各留 14%），与运行时 Placement::fit_icon 同口径。
+           几何坐标保持 96 设计盒原值，测试仍可直接比对；视觉内缩只靠这一行 transform。 -->
+      <g fill="url(#barline-rainbow)" transform="translate(13.44 13.44) scale(0.72)">
+        <ellipse cx="18.615" cy="68.11" rx="15.51" ry="11.564" transform="rotate(-45 18.615 68.11)"/>
+        <ellipse cx="67.594" cy="59.04" rx="15.51" ry="11.564" transform="rotate(-45 67.594 59.04)"/>
+        <rect x="29.272" y="13.514" width="3.628" height="54.596" rx="1.814"/>
+        <rect x="77.797" y="0.487" width="3.628" height="58.553" rx="1.814"/>
+        <path d="M29.726 13.879 L81.426 0 L81.426 13.923 L29.726 27.802 Z"/>
+        <rect x="4.934" y="90.6" width="86.132" height="5.4" rx="2.7"/>
+      </g>
+    </symbol>
+  </defs>
+</svg>
+<svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">
+    <!-- 左栏导航图标（v1.18.0 / G3）：统一 16 设计盒、currentColor、1.5 描边。
+         外观 / 关于 / 通用 / 齿轮 / 返回 / 搜索取自 BarWright 同款几何；
+         歌词 / 音量 / 筛选 / 键盘按同一风格新画。 -->
+    <symbol id="ico-music" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6.4 12.2V4.3l5.2-1.1v7.2"/>
+      <circle cx="4.7" cy="12.2" r="1.7"/>
+      <circle cx="9.9" cy="11.1" r="1.7"/>
+    </symbol>
+    <symbol id="ico-volume" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.6 6.3h2.1L7.6 3.6v8.8L4.7 9.7H2.6z"/>
+      <path d="M9.9 6.1a2.6 2.6 0 0 1 0 3.8"/>
+      <path d="M11.7 4.4a5 5 0 0 1 0 7.2"/>
+    </symbol>
+    <symbol id="ico-filter" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.4 3.4h11.2L9.4 8.1v4.1L6.6 13.6V8.1z"/>
+    </symbol>
+    <symbol id="ico-palette" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 2.6a5.4 5.4 0 0 0 0 10.8c.9 0 1.3-.6 1.3-1.2 0-.7-.6-.9-.6-1.5 0-.5.4-.9 1-.9h.9c1.6 0 2.8-1.2 2.8-2.8C13.4 4.4 11 2.6 8 2.6z"/>
+      <circle cx="6.1" cy="6.3" r="0.8" fill="currentColor" stroke="none"/>
+      <circle cx="9.2" cy="5.6" r="0.8" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="ico-keyboard" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="1.8" y="4" width="12.4" height="8" rx="2"/>
+      <path d="M4.2 10.7h7.6"/>
+      <circle cx="4.4" cy="6.5" r="0.55" fill="currentColor" stroke="none"/>
+      <circle cx="6.7" cy="6.5" r="0.55" fill="currentColor" stroke="none"/>
+      <circle cx="9" cy="6.5" r="0.55" fill="currentColor" stroke="none"/>
+      <circle cx="11.3" cy="6.5" r="0.55" fill="currentColor" stroke="none"/>
+      <circle cx="5.5" cy="8.5" r="0.55" fill="currentColor" stroke="none"/>
+      <circle cx="7.8" cy="8.5" r="0.55" fill="currentColor" stroke="none"/>
+      <circle cx="10.1" cy="8.5" r="0.55" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="ico-sliders" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2.4 5.2h11.2M2.4 10.8h11.2"/>
+      <circle cx="6" cy="5.2" r="1.5" fill="currentColor" stroke="none"/>
+      <circle cx="10.4" cy="10.8" r="1.5" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="ico-info" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="8" cy="8" r="5.8"/>
+      <path d="M8 7.4v3.4"/>
+      <circle cx="8" cy="5.3" r="0.85" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="ico-back" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9.8 3.6 5.4 8l4.4 4.4"/>
+    </symbol>
+    <symbol id="ico-search" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="7.1" cy="7.1" r="3.9"/>
+      <path d="m10.1 10.1 3.1 3.1"/>
+    </symbol>
+    <symbol id="ico-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="3"/>
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+    </symbol>
+</svg>
+<div class="app">
+  <header class="titlebar">
+    <div class="titlebar-brand">
+      <svg class="titlebar-logo" viewBox="0 0 96 96"><use href="#barline-logo"/></svg>
+      <span class="titlebar-name" data-i18n="app.name">曲栏 Barline</span>
+      <span class="titlebar-version" id="titlebar-version">—</span>
+      <!-- v1.19.0（需求 8）：有新版本才显示（默认 hidden）。胶囊点击开发布页，
+           按钮走与关于页一致的动作：安装版直接下载安装，便携版打开发布页 -->
+      <div class="titlebar-update" id="titlebar-update" hidden>
+        <span class="update-pill" id="titlebar-update-pill" role="button" tabindex="0">新版本 —</span>
+        <button type="button" class="update-go" id="titlebar-update-btn" data-i18n="update.go">更新</button>
+      </div>
+    </div>
+    <div class="titlebar-drag"></div>
+    <div class="win-controls">
+      <button type="button" class="win-btn" id="win-min" aria-label="最小化">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+             stroke-width="1.3" stroke-linecap="round"><path d="M3.5 8h9"/></svg>
+      </button>
+      <button type="button" class="win-btn" id="win-max" aria-label="最大化">
+        <svg class="ico-max" width="16" height="16" viewBox="0 0 16 16" fill="none"
+             stroke="currentColor" stroke-width="1.3"><rect x="3.5" y="3.5" width="9" height="9" rx="1"/></svg>
+        <svg class="ico-restore" width="16" height="16" viewBox="0 0 16 16" fill="none"
+             stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" hidden>
+          <rect x="3.5" y="5.5" width="7" height="7" rx="1"/>
+          <path d="M6 5.5V3.5h6.5V10h-2"/>
+        </svg>
+      </button>
+      <button type="button" class="win-btn win-btn-close" id="win-close" aria-label="关闭">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+             stroke-width="1.3" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <nav class="rail" aria-label="曲栏导航">
+      <div class="rail-page" id="nav-main">
+        <div class="brand">
+          <svg class="logo" viewBox="0 0 96 96" role="img" aria-label="曲栏">
+            <use href="#barline-logo"/>
+          </svg>
+          <div class="brand-text">
+            <div class="brand-name" data-i18n="app.name">曲栏 Barline</div>
+            <div class="brand-sub" id="brand-version">—</div>
+          </div>
+        </div>
+        <div class="nav">
+          <button type="button" data-group="group-lyrics" class="active"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-music"/></svg></span><span data-i18n="nav.lyrics">歌词</span></button>
+          <button type="button" data-group="group-volume"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-volume"/></svg></span><span data-i18n="nav.volume">音量</span></button>
+          <button type="button" data-group="group-blacklist"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-filter"/></svg></span><span data-i18n="nav.blacklist">媒体筛选</span></button>
+        </div>
+        <div class="rail-foot">
+          <button type="button" class="settings-entry" id="open-settings-page">
+            <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ico-gear"/></svg></span><span data-i18n="nav.settings">设置</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="rail-page" id="nav-settings" hidden>
+        <div class="rail-top">
+          <button type="button" class="settings-entry" id="back-to-main">
+            <span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-back"/></svg></span><span data-i18n="nav.back">返回</span>
+          </button>
+          <label class="settings-search">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-search"/></svg>
+            <input type="text" id="settings-search-input" spellcheck="false" autocomplete="off"
+                   placeholder="搜索设置…" data-i18n-placeholder="settings.search"
+                   data-i18n-aria="settings.search" aria-label="搜索设置">
+          </label>
+        </div>
+        <div class="nav">
+          <button type="button" data-group="group-general"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-sliders"/></svg></span><span data-i18n="nav.general">通用</span></button>
+          <button type="button" data-group="group-appearance"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-palette"/></svg></span><span data-i18n="nav.appearance">外观</span></button>
+          <button type="button" data-group="group-hotkeys"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-keyboard"/></svg></span><span data-i18n="nav.hotkeys">快捷键</span></button>
+          <button type="button" data-group="group-about"><span class="ico"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><use href="#ico-info"/></svg></span><span data-i18n="nav.about">关于</span></button>
+          <div class="nav-empty" id="settings-search-empty-nav" data-i18n="settings.search.empty" hidden>没有匹配的设置</div>
+        </div>
+      </div>
+    </nav>
+
+    <main>
+    <div class="search-empty" id="settings-search-empty" data-i18n="settings.search.empty" hidden>没有匹配的设置。</div>
+    <!-- ==================== 外观 ==================== -->
+    <section id="group-appearance">
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 data-i18n="nav.appearance">外观</h1>
+          <p class="sub" data-i18n="appearance.sub">窗口主题，以及小组件的背景、缩放与显示位置。</p>
+        </div>
+        <button type="button" class="btn" data-reset="group-appearance">
+          <span data-i18n="common.reset">恢复默认设置</span>
+        </button>
+      </div>
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" id="theme-section-label" data-i18n="appearance.group.theme" data-i18n-title="appearance.theme.desc">主题</h2></div>
+        <div class="card">
+        <div class="theme-grid" role="group" aria-labelledby="theme-section-label">
+          <button type="button" class="theme-tile" data-theme-choice="follow" aria-pressed="true">
+            <span class="theme-preview" aria-hidden="true"></span>
+            <span class="theme-name" data-i18n="appearance.theme.follow">跟随系统</span>
+          </button>
+          <button type="button" class="theme-tile" data-theme-choice="light" aria-pressed="false">
+            <span class="theme-preview" aria-hidden="true"></span>
+            <span class="theme-name" data-i18n="appearance.theme.light">浅色</span>
+          </button>
+          <button type="button" class="theme-tile" data-theme-choice="dark" aria-pressed="false">
+            <span class="theme-preview" aria-hidden="true"></span>
+            <span class="theme-name" data-i18n="appearance.theme.dark">深色</span>
+          </button>
+          <button type="button" class="theme-tile" data-theme-choice="custom" aria-pressed="false">
+            <span class="theme-preview" data-accent-dot="orange" aria-hidden="true"></span>
+            <span class="theme-name" data-i18n="appearance.theme.custom">自定义</span>
+          </button>
+        </div>
+        <div class="row">
+          <div class="label" id="accent-label" data-i18n="appearance.accent">主题色</div>
+          <div class="right">
+            <div class="accent-picker" id="accent-picker" role="group" aria-labelledby="accent-label" aria-disabled="true">
+              <button type="button" class="accent-swatch" data-accent="orange" data-i18n-aria="appearance.accent.orange" data-i18n-title="appearance.accent.orange" aria-pressed="true" disabled></button>
+              <button type="button" class="accent-swatch" data-accent="pink" data-i18n-aria="appearance.accent.pink" data-i18n-title="appearance.accent.pink" aria-pressed="false" disabled></button>
+              <button type="button" class="accent-swatch" data-accent="green" data-i18n-aria="appearance.accent.green" data-i18n-title="appearance.accent.green" aria-pressed="false" disabled></button>
+              <button type="button" class="accent-swatch" data-accent="blue" data-i18n-aria="appearance.accent.blue" data-i18n-title="appearance.accent.blue" aria-pressed="false" disabled></button>
+              <button type="button" class="accent-swatch" data-accent="purple" data-i18n-aria="appearance.accent.purple" data-i18n-title="appearance.accent.purple" aria-pressed="false" disabled></button>
+            </div>
+          </div>
+        </div>
+      </div>
+      </div>
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="appearance.group.widget">小组件背景</h2></div>
+        <div class="card">
+        <div class="row">
+          <div class="label" data-i18n="appearance.bg.idle">常规背景</div>
+          <div class="right"><div class="seg" data-seg="bg-idle-mode" role="radiogroup" aria-label="常规背景">
+            <button type="button" role="radio" aria-checked="true" data-value="transparent" data-i18n="appearance.bg.transparent">透明</button>
+            <button type="button" role="radio" aria-checked="false" data-value="translucent" data-i18n="appearance.bg.translucent">半透明</button>
+          </div></div>
+        </div>
+        <div class="row">
+          <div class="label" data-i18n="appearance.bg.idle.alpha">常规不透明度</div>
+          <div class="right">
+            <input type="range" id="bg-idle-alpha" class="slider" min="1" max="100" step="1">
+            <span class="value mono" id="idle-alpha-val">50%</span>
+          </div>
+        </div>
+        <div class="row">
+          <div class="label" data-i18n="appearance.bg.hover">悬停背景</div>
+          <div class="right"><div class="seg" data-seg="bg-mode" role="radiogroup" aria-label="悬停背景">
+            <button type="button" role="radio" aria-checked="true" data-value="transparent" data-i18n="appearance.bg.transparent">透明</button>
+            <button type="button" role="radio" aria-checked="false" data-value="translucent" data-i18n="appearance.bg.translucent">半透明</button>
+          </div></div>
+        </div>
+        <div class="row">
+          <div class="label" data-i18n="appearance.bg.hover.alpha">悬停不透明度</div>
+          <div class="right">
+            <input type="range" id="bg-hover-alpha" class="slider" min="1" max="100" step="1">
+            <span class="value mono" id="hover-alpha-val">70%</span>
+          </div>
+        </div>
+        <div class="row">
+          <div class="label" data-i18n="appearance.monitor">显示显示器</div>
+          <div class="right"><select id="monitor"><option value="0" data-i18n="appearance.monitor.primary">主显示器</option></select></div>
+        </div>
+      </div>
+      </div>
+    </section>
+
+    <!-- ==================== 歌词 ==================== -->
+    <section id="group-lyrics" class="active">
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 data-i18n="nav.lyrics">歌词</h1>
+          <p class="sub" data-i18n="lyrics.sub">优先使用已缓存的歌词，其次本地 .lrc 与在线歌词；顺序可在下方切换。</p>
+        </div>
+        <button type="button" class="btn" data-reset="group-lyrics">
+          <span data-i18n="common.reset">恢复默认设置</span>
+        </button>
+      </div>
+      <!-- v1.21.0（G4）：总开关独立成组（与媒体筛选同款），下面的「歌词显示」只留依赖项 -->
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="common.master">总开关</h2></div>
+        <div class="card">
+        <div class="row">
+          <div><div class="label" data-i18n="lyrics.enabled">显示歌词</div></div>
+          <div class="right"><label class="switch"><input type="checkbox" id="lyrics-enabled"><span class="track"></span><span class="knob"></span></label></div>
+        </div>
+        </div>
+      </div>
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="lyrics.group.display">歌词显示</h2></div>
+        <div class="card">
+        <div class="row" data-dep="lyrics">
+          <div class="label" data-i18n="lyrics.sweep">卡拉OK式歌词</div>
+          <div class="right"><label class="switch"><input type="checkbox" id="lyrics-sweep"><span class="track"></span><span class="knob"></span></label></div>
+        </div>
+        <div class="row" data-dep="lyrics">
+          <div><div class="label" data-i18n="lyrics.online">在线歌词</div>
+            <div class="desc" data-i18n="lyrics.online.desc">lrclib 与网易云音乐并发查询，谁先返回可用结果用谁；8 秒内必有结论。</div></div>
+          <div class="right"><label class="switch"><input type="checkbox" id="lyrics-online"><span class="track"></span><span class="knob"></span></label></div>
+        </div>
+        <div class="row" data-dep="lyrics">
+          <div><div class="label" data-i18n="lyrics.writeback">自动下载歌词</div>
+            <div class="desc lyrics-writeback-desc" data-i18n="lyrics.writeback.desc">只新建、不覆盖已有文件；保存到下方「歌词目录」的下载目录：{path}。</div></div>
+          <div class="right"><label class="switch"><input type="checkbox" id="lyrics-writeback"><span class="track"></span><span class="knob"></span></label></div>
+        </div>
+        <div class="row" data-dep="lyrics">
+          <div><div class="label" data-i18n="lyrics.read_order">歌词读取顺序</div>
+            <div class="desc" data-i18n="lyrics.read_order.desc">缓存优先：先读内存/磁盘缓存；本地优先：先按下方歌词目录顺序查找。</div></div>
+          <div class="right"><div class="seg" data-seg="lyrics-read-order" role="radiogroup" data-i18n-aria="lyrics.read_order">
+            <button type="button" role="radio" aria-checked="true" data-value="cache" data-i18n="lyrics.read_order.cache">缓存歌词优先</button>
+            <button type="button" role="radio" aria-checked="false" data-value="local" data-i18n="lyrics.read_order.local">本地歌词优先</button>
+          </div></div>
+        </div>
+        </div>
+      </div>
+      <div class="group" data-dep="lyrics">
+        <div class="group-head">
+          <h2 class="group-title" data-i18n="lyrics.dirs" data-i18n-title="lyrics.dirs.desc">歌词目录</h2>
+          <div class="group-actions"><button class="btn compact" id="dir-add" data-i18n="lyrics.dirs.add">添加</button></div>
+        </div>
+        <div class="card" id="lyrics-dirs-card">
+          <!-- v2.0.0：两类目录混排，顺序 = 搜索优先级。
+               「本地」只读（程序绝不写入）；「下载」唯一，放本软件下载的歌词。
+               路径与类型全部由 Rust 下发（state.lyricsDirs），JS 不拼路径。 -->
+          <div class="list" id="dirs"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 音量 ==================== -->
+    <section id="group-volume">
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 data-i18n="nav.volume">音量</h1>
+          <p class="sub" data-i18n="volume.sub">滚轮在小组件上滚动即可调音量。</p>
+        </div>
+        <button type="button" class="btn" data-reset="group-volume">
+          <span data-i18n="common.reset">恢复默认设置</span>
+        </button>
+      </div>
+      <!-- v1.21.0（G4）：总开关独立成组（与媒体筛选同款） -->
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="common.master">总开关</h2></div>
+        <div class="card">
+        <div class="row">
+          <div><div class="label" data-i18n="volume.wheel">音量调节</div></div>
+          <div class="right"><label class="switch"><input type="checkbox" id="wheel-enabled"><span class="track"></span><span class="knob"></span></label></div>
+        </div>
+        </div>
+      </div>
+      <div class="group" data-dep="volume">
+        <div class="group-head"><h2 class="group-title" data-i18n="volume.group">滚轮与步进</h2></div>
+        <div class="card">
+        <div class="row">
+          <div><div class="label" data-i18n="volume.scope">调节范围</div>
+            <div class="desc" data-i18n="volume.scope.desc">系统音量会改变整机音量；当前播放器只改正在发声的那个应用。</div></div>
+          <div class="right"><div class="seg" data-seg="volume-scope" role="radiogroup" aria-label="调节范围">
+            <button type="button" role="radio" aria-checked="true" data-value="system" data-i18n="volume.scope.system">系统音量</button>
+            <button type="button" role="radio" aria-checked="false" data-value="current_player" data-i18n="volume.scope.current">当前播放器</button>
+          </div></div>
+        </div>
+        <div class="row">
+          <div><div class="label" data-i18n="volume.step">每次步进</div></div>
+          <div class="right"><div class="seg" data-seg="volume-step" role="radiogroup" aria-label="每次步进">
+            <button type="button" role="radio" aria-checked="false" data-value="0.01">1%</button>
+            <button type="button" role="radio" aria-checked="false" data-value="0.02">2%</button>
+            <button type="button" role="radio" aria-checked="true" data-value="0.05">5%</button>
+            <button type="button" role="radio" aria-checked="false" data-value="0.1">10%</button>
+          </div></div>
+        </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 媒体筛选（v1.9.0 / G7 黑名单 + v1.12.0 白名单 + v1.13.0 模式切换）
+         语义：`media.mode` 二选一，**一次只有一种生效**，另一份名单原样保留但不参与
+         判定。两档下「空名单」都是放行全部，所以**切换本身永不会让小组件消失**——
+         只有往白名单里加条目才收窄范围。
+         纪律：不新增任何 CSS 类（P0-03）——切换控件复用 .btn / .btn.primary（当前项
+         高亮），灰态用 .dimmed、危险按钮用 .btn.danger、等宽行用 .list .item；
+         #filter-title 刻意不带 data-i18n（动态文本会被 render() 的 [data-i18n]
+         循环打回模板串，先例 #lyrics-cache-usage）。
+         分区 id 仍是 `group-blacklist`：它是导航常量（Rust `SETTINGS_SECTIONS` /
+         前端 activateNav）的锚点，改 id 只会引入「存了旧 id → 打开空白页」的风险。 -->
+    <section id="group-blacklist">
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 data-i18n="nav.blacklist">媒体筛选</h1>
+          <p class="sub" data-i18n="filter.sub">一次只用一种筛选方式。另一份名单会原样保留，但不参与判定。</p>
+        </div>
+        <button type="button" class="btn" data-reset="group-blacklist">
+          <span data-i18n="common.reset">恢复默认设置</span>
+        </button>
+      </div>
+
+      <!-- v1.21.0（G2）：总开关。默认关闭；关闭时本页只有它能点，其余全部置灰禁用。 -->
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="common.master">总开关</h2></div>
+        <div class="card">
+          <div class="row">
+            <div><div class="label" data-i18n="filter.enabled">媒体筛选</div></div>
+            <div class="right"><label class="switch"><input type="checkbox" id="filter-enabled"><span class="track"></span><span class="knob"></span></label></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- v1.21.0（G5）：筛选方式 / 名单 / 检测到的应用 三卡合一。
+           一张卡里分三段，段标题（.sec-head）+ 段间分隔线（.sec + .sec），
+           不再各占一个 .group。 -->
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="filter.group.settings">筛选设置</h2></div>
+        <div class="card" id="filter-card">
+          <div class="sec" id="filter-mode-card">
+            <div class="sec-head" data-i18n="filter.group.mode">筛选方式</div>
+            <div class="row">
+              <div>
+                <div class="label" data-i18n="filter.mode.current">使用名单</div>
+              </div>
+              <div class="right">
+                <div class="seg" id="filter-mode-seg" role="radiogroup" aria-label="筛选方式">
+                  <button type="button" role="radio" aria-checked="true" data-mode="blacklist" data-i18n="filter.mode.blacklist">黑名单</button>
+                  <button type="button" role="radio" aria-checked="false" data-mode="whitelist" data-i18n="filter.mode.whitelist">白名单</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sec" id="filter-list-card">
+            <div class="sec-head">
+              <span id="filter-title">黑名单</span>
+              <div class="group-actions">
+                <button class="btn compact danger" id="filter-clear" data-i18n="filter.clear">清空</button>
+              </div>
+            </div>
+            <div class="list" id="filter-items"></div>
+          </div>
+
+          <div class="sec" id="detected-card">
+            <div class="sec-head">
+              <span data-i18n="blacklist.detected.title">检测到的应用</span>
+              <div class="group-actions">
+                <span class="desc" id="detected-at">尚未检测</span>
+                <button class="btn compact" id="detected-refresh" data-i18n="blacklist.detected.refresh">刷新</button>
+              </div>
+            </div>
+            <div class="list" id="detected-items"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 快捷键 ==================== -->
+    <section id="group-hotkeys">
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 data-i18n="nav.hotkeys">快捷键</h1>
+          <p class="sub" data-i18n="hotkeys.sub">在任意前台应用下生效；点「更改」后按下组合键即可改绑。</p>
+        </div>
+        <button type="button" class="btn" data-reset="group-hotkeys">
+          <span data-i18n="common.reset">恢复默认设置</span>
+        </button>
+      </div>
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="common.master">总开关</h2></div>
+        <div class="card">
+          <div class="row">
+            <div class="label" data-i18n="hotkeys.enabled">全局快捷键</div>
+            <div class="right"><label class="switch"><input type="checkbox" id="hotkeys-enabled"><span class="track"></span><span class="knob"></span></label></div>
+          </div>
+        </div>
+      </div>
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="hotkeys.list">按键绑定</h2></div>
+        <div class="card">
+          <div id="hotkey-rows"></div>
+          <div class="desc" data-i18n="hotkeys.hint">冲突项会标红，但不会生效。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 通用 ==================== -->
+    <section id="group-general">
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 data-i18n="nav.general">通用</h1>
+          <p class="sub" data-i18n="general.sub">开机自启动、语言与显示开关。</p>
+        </div>
+        <button type="button" class="btn" data-reset="group-general">
+          <span data-i18n="common.reset">恢复默认设置</span>
+        </button>
+      </div>
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="general.group">启动与显示</h2></div>
+        <div class="card">
+        <div class="row">
+          <div class="label" data-i18n="general.autostart">开机自启动</div>
+          <div class="right"><label class="switch"><input type="checkbox" id="autostart"><span class="track"></span><span class="knob"></span></label></div>
+        </div>
+        <div class="row">
+          <div><div class="label" data-i18n="general.start_minimized">启动时最小化</div>
+            <div class="desc" data-i18n="general.start_minimized.desc">只在开机自启动时生效；手动启动不受影响。</div></div>
+          <div class="right"><label class="switch"><input type="checkbox" id="start-minimized"><span class="track"></span><span class="knob"></span></label></div>
+        </div>
+        <div class="row">
+          <div class="label" data-i18n="general.close_action">关闭窗口时</div>
+          <div class="right"><div class="seg" data-seg="close-action" role="radiogroup" aria-label="关闭窗口时">
+            <button type="button" role="radio" aria-checked="true" tabindex="0" data-value="hide" data-i18n="general.close_action.hide">隐藏到托盘</button>
+            <button type="button" role="radio" aria-checked="false" tabindex="-1" data-value="quit" data-i18n="general.close_action.quit">退出程序</button>
+          </div></div>
+        </div>
+        <div class="row">
+          <div class="label" data-i18n="general.language">界面语言</div>
+          <div class="right"><div class="seg" data-seg="language" role="radiogroup" aria-label="界面语言">
+            <button type="button" role="radio" aria-checked="true" data-value="system" data-i18n="general.lang.system">跟随系统</button>
+            <button type="button" role="radio" aria-checked="false" data-value="zh">中文</button>
+            <button type="button" role="radio" aria-checked="false" data-value="en">English</button>
+          </div></div>
+        </div>
+        <div class="row">
+          <div class="label" data-i18n="general.tray_single_click">左键单击托盘图标</div>
+          <div class="right"><div class="seg" data-seg="tray-single-click" role="radiogroup" aria-label="左键单击托盘图标">
+            <button type="button" role="radio" aria-checked="true" tabindex="0" data-value="none" data-i18n="general.click.none">无操作</button>
+            <button type="button" role="radio" aria-checked="false" tabindex="-1" data-value="open_app" data-i18n="general.click.open_app">打开软件界面</button>
+          </div></div>
+        </div>
+        <div class="row">
+          <div class="label" data-i18n="general.tray_double_click">左键双击托盘图标</div>
+          <div class="right"><div class="seg" data-seg="tray-double-click" role="radiogroup" aria-label="左键双击托盘图标">
+            <button type="button" role="radio" aria-checked="true" tabindex="0" data-value="none" data-i18n="general.click.none">无操作</button>
+            <button type="button" role="radio" aria-checked="false" tabindex="-1" data-value="open_app" data-i18n="general.click.open_app">打开软件界面</button>
+          </div></div>
+        </div>
+        <div class="row">
+          <div class="label" data-i18n="general.widget_double_click">左键双击小组件</div>
+          <div class="right"><div class="seg" data-seg="widget-double-click" role="radiogroup" aria-label="左键双击小组件">
+            <button type="button" role="radio" aria-checked="true" tabindex="0" data-value="none" data-i18n="general.click.none">无操作</button>
+            <button type="button" role="radio" aria-checked="false" tabindex="-1" data-value="open_app" data-i18n="general.click.open_app">打开软件界面</button>
+          </div></div>
+        </div>
+        </div>
+      </div>
+      <!-- v1.19.0（需求 9/10）：存储独立成组——「数据目录」卡里下方是歌词磁盘缓存
+           （同属一类东西：可清可删的本地文件），路径都由 Rust 下发，JS 不拼路径 -->
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="general.group.storage">数据与缓存</h2></div>
+        <div class="card">
+        <div class="row">
+          <div class="field-main">
+            <div class="label" data-i18n="storage.dir">数据目录</div>
+            <!-- v1.21.0（G3）：与下方「缓存占用」路径共用 .path —— 等宽、强调色、单行省略、悬停看全路径 -->
+            <button type="button" class="path" id="storage-dir" title="">—</button>
+            <div class="desc" data-i18n="storage.dir.desc">默认在程序同级 data 文件夹；更改后重启生效，点路径打开目录。</div>
+          </div>
+          <div class="right">
+            <button class="btn" id="storage-browse" data-i18n="storage.browse">更改…</button>
+            <button class="btn" id="storage-reset" data-i18n="storage.reset">恢复默认</button>
+          </div>
+        </div>
+        <div class="row">
+          <!-- v2.4.0：原「歌词磁盘缓存」「缓存位置」合并为「缓存占用」：
+               路径仍可点击打开；右侧只留「清空」，确认走应用内居中弹窗。
+               锚点 id 全保留（#lyrics-cache-dir / -usage / -clear），JS 只删了打开按钮。 -->
+          <div class="field-main">
+            <div class="label" data-i18n="lyrics.cache">缓存占用</div>
+            <button type="button" class="path" id="lyrics-cache-dir" title="">—</button>
+            <div class="desc" id="lyrics-cache-usage">—</div>
+            <div class="desc" data-i18n="lyrics.cache.detail">存的是命中歌曲的歌词和「查不到」记录；单条 30 天过期，总量超过 5 MB 时自动清理最旧的。</div>
+          </div>
+          <div class="right">
+            <button class="btn danger" id="lyrics-cache-clear" data-i18n="lyrics.cache.clear">清空</button>
+          </div>
+        </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 关于 ==================== -->
+    <section id="group-about">
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 data-i18n="nav.about">关于</h1>
+          <p class="sub" data-i18n="about.sub">曲栏 Barline —— Windows 11 任务栏媒体播控小组件。</p>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="about.group.info">版本与作者</h2></div>
+        <div class="card">
+          <div class="about-line"><span class="k" data-i18n="about.product">产品</span><span data-i18n="about.product.name">曲栏 Barline</span><span class="about-kind" id="about-product-kind"></span></div>
+          <div class="about-line"><span class="k" data-i18n="about.version">版本</span><span class="mono" id="about-version">—</span></div>
+          <div class="about-line"><span class="k" data-i18n="about.author">作者</span><span>毅One</span></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="about.group.repo">仓库与许可</h2></div>
+        <div class="card">
+          <div class="about-line">
+            <span class="k" data-i18n="about.repo">GitHub 仓库</span>
+            <span class="about-value">
+              <span class="link" id="open-repo">github.com/Yi-One1/Barline</span>
+              <button type="button" class="btn compact" id="open-repo-btn" data-i18n="about.openRepo">打开仓库</button>
+            </span>
+          </div>
+          <div class="about-line">
+            <span class="k" data-i18n="about.issues">问题反馈</span>
+            <span class="about-value">
+              <span class="link" id="open-issues">github.com/Yi-One1/Barline/issues</span>
+              <button type="button" class="btn compact" id="open-issues-btn" data-i18n="about.openIssues">问题反馈</button>
+            </span>
+          </div>
+          <div class="about-line"><span class="k" data-i18n="about.license">许可</span><span>MIT License</span></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="about.group.lyrics">歌词来源</h2></div>
+        <div class="card">
+          <div class="about-line"><span class="k">lrclib</span><span class="link" id="open-lrclib">lrclib.net</span></div>
+          <div class="about-line"><span class="k" data-i18n="about.lyrics.netease">网易云音乐</span><span class="link" id="open-netease">music.163.com</span></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <div class="group-head"><h2 class="group-title" data-i18n="about.group.update">更新</h2></div>
+        <div class="card">
+          <div class="about-line">
+            <span class="k" data-i18n="about.update.status">状态</span>
+            <span class="about-status">
+              <span class="about-status-text" id="update-status">尚未检查。</span>
+              <button type="button" class="btn compact" id="check-update">检查更新</button>
+            </span>
+          </div>
+          <div class="about-notes" id="update-notes" hidden>
+            <div class="about-notes-title" data-i18n="update.notes">更新内容</div>
+            <div class="about-notes-body" id="update-notes-body"></div>
+          </div>
+        </div>
+      </div>
+
+      </div>
+    </section>
+    </main>
+  </div>
+</div>
+<div id="toast"></div>
+
+<!-- G4：每节「恢复默认设置」确认（共用一个大确认框） -->
+<div class="modal-backdrop" id="reset-confirm" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="reset-confirm-title">
+    <h2 class="modal-title" id="reset-confirm-title"></h2>
+    <p class="modal-text" id="reset-confirm-message"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="reset-cancel" data-i18n="common.cancel">取消</button>
+      <button type="button" class="btn danger" id="reset-ok" data-i18n="common.reset.confirm">恢复默认</button>
+    </div>
+  </div>
+</div>
+
+<!-- G3：把「关闭窗口时」改成退出程序前的二次确认（取消时连分段控件都不动） -->
+<div class="modal-backdrop" id="quit-confirm" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="quit-confirm-title">
+    <h2 class="modal-title" id="quit-confirm-title" data-i18n="quit.confirm.title"></h2>
+    <p class="modal-text" id="quit-confirm-message" data-i18n="quit.confirm.message"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="quit-cancel" data-i18n="common.cancel">取消</button>
+      <button type="button" class="btn danger" id="quit-ok" data-i18n="quit.confirm.ok">仍然退出</button>
+    </div>
+  </div>
+</div>
+
+<!-- v2.4.0：清空缓存确认。走应用内居中弹窗——window.confirm 会贴在
+     WebView 顶部，不像软件自己的二次确认框。 -->
+<div class="modal-backdrop" id="lyrics-cache-confirm" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="lyrics-cache-confirm-title">
+    <h2 class="modal-title" id="lyrics-cache-confirm-title" data-i18n="lyrics.cache.clear.title"></h2>
+    <p class="modal-text" id="lyrics-cache-confirm-message" data-i18n="lyrics.cache.clear.confirm"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn" id="lyrics-cache-cancel" data-i18n="common.cancel">取消</button>
+      <button type="button" class="btn danger" id="lyrics-cache-ok" data-i18n="lyrics.cache.clear">清空</button>
+    </div>
+  </div>
+</div>
+
+<!-- v2.4.0：窗口缩放热区。WebView2 覆盖整个客户区，父窗口收不到边缘命中；
+     与标题栏拖动同一条路：页面 mousedown → Rust 原生缩放循环。 -->
+<div class="win-resize" data-edge="top-left"></div>
+<div class="win-resize" data-edge="top"></div>
+<div class="win-resize" data-edge="top-right"></div>
+<div class="win-resize" data-edge="left"></div>
+<div class="win-resize" data-edge="right"></div>
+<div class="win-resize" data-edge="bottom-left"></div>
+<div class="win-resize" data-edge="bottom"></div>
+<div class="win-resize" data-edge="bottom-right"></div>
+
+<script>
+/* ============================================================
+   协议：{type:"state"|"toast"} ← Rust；{type:"set"|"action"|"record"} → Rust
+   ============================================================ */
+const I18N = {
+  zh: {
+    "app.name": "曲栏 Barline",
+    "nav.appearance": "外观", "nav.lyrics": "歌词", "nav.volume": "音量",
+    "nav.hotkeys": "快捷键", "nav.general": "通用", "nav.about": "关于",
+    "nav.settings": "设置", "nav.back": "返回",
+    "settings.search": "搜索设置…",
+    "settings.search.empty": "没有匹配的设置",
+    "common.master": "总开关",
+    "common.reset": "恢复默认设置", "common.cancel": "取消", "common.reset.confirm": "恢复默认",
+    "reset.title": "恢复「{section}」默认设置？",
+    "reset.msg.default": "只重置这一节，其它设置不受影响；恢复后立即生效。",
+    "reset.msg.appearance": "会恢复小组件背景、透明度与显示位置，以及本窗口的主题和强调色。",
+    "reset.msg.lyrics": "会清空已添加的本地歌词目录，并恢复歌词开关与在线歌词选项。",
+    "reset.msg.blacklist": "会清空黑名单与白名单，并把筛选方式恢复为黑名单；检测到的应用缓存保留。",
+    "reset.msg.hotkeys": "会恢复全部默认按键，并立即重新注册。",
+    "reset.msg.general": "会恢复开机自启动、界面语言、托盘与小组件点击行为、关闭窗口行为；数据目录不变。",
+    "quit.confirm.title": "关闭窗口时退出程序？",
+    "quit.confirm.message": "设置后点窗口右上角的 × 或按 Esc 会直接退出程序（托盘图标也会消失）。",
+    "quit.confirm.ok": "仍然退出",
+    "appearance.sub": "窗口主题，以及小组件的背景、缩放与显示位置。",
+    "appearance.theme": "窗口主题",
+    "appearance.theme.desc": "只影响设置窗口；任务栏小组件仍跟随壁纸。",
+    "appearance.group.theme": "主题",
+    "appearance.group.widget": "小组件背景",
+    "appearance.theme.follow": "跟随系统",
+    "appearance.theme.light": "浅色",
+    "appearance.theme.dark": "深色",
+    "appearance.theme.custom": "自定义",
+    "appearance.accent": "主题色",
+    "appearance.accent.orange": "橙色",
+    "appearance.accent.pink": "粉色",
+    "appearance.accent.green": "绿色",
+    "appearance.accent.blue": "蓝色",
+    "appearance.accent.purple": "紫色",
+    "appearance.bg.hover": "悬停背景",
+    "appearance.bg.hover.alpha": "悬停不透明度",
+    "appearance.bg.idle": "常规背景",
+    "appearance.bg.idle.alpha": "常规不透明度",
+    "appearance.bg.translucent": "半透明", "appearance.bg.transparent": "透明",
+    "appearance.monitor": "显示显示器",
+    "appearance.monitor.primary": "主显示器",
+    "lyrics.sub": "缓存歌词与本地 .lrc 的先后可在下方切换；在线歌词只在前两者都没有时使用。",
+    "lyrics.enabled": "显示歌词",
+    "lyrics.group.display": "歌词显示",
+    "lyrics.sweep": "卡拉OK式歌词",
+    "storage.dir": "数据目录", "storage.dir.desc": "默认在程序同级 data 文件夹；更改后重启生效，点路径打开目录。",
+    "storage.browse": "更改", "storage.reset": "恢复默认", "storage.pending": "重启后生效",
+    "lyrics.online": "在线歌词", "lyrics.online.desc": "lrclib 与网易云音乐并发查询，谁先返回可用结果用谁；8 秒内必有结论。",
+    "lyrics.writeback": "自动下载歌词", "lyrics.writeback.desc": "只新建、不覆盖已有文件；保存到下方「歌词目录」的下载目录：{path}。",
+    "lyrics.read_order": "歌词读取顺序", "lyrics.read_order.desc": "缓存优先：先读内存/磁盘缓存；本地优先：先按下方歌词目录顺序查找。",
+    "lyrics.read_order.cache": "缓存歌词优先", "lyrics.read_order.local": "本地歌词优先",
+    "lyrics.cache": "缓存占用",
+    "lyrics.cache.clear": "清空",
+    "lyrics.cache.clear.title": "清空歌词缓存？",
+    "lyrics.cache.clear.confirm": "已缓存的歌词和「查不到」的记录都会删除，之后播放会重新联网查找。你自己保存的 .lrc 文件不受影响。",
+    "lyrics.cache.usage": "当前占用 {size} · {files} 个文件", "lyrics.cache.usage.more": "当前占用 {size} · {files}+ 个文件",
+    "lyrics.cache.scanning": "统计中…",
+    "lyrics.cache.detail": "存的是命中歌曲的歌词和「查不到」记录；单条 30 天过期，总量超过 5 MB 时自动清理最旧的。",
+    "lyrics.dirs": "歌词目录", "lyrics.dirs.add": "添加", "lyrics.dirs.change": "更改", "lyrics.dirs.desc": "顺序即搜索优先级：本地目录只读，下载目录存本软件下载的歌词。点击路径可打开目录。", "lyrics.dirs.empty": "还没有添加目录",
+    "lyrics.dirs.local": "本地", "lyrics.dirs.local.desc": "你自己的歌词目录，程序只读取，绝不写入",
+    "lyrics.dirs.download": "下载", "lyrics.dirs.download.desc": "本软件下载的歌词存放处（全局唯一）",
+    "lyrics.dirs.reset": "恢复默认", "lyrics.dirs.drag": "按住拖动调整顺序",
+    "nav.blacklist": "媒体筛选",
+    "filter.sub": "一次只用一种筛选方式：选哪一档，就只有那一份名单参与判定。另一份会原样保留，切回来还在。",
+    "filter.mode": "筛选方式",
+    "filter.group.settings": "筛选设置",
+    "filter.group.mode": "筛选方式",
+    "filter.mode.current": "使用名单",
+    "filter.mode.blacklist": "黑名单", "filter.mode.whitelist": "白名单",
+    "filter.title.blacklist": "黑名单（{n}）", "filter.title.blacklist.empty": "黑名单",
+    "filter.title.whitelist": "白名单（{n}）", "filter.title.whitelist.empty": "白名单",
+    "filter.empty.blacklist": "黑名单为空 —— 所有应用都会被接管。",
+    "filter.empty.whitelist": "白名单为空 —— 不接管任何应用，小组件显示空态。",
+    "filter.clear": "清空",
+    "filter.alias.hint": "单击改名",
+    "filter.clear.confirm": "清空当前这份名单？另一份名单不受影响。",
+    "filter.detected.toWhitelist": "加入白名单", "filter.detected.toBlacklist": "加入黑名单",
+    "filter.detected.inList": "已在名单内",
+    "filter.detected.already.tip": "已经在当前名单里了。要换到另一份，先切换筛选方式。",
+    "filter.enabled": "媒体筛选",
+    "blacklist.remove": "移除",
+    "blacklist.detected.title": "检测到的应用", "blacklist.detected.at": "上次检测：", "blacklist.detected.never": "尚未检测",
+    "blacklist.detected.refresh": "刷新", "blacklist.detected.empty": "未检测到正在播放的应用。",
+    "blacklist.detected.unparsed": "无法解析进程名",
+    "blacklist.detected.unparsed.title": "无法识别进程名，不能加入名单",
+    "blacklist.detected.unverified": "进程名未能验证（可能不是真实文件名，但加入后仍会按此匹配）",
+    "blacklist.detected.unknown": "未知应用",
+    "volume.sub": "滚轮在小组件上滚动即可调音量。",
+    "volume.group": "滚轮与步进",
+    "volume.wheel": "音量调节",
+    "volume.scope": "调节范围", "volume.scope.desc": "系统音量会改变整机音量；当前播放器只改正在发声的那个应用。",
+    "volume.scope.system": "系统音量", "volume.scope.current": "当前播放器",
+    "volume.step": "每次步进",
+    "hotkeys.sub": "在任意前台应用下生效；点「更改」后按下组合键即可改绑。",
+    "hotkeys.enabled": "全局快捷键", "hotkeys.list": "按键绑定",
+    "hotkeys.hint": "冲突项会标红，但不会生效。",
+    "hotkeys.record": "更改", "hotkeys.recording": "请按组合键…",
+    "hotkeys.reset_one": "恢复默认",
+    "hotkeys.conflict": "被其它程序占用",
+    "hk.play_pause": "播放 / 暂停", "hk.prev": "上一首", "hk.next": "下一首",
+    "hk.toggle_lyrics": "歌词开关", "hk.mute": "静音",
+    "general.sub": "开机自启动、启动时最小化、关闭行为、语言与点击行为。",
+    "general.group": "启动与显示", "general.group.storage": "数据与缓存",
+    "general.autostart": "开机自启动",
+    "general.start_minimized": "启动时最小化",
+    "general.start_minimized.desc": "只在开机自启动时生效；手动启动不受影响。",
+    "general.close_action": "关闭窗口时",
+    "general.close_action.hide": "隐藏到托盘",
+    "general.close_action.quit": "退出程序",
+    "general.language": "界面语言", "general.lang.system": "跟随系统",
+    "general.tray_single_click": "左键单击托盘图标",
+    "general.tray_double_click": "左键双击托盘图标",
+    "general.widget_double_click": "左键双击小组件",
+    "general.click.none": "无操作",
+    "general.click.open_app": "打开软件界面",
+    "about.sub": "曲栏 Barline —— Windows 11 任务栏媒体播控小组件。",
+    "about.product": "产品", "about.product.name": "曲栏 Barline",
+    "about.product.kind.installed": "（安装版）", "about.product.kind.portable": "（便携版）",
+    "about.version": "版本", "about.author": "作者",
+    "about.group.info": "版本与作者",
+    "about.group.repo": "仓库与许可",
+    "about.repo": "GitHub 仓库", "about.openRepo": "打开仓库",
+    "about.issues": "问题反馈", "about.openIssues": "问题反馈",
+    "about.license": "许可",
+    "about.group.lyrics": "歌词来源",
+    "about.lyrics.netease": "网易云音乐",
+    "about.group.update": "更新", "about.update.status": "状态",
+    "update.idle": "尚未检查。",
+    "update.check": "检查更新",
+    "update.checking": "正在检查…",
+    "update.checking.button": "正在检查…",
+    "update.latest": "已是最新版本。",
+    "update.available": "发现新版本 v{version}",
+    "update.openRelease": "打开发布页",
+    "update.install": "立即更新",
+    "update.downloading": "正在下载更新…",
+    "update.verifying": "正在校验安装包…",
+    "update.installing": "正在安装，程序即将重启…",
+    "update.failed": "更新失败：{detail}",
+    "update.failed.plain": "更新失败，请稍后重试。",
+    "update.error": "检查更新失败，请稍后重试。",
+    "update.retry": "重试",
+    "update.notes": "更新内容",
+    "update.noNotes": "未能获取更新内容，请到发布页查看。",
+    "update.pill": "新版本 v{version}",
+    "update.go": "更新"
+  },
+  en: {
+    "app.name": "Barline",
+    "nav.appearance": "Appearance", "nav.lyrics": "Lyrics", "nav.volume": "Volume",
+    "nav.hotkeys": "Hotkeys", "nav.general": "General", "nav.about": "About",
+    "nav.settings": "Settings", "nav.back": "Back",
+    "settings.search": "Search settings…",
+    "settings.search.empty": "No matching settings",
+    "common.master": "Master switch",
+    "common.reset": "Reset to defaults", "common.cancel": "Cancel", "common.reset.confirm": "Reset",
+    "reset.title": "Reset “{section}” to defaults?",
+    "reset.msg.default": "Only this section is reset; everything else stays as is. Changes apply immediately.",
+    "reset.msg.appearance": "This restores the widget background, opacity and monitor, plus this window's theme and accent color.",
+    "reset.msg.lyrics": "This clears added local lyric folders and restores the lyric and online options.",
+    "reset.msg.blacklist": "This clears both lists and sets the filter mode back to blacklist; the detected-app cache is kept.",
+    "reset.msg.hotkeys": "This restores all default key bindings and re-registers them immediately.",
+    "reset.msg.general": "This restores autostart, language, tray and widget click behaviour, and the close behaviour; the data folder is unchanged.",
+    "quit.confirm.title": "Quit the app when closing the window?",
+    "quit.confirm.message": "After this, clicking the title-bar × or pressing Esc will quit the app (the tray icon disappears too).",
+    "quit.confirm.ok": "Quit anyway",
+    "appearance.sub": "Window theme, plus the widget's background, scaling and position.",
+    "appearance.theme": "Window theme",
+    "appearance.theme.desc": "Affects the settings window only; the taskbar widget still follows the wallpaper.",
+    "appearance.group.theme": "Theme",
+    "appearance.group.widget": "Widget background",
+    "appearance.theme.follow": "System",
+    "appearance.theme.light": "Light",
+    "appearance.theme.dark": "Dark",
+    "appearance.theme.custom": "Custom",
+    "appearance.accent": "Theme color",
+    "appearance.accent.orange": "Orange",
+    "appearance.accent.pink": "Pink",
+    "appearance.accent.green": "Green",
+    "appearance.accent.blue": "Blue",
+    "appearance.accent.purple": "Purple",
+    "appearance.bg.hover": "Hover background",
+    "appearance.bg.hover.alpha": "Hover opacity",
+    "appearance.bg.idle": "Idle background",
+    "appearance.bg.idle.alpha": "Idle opacity",
+    "appearance.bg.translucent": "Translucent", "appearance.bg.transparent": "Transparent",
+    "appearance.monitor": "Monitor",
+    "appearance.monitor.primary": "Primary",
+    "lyrics.sub": "Choose whether cached lyrics or local .lrc files come first; online lyrics are used only when neither is available.",
+    "lyrics.enabled": "Show lyrics",
+    "lyrics.group.display": "Lyrics display",
+    "lyrics.sweep": "Karaoke-style lyrics",
+    "storage.dir": "Data folder", "storage.dir.desc": "Defaults to a data folder next to the program; applies after restart, click the path to open it.",
+    "storage.browse": "Change", "storage.reset": "Reset", "storage.pending": "applies after restart",
+    "lyrics.online": "Online lyrics", "lyrics.online.desc": "Queries lrclib and NetEase Cloud Music in parallel; the first usable result wins, with an 8-second cap.",
+    "lyrics.writeback": "Auto-download lyrics", "lyrics.writeback.desc": "New files only — never overwrites; saved to the Download folder under Lyric folders: {path}.",
+    "lyrics.read_order": "Lyric lookup order", "lyrics.read_order.desc": "Cache first: memory/disk before lyric folders. Local first: lyric folders before the cache; folder order is the list below.",
+    "lyrics.read_order.cache": "Cache-first", "lyrics.read_order.local": "Local-first",
+    "lyrics.cache": "Cache usage",
+    "lyrics.cache.clear": "Clear",
+    "lyrics.cache.clear.title": "Clear the lyric cache?",
+    "lyrics.cache.clear.confirm": "Cached lyrics and \"not found\" records will be deleted; playback will look them up online again. Your own .lrc files are not affected.",
+    "lyrics.cache.usage": "Currently using {size} · {files} files", "lyrics.cache.usage.more": "Currently using {size} · {files}+ files",
+    "lyrics.cache.scanning": "Counting…",
+    "lyrics.cache.detail": "Stores lyrics for matched tracks and \"not found\" records. Entries expire after 30 days; the oldest are pruned beyond 5 MB.",
+    "lyrics.dirs": "Lyric folders", "lyrics.dirs.add": "Add", "lyrics.dirs.change": "Change", "lyrics.dirs.desc": "Order is search priority: local folders are read-only, the download folder stores lyrics fetched by the app. Click a path to open it.", "lyrics.dirs.empty": "No folders yet",
+    "lyrics.dirs.local": "Local", "lyrics.dirs.local.desc": "Your own lyric folder. Read-only: the app never writes here",
+    "lyrics.dirs.download": "Download", "lyrics.dirs.download.desc": "Where the app saves fetched lyrics (exactly one)",
+    "lyrics.dirs.reset": "Reset", "lyrics.dirs.drag": "Drag to reorder",
+    "nav.blacklist": "Media filter",
+    "filter.sub": "One filter at a time: whichever side is selected is the only list that counts. The other list is kept as-is and comes back when you switch.",
+    "filter.mode": "Filter mode",
+    "filter.group.settings": "Filter settings",
+    "filter.group.mode": "Filter mode",
+    "filter.mode.current": "Active list",
+    "filter.mode.blacklist": "Blacklist", "filter.mode.whitelist": "Whitelist",
+    "filter.title.blacklist": "Blacklist ({n})", "filter.title.blacklist.empty": "Blacklist",
+    "filter.title.whitelist": "Whitelist ({n})", "filter.title.whitelist.empty": "Whitelist",
+    "filter.empty.blacklist": "The blacklist is empty — every app is picked up.",
+    "filter.empty.whitelist": "The whitelist is empty — no app is picked up, so the widget shows its empty state.",
+    "filter.clear": "Clear",
+    "filter.alias.hint": "Click to rename",
+    "filter.clear.confirm": "Clear this list? The other list is not affected.",
+    "filter.detected.toWhitelist": "Add to whitelist", "filter.detected.toBlacklist": "Add to blacklist",
+    "filter.detected.inList": "Already on the list",
+    "filter.detected.already.tip": "Already on the current list. Switch the filter mode to use the other one.",
+    "filter.enabled": "Media filter",
+    "blacklist.remove": "Remove",
+    "blacklist.detected.title": "Detected apps", "blacklist.detected.at": "Last checked: ", "blacklist.detected.never": "Not checked yet",
+    "blacklist.detected.refresh": "Refresh", "blacklist.detected.empty": "No playing apps detected.",
+    "blacklist.detected.unparsed": "Cannot resolve process name",
+    "blacklist.detected.unparsed.title": "Can't resolve the process name; can't add it",
+    "blacklist.detected.unverified": "Process name unverified (may not be a real file name, but it will still be matched)",
+    "blacklist.detected.unknown": "Unknown app",
+    "volume.sub": "Scroll on the widget to change volume.",
+    "volume.group": "Wheel & step",
+    "volume.wheel": "Volume adjustment",
+    "volume.scope": "Scope", "volume.scope.desc": "System volume changes everything; Current player only changes the app that is playing.",
+    "volume.scope.system": "System", "volume.scope.current": "Current player",
+    "volume.step": "Step",
+    "hotkeys.sub": "Works in any foreground app. Click Change, then press the combo.",
+    "hotkeys.enabled": "Global hotkeys", "hotkeys.list": "Bindings",
+    "hotkeys.hint": "Conflicts are highlighted but won't fire.",
+    "hotkeys.record": "Change", "hotkeys.recording": "Press keys…",
+    "hotkeys.reset_one": "Restore default",
+    "hotkeys.conflict": "Taken by another app",
+    "hk.play_pause": "Play / Pause", "hk.prev": "Previous", "hk.next": "Next",
+    "hk.toggle_lyrics": "Toggle lyrics", "hk.mute": "Mute",
+    "general.sub": "Autostart, start-minimized, close behaviour, language and click behaviour.",
+    "general.group": "Startup & display", "general.group.storage": "Data & cache",
+    "general.autostart": "Start with Windows",
+    "general.start_minimized": "Start minimized",
+    "general.start_minimized.desc": "Only applies when started by Windows; manual launch is unaffected.",
+    "general.close_action": "When closing the window",
+    "general.close_action.hide": "Hide to tray",
+    "general.close_action.quit": "Quit the app",
+    "general.language": "Language", "general.lang.system": "System",
+    "general.tray_single_click": "Left-click tray icon",
+    "general.tray_double_click": "Double-click tray icon",
+    "general.widget_double_click": "Double-click the widget",
+    "general.click.none": "Nothing",
+    "general.click.open_app": "Open app",
+    "about.sub": "Barline — a Windows 11 taskbar media widget.",
+    "about.product": "Product", "about.product.name": "Barline",
+    "about.product.kind.installed": " (Installed)", "about.product.kind.portable": " (Portable)",
+    "about.version": "Version", "about.author": "Author",
+    "about.group.info": "Version & author",
+    "about.group.repo": "Repository & license",
+    "about.repo": "GitHub repository", "about.openRepo": "Open repository",
+    "about.issues": "Issues", "about.openIssues": "Report an issue",
+    "about.license": "License",
+    "about.group.lyrics": "Lyrics sources",
+    "about.lyrics.netease": "NetEase Cloud Music",
+    "about.group.update": "Updates", "about.update.status": "Status",
+    "update.idle": "Not checked yet.",
+    "update.check": "Check for updates",
+    "update.checking": "Checking…",
+    "update.checking.button": "Checking…",
+    "update.latest": "You're up to date.",
+    "update.available": "New version v{version} is available",
+    "update.openRelease": "Open release page",
+    "update.install": "Install update",
+    "update.downloading": "Downloading update…",
+    "update.verifying": "Verifying installer…",
+    "update.installing": "Installing; the app will restart…",
+    "update.failed": "Update failed: {detail}",
+    "update.failed.plain": "Update failed. Please try again later.",
+    "update.error": "Update check failed. Please try again later.",
+    "update.retry": "Retry",
+    "update.notes": "What's new",
+    "update.noNotes": "Could not load release notes; please check the release page.",
+    "update.pill": "New version v{version}",
+    "update.go": "Update"
+  }
+};
+
+let state = null;
+let lang = "zh";
+let recording = null;   // 正在录制的动作名
+/* v1.8.0 / R2：歌词磁盘缓存的统计结果 {dir, files, bytes, truncated}。
+   JS 侧唯一真相；render() 只做格式化、**不重扫**（重扫由 requestCacheStats 触发）。
+   刻意不挂在 `state` 上：state 是「配方的全量快照」，每次 set 都回推；
+   统计是「一次点查的结果」，混进去会让扫描次数飘（PRD A5.3 / A5.5）。 */
+let cacheStats = null;
+let firstState = true;  // 第一次收到 state：若初始就落在歌词分区则统计一次
+/* v1.9.0 / G7：黑名单分区的枚举快照缓存（**仅内存**，不落 localStorage——
+   页面关闭即丢，符合「不做持久化记忆」）。三条铁律：
+   1. 枚举**只允许两处触发**：首次进入黑名单分区（detectedLoaded 守卫）+ 点「刷新」；
+      零定时器、零轮询、零延时回调（settings/assets.rs 契约测试会抓第 2 个）；
+   2. 已拉黑的条目由 renderDetected 按 state.config.media.blacklist 过滤（Rust 不滤）——
+      点「加入」后配置回推即可让该行消失，不需要重新枚举；
+   3. 「上次检测 HH:MM」由 Rust 下发的 epoch 毫秒格式化，JS 不产生时间。 */
+let detectedApps = [];
+let detectedAt = 0;      // epoch 毫秒；0 = 尚未检测
+let detectedLoaded = false;
+let detectedPending = false; // v1.21.0（G2）：枚举进行中 → 刷新按钮保持置灰（与总开关无关）
+let navApplied = false;  // openSection 一次性导航守卫（P1-03）
+
+const ACTIONS = ["play_pause", "prev", "next", "toggle_lyrics", "mute"];
+const VK_NAMES = {
+  0x25: "Left", 0x26: "Up", 0x27: "Right", 0x28: "Down", 0x20: "Space",
+  0x0D: "Enter", 0x09: "Tab", 0x1B: "Esc", 0x08: "Backspace",
+  0xBA: ";", 0xBB: "=", 0xBC: ",", 0xBD: "-", 0xBE: ".", 0xBF: "/",
+  0xC0: "`", 0xDB: "[", 0xDC: "\\", 0xDD: "]", 0xDE: "'"
+};
+
+function t(key) {
+  return (I18N[lang] && I18N[lang][key]) || (I18N.zh[key] || key);
+}
+
+function post(obj) {
+  if (window.chrome && chrome.webview) chrome.webview.postMessage(obj);
+}
+
+function set(path, value) {
+  post({ type: "set", payload: { path: path, value: value } });
+}
+
+function toast(text) {
+  const el = document.getElementById("toast");
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove("show"), 1400);
+}
+
+/* ---------------- 歌词磁盘缓存占用（v1.8.0 / R2） ----------------
+   三条铁律：
+   1. 只格式化、零 IO —— 扫描只发生在 Rust 的 `lyricsCacheStats` 动作里；
+   2. 动态文本写进**不带 data-i18n** 的元素（见 #lyrics-cache-usage），
+      否则 render() 的 [data-i18n] 循环会把它打回 "{files} 个文件 · {size}" 模板串；
+   3. 这里**不许**出现任何定时器（轮询）—— 没有自动刷新，只有用户进分区时那一次。 */
+function fmtSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return n + " B";
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + " KB";
+  return (n / 1024 / 1024).toFixed(1) + " MB";
+}
+
+function renderCacheStats() {
+  const dirEl = document.getElementById("lyrics-cache-dir");
+  const useEl = document.getElementById("lyrics-cache-usage");
+  if (!dirEl || !useEl) return;
+  if (!cacheStats) {
+    // 还没统计回来：目录留占位（路径由 Rust 下发，JS 不拼），占用显示「统计中…」
+    dirEl.textContent = dirEl.textContent || "—";
+    useEl.textContent = t("lyrics.cache.scanning");
+    return;
+  }
+  dirEl.textContent = cacheStats.dir;
+  dirEl.title = cacheStats.dir;
+  const key = cacheStats.truncated ? "lyrics.cache.usage.more" : "lyrics.cache.usage";
+  useEl.textContent = t(key)
+    .replace("{files}", String(cacheStats.files))
+    .replace("{size}", fmtSize(cacheStats.bytes));
+}
+
+/* 请求一次统计：先回「统计中…」，再发动作。重推时直接覆盖（幂等）。 */
+function requestCacheStats() {
+  cacheStats = null;
+  renderCacheStats();
+  post({ type: "action", payload: "lyricsCacheStats" });
+}
+
+/* ---------------- 黑名单（v1.9.0 / G7） ---------------- */
+
+/* 请求一次枚举：置守卫 + 置灰刷新按钮（防连点），收到 mediaApps 后恢复。
+   **唯一两个触发点**：activateNav（首次进入分区）+ #detected-refresh。
+   零定时器：置灰的解除靠 Rust 回推的 mediaApps 消息，不加延时回调。 */
+function requestDetect() {
+  detectedLoaded = true;
+  detectedPending = true; // v1.21.0：置灰解除仍只靠 mediaApps / detectFailed 回推
+  const btn = document.getElementById("detected-refresh");
+  if (btn) btn.disabled = true;
+  post({ type: "action", payload: "blacklistEnumerate" });
+}
+
+/* 当前生效的筛选方式（v1.13.0）。`media.mode` 是唯一来源：
+   Rust 侧 `FilterMode` 序列化成 "blacklist" / "whitelist"，脏值一律当黑名单
+   （与后端 `FilterMode::default()` 同向——后端也不会因为脏值崩）。 */
+function currentMode() {
+  const m = state && state.config && state.config.media && state.config.media.mode;
+  return m === "whitelist" ? "whitelist" : "blacklist";
+}
+
+/* v1.21.0（G2）：总开关。读配置**单点**（state.config.media.enabled），不另存镜像。 */
+function filterEnabled() {
+  const m = state && state.config && state.config.media;
+  return !!(m && m.enabled);
+}
+
+/* 关闭时整页禁用：除总开关外一律 disabled + `.dimmed`。
+   列表行的 × / 加入按钮由 renderFilterList / renderDetected 按开关状态自行置灰，
+   这里只管静态控件与三段内容的视觉（G5 三卡合一后逐段置灰，不再整卡压暗，
+   否则段标题会被叠两层 opacity 变成一团灰）。
+   ⚠️ 右上角「恢复默认设置」**不归这里管**：它只看本页当前值是否等于默认值
+   （syncResetButtons + state.atDefaults）。总开关关掉后，若模式 / 名单已偏离默认，
+   它照样可点——用户就是靠它把整页（含总开关）恢复原状（v1.21.0 回修）。 */
+function applyFilterEnabledUI(on) {
+  if (typeof on !== "boolean") on = filterEnabled();
+  const seg = document.getElementById("filter-mode-seg");
+  if (seg) seg.querySelectorAll("button[data-mode]").forEach((b) => { b.disabled = !on; });
+  const modeCard = document.getElementById("filter-mode-card");
+  if (modeCard) modeCard.classList.toggle("dimmed", !on);
+  const clear = document.getElementById("filter-clear");
+  if (clear) clear.disabled = !on;
+  const listCard = document.getElementById("filter-list-card");
+  if (listCard) listCard.classList.toggle("dimmed", !on);
+  const refresh = document.getElementById("detected-refresh");
+  if (refresh) refresh.disabled = !on || detectedPending;
+  const detectedCard = document.getElementById("detected-card");
+  if (detectedCard) detectedCard.classList.toggle("dimmed", !on);
+}
+
+/* 切换控件的高亮。当前项用 .btn.primary——复用既有样式，不新增 CSS 类（P0-03 纪律）。 */
+function renderFilterMode() {
+  const white = currentMode() === "whitelist";
+  const seg = document.getElementById("filter-mode-seg");
+  if (seg) {
+    seg.querySelectorAll("button[data-mode]").forEach((b) => {
+      const on = b.dataset.mode === (white ? "whitelist" : "blacklist");
+      b.setAttribute("aria-checked", String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+  }
+}
+
+/* ---------------- 名单条目别名（v2.2.0） ----------------
+   单击条目名称即可原地改名；别名只影响显示，绝不参与筛选判定。
+   键是归一化进程名（小写、含 .exe），由 Rust 侧再次归一化后落盘。 */
+function aliasOf(process) {
+  const media = (state && state.config && state.config.media) || {};
+  const aliases = media.aliases || {};
+  return aliases[String(process || "").toLowerCase()] || "";
+}
+
+/* 单击名字 → 原地输入框：Enter / 失焦保存，Esc 取消，不新增按钮。
+   maxlength 与 Rust `limits::ALIAS_MAX_LEN` 保持一致（40）。 */
+function beginAliasEdit(label, process) {
+  if (!process || label.querySelector("input")) return;
+  const fallback = label.textContent;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "alias-input";
+  input.value = aliasOf(process);
+  input.placeholder = fallback;
+  input.maxLength = 40;
+  input.setAttribute("aria-label", t("filter.alias.hint"));
+  let done = false;
+  const finish = (commit) => {
+    if (done) return;
+    done = true;
+    const value = input.value.trim();
+    input.replaceWith(document.createTextNode(commit && value ? value : fallback));
+    if (commit) set("media.alias", { process, name: value });
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); finish(true); }
+    else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+  });
+  input.addEventListener("blur", () => finish(true));
+  label.textContent = "";
+  label.appendChild(input);
+  input.focus();
+  input.select();
+}
+
+/* 两份名单共用的列表渲染（v1.13.0）——此前 renderBlacklist 与 renderWhitelist
+   是逐字重复的两份，只有 id 与配置路径不同。合并后「行结构变了只改一处」。
+   标题计数不挂 data-i18n（会被 render() 的 [data-i18n] 循环打回模板串）。 */
+function renderFilterList() {
+  const white = currentMode() === "whitelist";
+  const media = (state && state.config && state.config.media) || {};
+  const list = (white ? media.whitelist : media.blacklist) || [];
+
+  renderFilterMode();
+
+  const title = document.getElementById("filter-title");
+  if (title) {
+    const base = white ? "filter.title.whitelist" : "filter.title.blacklist";
+    title.textContent = list.length > 0
+      ? t(base).replace("{n}", String(list.length))
+      : t(base + ".empty");
+  }
+
+  const box = document.getElementById("filter-items");
+  if (!box) return;
+  box.innerHTML = "";
+  if (list.length === 0) {
+    const d = document.createElement("div");
+    d.className = "empty";
+    d.textContent = t(white ? "filter.empty.whitelist" : "filter.empty.blacklist");
+    box.appendChild(d);
+    return;
+  }
+  const removePath = white ? "media.whitelist_remove" : "media.blacklist_remove";
+  /* v1.21.0（G1）：名单行显示品牌名（`mediaNames` 由 Rust 从 player_map 静态表下发），
+     真实进程名放进行悬停提示；表里没有的进程原样显示用户填的名字，
+     绝不替换成「未知应用」——否则用户认不出自己加的是哪一条。 */
+  const names = (state && state.mediaNames) || {};
+  list.forEach((entry) => {
+    const row = document.createElement("div");
+    row.className = "item";
+    row.title = entry;
+    const span = document.createElement("span");
+    const label = document.createElement("div");
+    label.className = "label alias-editable";
+    label.textContent = aliasOf(entry) || names[entry] || entry;
+    label.title = t("filter.alias.hint") + " · " + entry;
+    label.addEventListener("click", () => beginAliasEdit(label, entry));
+    span.appendChild(label);
+    const btn = document.createElement("button");
+    btn.className = "btn danger";
+    btn.textContent = "×";
+    btn.title = t("blacklist.remove");
+    btn.disabled = !filterEnabled(); // v1.21.0（G2）：总开关关闭时名单只读
+    btn.addEventListener("click", () => set(removePath, entry));
+    row.appendChild(span);
+    row.appendChild(btn);
+    box.appendChild(row);
+  });
+}
+
+/* 主干比较（与 Rust `matches_entry` 同口径，去掉 .exe 后小写全等）。
+   配置里的值都过了 Rust 归一化，理论上与 `a.process` 同形；这里仍按主干比，
+   免得手改 json 写成不带 .exe 时前端标记与后端判定不一致。 */
+function sameApp(entry, process) {
+  const strip = (v) => String(v || "").trim().toLowerCase().replace(/\.exe$/, "");
+  const a = strip(entry);
+  const b = strip(process);
+  return a !== "" && a === b;
+}
+
+/* 卡片 C：「检测到的应用」。
+   v1.13.0：切换控件上线后，行尾只给**一个**按钮——作用于当前选中的名单。
+   两个按钮的说法已经自相矛盾（另一份名单此刻不参与判定，给它一个按钮等于
+   暗示它也在生效）。已在名单内的行按钮置灰并标「已在名单内」；
+   想换到另一份名单，先切模式再点（因为两张表允许重叠，不需要"移过去"）。
+   枚举本身由 Rust 侧 `is_filtered` 判接管资格，与这里的显示无关。 */
+function renderDetected() {
+  const box = document.getElementById("detected-items");
+  if (!box) return;
+  box.innerHTML = "";
+  if (!detectedLoaded) {
+    const d = document.createElement("div");
+    d.className = "empty";
+    d.textContent = t("blacklist.detected.never");
+    box.appendChild(d);
+    return;
+  }
+  if (!detectedApps || detectedApps.length === 0) {
+    const d = document.createElement("div");
+    d.className = "empty";
+    d.textContent = t("blacklist.detected.empty");
+    box.appendChild(d);
+    return;
+  }
+  const white = currentMode() === "whitelist";
+  const on = filterEnabled(); // v1.21.0（G2）：总开关关闭时检测行只看不改
+  const media = (state && state.config && state.config.media) || {};
+  const list = (white ? media.whitelist : media.blacklist) || [];
+  const addPath = white ? "media.whitelist_add" : "media.blacklist_add";
+  const addLabel = t(white ? "filter.detected.toWhitelist" : "filter.detected.toBlacklist");
+
+  detectedApps.forEach((a) => {
+    const inList = !!(a.process && list.some((e) => sameApp(e, a.process)));
+    const row = document.createElement("div");
+    row.className = "item";
+    if (!a.playable) row.classList.add("dimmed");
+    const span = document.createElement("span");
+    const title = document.createElement("div");
+    title.className = "item-title";
+    const label = document.createElement("div");
+    label.className = "label" + (a.process ? " alias-editable" : "");
+    label.textContent = aliasOf(a.process) || a.displayName || t("blacklist.detected.unknown");
+    if (a.process) {
+      label.title = t("filter.alias.hint") + " · " + a.process;
+      label.addEventListener("click", () => beginAliasEdit(label, a.process));
+    }
+    title.appendChild(label);
+    // v1.22.0：已在本份名单里 → 应用名右侧的小胶囊（不再作为第三行小字）
+    if (inList) {
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = t("filter.detected.inList");
+      title.appendChild(badge);
+    }
+    span.appendChild(title);
+    const desc = document.createElement("div");
+    desc.className = "desc process";
+    desc.textContent = a.process ? a.process : t("blacklist.detected.unparsed");
+    span.appendChild(desc);
+    // 解析不出来 → 仍保留提示行
+    if (a.playable && !a.resolved) {
+      const note = document.createElement("div");
+      note.className = "desc";
+      note.textContent = t("blacklist.detected.unverified");
+      span.appendChild(note);
+    }
+
+    const btn = document.createElement("button");
+    btn.className = "btn";
+    btn.textContent = addLabel;
+    if (!on) {
+      btn.disabled = true;
+    } else if (!a.playable) {
+      btn.disabled = true;
+      btn.title = t("blacklist.detected.unparsed.title");
+    } else if (inList) {
+      btn.disabled = true;
+      btn.title = t("filter.detected.already.tip");
+    } else {
+      btn.addEventListener("click", () => set(addPath, a.process));
+    }
+    row.appendChild(span);
+    row.appendChild(btn);
+    box.appendChild(row);
+  });
+}
+
+/* 「上次检测：HH:MM」/「尚未检测」。HH:MM 由 epoch 毫秒本地格式化。 */
+function refreshDetectedAt() {
+  const el = document.getElementById("detected-at");
+  if (!el) return;
+  if (!detectedAt) {
+    el.textContent = t("blacklist.detected.never");
+    return;
+  }
+  const d = new Date(detectedAt);
+  const hhmm = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+  el.textContent = t("blacklist.detected.at") + hhmm;
+}
+
+/* ---------------- 导航 ---------------- */
+/* 左栏两页：功能页 = 歌词 / 音量 / 媒体筛选；设置页 = 外观 / 快捷键 / 通用 / 关于。
+   两页共用同一条左栏，切换只换左栏里显示哪一组按钮。 */
+const PAGE_OF = {
+  "group-lyrics": "main",
+  "group-volume": "main",
+  "group-blacklist": "main",
+  "group-appearance": "settings",
+  "group-hotkeys": "settings",
+  "group-general": "settings",
+  "group-about": "settings"
+};
+
+/* ---------------- 设置搜索（G3） ----------------
+   与 BarWright 同口径：只过滤设置页的四个分区；匹配范围是分区标题、副标题、
+   组标题、每行的标签与说明。命中一个词就保留整个分区，不拆散卡片。 */
+function settingsSearchInput() {
+  return document.getElementById("settings-search-input");
+}
+
+function sectionSearchText(section) {
+  return Array.from(section.querySelectorAll("h1, .sub, .group-title, .label, .desc, .theme-name"))
+    .map((el) => el.textContent || "")
+    .join(" ")
+    .toLowerCase();
+}
+
+function applySearch() {
+  const input = settingsSearchInput();
+  const settingsPage = document.getElementById("nav-settings");
+  if (!input || !settingsPage || settingsPage.hidden) return;
+  const q = input.value.trim().toLowerCase();
+  const buttons = Array.from(
+    document.querySelectorAll("#nav-settings .nav button[data-group]")
+  );
+  const navEmpty = document.getElementById("settings-search-empty-nav");
+  const mainEmpty = document.getElementById("settings-search-empty");
+
+  if (!q) {
+    buttons.forEach((b) => { b.hidden = false; });
+    if (navEmpty) navEmpty.hidden = true;
+    if (mainEmpty) mainEmpty.hidden = true;
+    // 「无结果」时把所有分区的 active 都摘了，这里补回来
+    const active = buttons.find((b) => b.classList.contains("active")) || buttons[0];
+    if (active) {
+      const sec = document.getElementById(active.dataset.group);
+      if (sec && !sec.classList.contains("active")) activateNav(active.dataset.group);
+    }
+    return;
+  }
+
+  const matches = [];
+  buttons.forEach((b) => {
+    const sec = document.getElementById(b.dataset.group);
+    const hit = sec ? sectionSearchText(sec).includes(q) : false;
+    b.hidden = !hit;
+    if (hit) matches.push(b);
+  });
+  if (navEmpty) navEmpty.hidden = matches.length > 0;
+
+  if (matches.length === 0) {
+    document.querySelectorAll("main > section").forEach((s) => s.classList.remove("active"));
+    if (mainEmpty) mainEmpty.hidden = false;
+    return;
+  }
+  if (mainEmpty) mainEmpty.hidden = true;
+
+  // 当前分区还命中就留在原地；否则自动跳到第一个命中项
+  const active = matches.find((b) => b.classList.contains("active"));
+  if (active) {
+    const sec = document.getElementById(active.dataset.group);
+    if (sec) sec.classList.add("active");
+  } else {
+    activateNav(matches[0].dataset.group);
+  }
+}
+
+function resetSearchState() {
+  const input = settingsSearchInput();
+  if (input) input.value = "";
+  document.querySelectorAll("#nav-settings .nav button[data-group]").forEach((b) => {
+    b.hidden = false;
+  });
+  const navEmpty = document.getElementById("settings-search-empty-nav");
+  const mainEmpty = document.getElementById("settings-search-empty");
+  if (navEmpty) navEmpty.hidden = true;
+  if (mainEmpty) mainEmpty.hidden = true;
+}
+
+/* ---------------- 每节恢复默认（G4） ----------------
+   按钮在分区右上角；Rust 的 `atDefaults` 决定置灰。
+   点按钮先弹确认，确认后发 resetSection，真正的重置与副作用都在 Rust。 */
+let pendingResetGroup = null;
+
+const RESET_MESSAGE_KEYS = {
+  "group-appearance": "reset.msg.appearance",
+  "group-lyrics": "reset.msg.lyrics",
+  "group-volume": "reset.msg.default",
+  "group-blacklist": "reset.msg.blacklist",
+  "group-hotkeys": "reset.msg.hotkeys",
+  "group-general": "reset.msg.general",
+};
+
+function closeResetConfirm() {
+  pendingResetGroup = null;
+  document.getElementById("reset-confirm").hidden = true;
+}
+
+/* G3：「关闭窗口时」改成退出程序前的二次确认。
+   只在确认后才提交 quit；取消时连分段控件的选中态都不动（不调 setSegValue）。 */
+let quitReturnFocus = null;
+
+function closeQuitConfirm() {
+  const modal = document.getElementById("quit-confirm");
+  if (modal) modal.hidden = true;
+  // 关框后把焦点还给触发它的分段按钮（键盘用户不会丢位置）。
+  const back = quitReturnFocus;
+  quitReturnFocus = null;
+  if (back && back.isConnected) back.focus();
+}
+
+function openQuitConfirm() {
+  const modal = document.getElementById("quit-confirm");
+  if (!modal) return;
+  quitReturnFocus = document.activeElement;
+  modal.hidden = false;
+  const ok = document.getElementById("quit-ok");
+  if (ok) ok.focus();
+}
+
+function requestReset(group) {
+  const section = document.getElementById(group);
+  if (!section) return;
+  const heading = section.querySelector("h1");
+  pendingResetGroup = group;
+  document.getElementById("reset-confirm-title").textContent =
+    t("reset.title").replace("{section}", heading ? heading.textContent.trim() : group);
+  document.getElementById("reset-confirm-message").textContent =
+    t(RESET_MESSAGE_KEYS[group] || "reset.msg.default");
+  document.getElementById("reset-confirm").hidden = false;
+  document.getElementById("reset-ok").focus();
+}
+
+/* v2.4.0：清空缓存确认改成应用内居中弹窗（.modal-backdrop 自身就是
+   flex 居中；window.confirm 会贴在 WebView 顶部）。焦点回来后不丢位置。 */
+let cacheConfirmReturnFocus = null;
+
+function closeCacheConfirm() {
+  const modal = document.getElementById("lyrics-cache-confirm");
+  if (modal) modal.hidden = true;
+  const back = cacheConfirmReturnFocus;
+  cacheConfirmReturnFocus = null;
+  if (back && back.isConnected) back.focus();
+}
+
+function openCacheConfirm() {
+  const modal = document.getElementById("lyrics-cache-confirm");
+  if (!modal) return;
+  cacheConfirmReturnFocus = document.activeElement;
+  modal.hidden = false;
+  document.getElementById("lyrics-cache-ok").focus();
+}
+
+function syncResetButtons() {
+  const at = (state && state.atDefaults) || {};
+  document.querySelectorAll("[data-reset]").forEach((btn) => {
+    btn.disabled = !!at[btn.dataset.reset];
+  });
+}
+
+/* ---------------- 关于页：检查更新 / 自动更新（G5、G6） ----------------
+   只在用户点按钮时联网读 GitHub Releases；只读 tag / 发布说明 / 资产地址，
+   不上报任何数据。安装版可以在页面里直接下载、校验并静默安装；
+   便携版只打开发布页（没有可替换的安装目录）。 */
+const RELEASES_API = "https://api.github.com/repos/Yi-One1/Barline/releases?per_page=20";
+let updateCheckState = "idle"; // idle | checking | latest | available | downloading | verifying | installing | failed | error
+let latestRelease = null;
+let updateDetail = "";
+
+function parseVersion(text) {
+  const m = String(text || "").match(/(\d+)\.(\d+)\.(\d+)/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+function compareVersion(a, b) {
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
+}
+
+function canAutoInstall() {
+  return !!(
+    latestRelease &&
+    latestRelease.setupUrl &&
+    (latestRelease.digest || latestRelease.shaUrl) &&
+    state &&
+    state.installed
+  );
+}
+
+function updateUi() {
+  // 标题栏胶囊与关于页状态共用同一份 latestRelease：先刷它，再走到下面的
+  // 早退分支（关于页 DOM 不在也不影响标题栏）。
+  renderTitlebarUpdate();
+  const status = document.getElementById("update-status");
+  const btn = document.getElementById("check-update");
+  const notes = document.getElementById("update-notes");
+  const notesBody = document.getElementById("update-notes-body");
+  if (!status || !btn) return;
+
+  status.classList.toggle("strong", updateCheckState === "available");
+  const keepNotes =
+    updateCheckState === "available" ||
+    updateCheckState === "downloading" ||
+    updateCheckState === "verifying" ||
+    updateCheckState === "installing";
+  if (notes) notes.hidden = !keepNotes || !latestRelease;
+  if (notesBody && keepNotes && latestRelease) {
+    notesBody.textContent =
+      (latestRelease.notes || "").trim().slice(0, 1200) || t("update.noNotes");
+  }
+
+  if (updateCheckState === "checking") {
+    status.textContent = t("update.checking");
+    btn.textContent = t("update.checking.button");
+    btn.disabled = true;
+  } else if (updateCheckState === "available" && latestRelease) {
+    status.textContent = t("update.available").replace("{version}", latestRelease.version);
+    btn.textContent = canAutoInstall() ? t("update.install") : t("update.openRelease");
+    btn.disabled = false;
+  } else if (updateCheckState === "downloading") {
+    status.textContent = t("update.downloading");
+    btn.textContent = t("update.downloading");
+    btn.disabled = true;
+  } else if (updateCheckState === "verifying") {
+    status.textContent = t("update.verifying");
+    btn.textContent = t("update.verifying");
+    btn.disabled = true;
+  } else if (updateCheckState === "installing") {
+    status.textContent = t("update.installing");
+    btn.textContent = t("update.installing");
+    btn.disabled = true;
+  } else if (updateCheckState === "failed") {
+    status.textContent = updateDetail
+      ? t("update.failed").replace("{detail}", updateDetail)
+      : t("update.failed.plain");
+    btn.textContent = t("update.retry");
+    btn.disabled = false;
+  } else if (updateCheckState === "latest") {
+    status.textContent = t("update.latest");
+    btn.textContent = t("update.check");
+    btn.disabled = false;
+  } else if (updateCheckState === "error") {
+    status.textContent = t("update.error");
+    btn.textContent = t("update.retry");
+    btn.disabled = false;
+  } else {
+    status.textContent = t("update.idle");
+    btn.textContent = t("update.check");
+    btn.disabled = false;
+  }
+}
+
+/* ---------------- 标题栏「新版本」胶囊 + 后台检查（v1.19.0 需求 8） ----------------
+   胶囊只在「发现新版本」时出现：左边「新版本 vX.Y.Z」，右边「更新」按钮。
+   自动检查的触发点是窗口打开（首次 state）与窗口聚焦（focus / visibilitychange），
+   节流口径：**距上次成功检查 ≥ 10 分钟才重查**，否则直接用内存里的结果。
+   上次成功检查的时间戳记在 localStorage（WebView2 用户数据目录持久化）：
+   窗口关掉再开不该立刻重扫一次 GitHub API。失败不写时间戳、不弹错——
+   后台检查静默失败，关于页里手动点还有「重试」。 */
+const UPDATE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+/* 后台检查失败后的本地退避：失败不写 10 分钟时间戳（下次打开窗口还要再试），
+   但设置页每次推 state 都会调一次 autoCheck——没有这个 60 秒闸门，断网时
+   每次改个开关就会打一次 GitHub API。只挡「重试」，不挡「成功后的 10 分钟」。 */
+const UPDATE_CHECK_RETRY_MS = 60 * 1000;
+const UPDATE_CHECK_KEY = "barline.update.last_check_at";
+let updateAutoCheckInFlight = false;
+let updateAutoCheckAttemptAt = 0;
+
+function lastUpdateCheckAt() {
+  try {
+    return Number(localStorage.getItem(UPDATE_CHECK_KEY)) || 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+function markUpdateChecked() {
+  try {
+    localStorage.setItem(UPDATE_CHECK_KEY, String(Date.now()));
+  } catch (_) {
+    /* localStorage 不可用就退化成「本次页面生命周期内不重查」，不影响功能 */
+  }
+}
+
+function updateBusy() {
+  return (
+    updateCheckState === "checking" ||
+    updateCheckState === "downloading" ||
+    updateCheckState === "verifying" ||
+    updateCheckState === "installing"
+  );
+}
+
+function renderTitlebarUpdate() {
+  const box = document.getElementById("titlebar-update");
+  const pill = document.getElementById("titlebar-update-pill");
+  if (!box || !pill) return;
+  const show = updateCheckState === "available" && !!latestRelease;
+  box.hidden = !show;
+  if (show) {
+    pill.textContent = t("update.pill").replace("{version}", latestRelease.version);
+  }
+}
+
+/* 拉一次 GitHub Releases 并挑出比当前版本新的最高版本（不发通知、不碰 DOM）。
+   失败抛异常，由调用方决定「手动检查报错」还是「后台检查静默」。 */
+async function fetchLatestRelease() {
+  const res = await fetch(RELEASES_API, {
+    headers: { Accept: "application/vnd.github+json" },
+    // 用 AbortSignal.timeout 自带超时：页面契约只允许 toast 那一处定时器。
+    signal: AbortSignal.timeout(10000),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const list = await res.json();
+  const current = (state && parseVersion(state.version)) || [0, 0, 0];
+  let best = null;
+  for (const rel of Array.isArray(list) ? list : []) {
+    if (!rel || rel.draft || rel.prerelease) continue;
+    const parsed = parseVersion(rel.tag_name);
+    if (!parsed || compareVersion(parsed, current) <= 0) continue;
+    if (!best || compareVersion(parsed, best.parsed) > 0) {
+      const version = parsed.join(".");
+      const setupName = "Barline-v" + version + "-x64-setup.exe";
+      const assets = Array.isArray(rel.assets) ? rel.assets : [];
+      const setup = assets.find((a) => a && a.name === setupName);
+      const sha = assets.find((a) => a && a.name === setupName + ".sha256");
+      best = {
+        parsed,
+        version,
+        notes: rel.body || "",
+        setupUrl: setup ? setup.browser_download_url : "",
+        // GitHub 资产元数据自带 digest（sha256:<hex>），优先用它校验
+        digest: setup && typeof setup.digest === "string" ? setup.digest : "",
+        shaUrl: sha ? sha.browser_download_url : "",
+      };
+    }
+  }
+  // 「成功检查」= HTTP 成功且解析完成，无论有没有新版本都记时间戳
+  markUpdateChecked();
+  return best;
+}
+
+/* 窗口打开 / 聚焦时的后台检查：不显示「正在检查」，不覆盖用户已看到的错误。 */
+async function autoCheckForUpdates() {
+  if (!state || !state.version) return;
+  if (updateBusy() || updateAutoCheckInFlight) return;
+  if (updateCheckState === "available") return; // 已经知道有新版本，等用户点更新
+  const last = lastUpdateCheckAt();
+  if (last && Date.now() - last < UPDATE_CHECK_INTERVAL_MS) return;
+  const now = Date.now();
+  if (updateAutoCheckAttemptAt && now - updateAutoCheckAttemptAt < UPDATE_CHECK_RETRY_MS) return;
+  updateAutoCheckAttemptAt = now;
+  updateAutoCheckInFlight = true;
+  try {
+    const best = await fetchLatestRelease();
+    latestRelease = best;
+    updateCheckState = best ? "available" : "latest";
+    updateUi();
+  } catch (_) {
+    // 后台检查静默失败：保持原状态（下次打开窗口会再试，失败不刷新时间戳）
+  } finally {
+    updateAutoCheckInFlight = false;
+  }
+}
+
+async function checkForUpdates() {
+  // 发现新版本后，同一个按钮变成「立即更新」（安装版）或「打开发布页」（便携版）
+  if (updateCheckState === "available") {
+    if (canAutoInstall()) {
+      updateCheckState = "downloading";
+      updateDetail = "";
+      updateUi();
+      post({
+        type: "installUpdate",
+        payload: {
+          version: latestRelease.version,
+          setupUrl: latestRelease.setupUrl,
+          digest: latestRelease.digest || "",
+          shaUrl: latestRelease.shaUrl || "",
+        },
+      });
+    } else {
+      post({ type: "action", payload: "openReleases" });
+    }
+    return;
+  }
+  if (
+    updateCheckState === "checking" ||
+    updateCheckState === "downloading" ||
+    updateCheckState === "verifying" ||
+    updateCheckState === "installing"
+  ) {
+    return;
+  }
+
+  updateCheckState = "checking";
+  latestRelease = null;
+  updateDetail = "";
+  updateUi();
+
+  try {
+    latestRelease = await fetchLatestRelease();
+    updateCheckState = latestRelease ? "available" : "latest";
+  } catch (e) {
+    updateCheckState = "error";
+  } finally {
+    updateUi();
+  }
+}
+
+/* 只切左栏页，不动分区（首次 state 没有 openSection 时用它做兜底同步）。 */
+function showRailPage(page) {
+  const main = document.getElementById("nav-main");
+  const settings = document.getElementById("nav-settings");
+  if (main) main.hidden = page !== "main";
+  if (settings) settings.hidden = page !== "settings";
+  // 离开设置页时清掉搜索词，避免回到功能页还残留过滤状态
+  if (page !== "settings") resetSearchState();
+}
+
+/* 分区激活的唯一入口（v1.9.0 / G7）：nav 点击与 openSection 一次性直达
+   共用同一条路径——保证「托盘设置直达黑名单分区」后列表不空
+   （分区激活 → 首次枚举，同一个 detectedLoaded 守卫）。 */
+function activateNav(group) {
+  document.querySelectorAll("nav button[data-group]").forEach((b) => b.classList.remove("active"));
+  document.querySelectorAll("section").forEach((s) => s.classList.remove("active"));
+  const btn = document.querySelector('nav button[data-group="' + group + '"]');
+  if (btn) btn.classList.add("active");
+  const sec = document.getElementById(group);
+  if (sec) sec.classList.add("active");
+  // v1.12.0 / G1：未知分组（典型是 Rust 侧传了错的 DOM id，例如 "blacklist"
+  // 而元素叫 "group-blacklist"）会让所有分区都被摘掉 active、没有任何一个补上，
+  // 于是侧栏正常、右侧整片空白。这里回退到第一个分区：宁可停在默认页，
+  // 也不给用户一个空窗口。`firstGroup !== group` 防自递归（首项也找不到时不再套）。
+  if (!btn || !sec) {
+    const first = document.querySelector("nav button[data-group]");
+    const firstGroup = first && first.dataset.group;
+    if (firstGroup && firstGroup !== group) return activateNav(firstGroup);
+  }
+  // G1：左栏跟着分区切页（外观/快捷键/通用/关于 在设置页，其余在功能页）。
+  showRailPage(PAGE_OF[group] === "settings" ? "settings" : "main");
+  // v1.12.0 / G1b：把当前分区告诉 Rust，关窗再开时恢复到这一页。
+  // 只在内存里记（不写 config）——进程重启后回到第一个分区。
+  // 未知分区会被 Rust 侧 accept_section() 丢弃，这里不必先校验。
+  post({ type: "action", payload: "navEntered:" + group });
+  // v1.8.0 / R2：进入「通用」分区时统计一次缓存占用（v1.19.0 需求 10：缓存卡片
+  // 已并入「通用-数据目录」，触发点随之改到 group-general；覆盖「首次进入」与
+  // 「切走再切回」两种情形；分区内的开关改动**不**重扫）
+  if (group === "group-general") requestCacheStats();
+  // v1.9.0 / G7：首次进入黑名单分区 → 触发一次枚举（媒体线程跑，UI 零参与）
+  if (group === "group-blacklist" && !detectedLoaded) requestDetect();
+  // 用户已经开始导航 → 首次 state 不再需要「初始分区」判定（避免重复扫一次）
+  firstState = false;
+}
+
+document.querySelectorAll("nav button[data-group]").forEach((btn) => {
+  btn.addEventListener("click", () => activateNav(btn.dataset.group));
+});
+
+/* 「设置」入口 → 设置页第一项（通用）；「返回」→ 功能页第一项（歌词）。 */
+const openSettingsPage = document.getElementById("open-settings-page");
+if (openSettingsPage) {
+  openSettingsPage.addEventListener("click", () => activateNav("group-general"));
+}
+const backToMain = document.getElementById("back-to-main");
+if (backToMain) {
+  backToMain.addEventListener("click", () => activateNav("group-lyrics"));
+}
+
+/* G3：输入即过滤；Ctrl+F 在下面统一接管 */
+const settingsSearchEl = settingsSearchInput();
+if (settingsSearchEl) {
+  settingsSearchEl.addEventListener("input", applySearch);
+}
+
+/* G4：每节「恢复默认设置」+ 确认框 */
+document.querySelectorAll("[data-reset]").forEach((btn) => {
+  btn.addEventListener("click", () => requestReset(btn.dataset.reset));
+});
+document.getElementById("reset-cancel").addEventListener("click", closeResetConfirm);
+document.getElementById("reset-ok").addEventListener("click", () => {
+  if (!pendingResetGroup) return;
+  const group = pendingResetGroup;
+  closeResetConfirm();
+  post({ type: "resetSection", payload: group });
+});
+document.getElementById("reset-confirm").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) closeResetConfirm();
+});
+
+/* G3：退出程序的二次确认（确认后才写配置） */
+document.getElementById("quit-cancel").addEventListener("click", closeQuitConfirm);
+document.getElementById("quit-ok").addEventListener("click", () => {
+  closeQuitConfirm();
+  setSegValue("close-action", "quit");
+  set("general.close_action", "quit");
+});
+document.getElementById("quit-confirm").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) closeQuitConfirm();
+});
+
+/* v2.4.0：清空歌词缓存的确认框（居中弹窗，替换 window.confirm） */
+document.getElementById("lyrics-cache-clear").addEventListener("click", openCacheConfirm);
+document.getElementById("lyrics-cache-cancel").addEventListener("click", closeCacheConfirm);
+document.getElementById("lyrics-cache-ok").addEventListener("click", () => {
+  closeCacheConfirm();
+  post({ type: "action", payload: "lyricsCacheClear" });
+});
+document.getElementById("lyrics-cache-confirm").addEventListener("click", (e) => {
+  if (e.target === e.currentTarget) closeCacheConfirm();
+});
+
+/* ---------------- 快捷键文本化 ---------------- */
+function bindingText(b) {
+  if (!b || !b.vk) return "—";
+  const parts = [];
+  if (b.modifiers & 2) parts.push("Ctrl");
+  if (b.modifiers & 1) parts.push("Alt");
+  if (b.modifiers & 4) parts.push("Shift");
+  if (b.modifiers & 8) parts.push("Win");
+  let key = VK_NAMES[b.vk];
+  if (!key) {
+    if (b.vk >= 0x41 && b.vk <= 0x5A) key = String.fromCharCode(b.vk);
+    else if (b.vk >= 0x30 && b.vk <= 0x39) key = String.fromCharCode(b.vk);
+    else if (b.vk >= 0x70 && b.vk <= 0x87) key = "F" + (b.vk - 0x6F);
+    else key = "0x" + b.vk.toString(16).toUpperCase();
+  }
+  parts.push(key);
+  return parts.join("+");
+}
+
+/* ---------------- 设置窗口主题（v1.16.0 / G2） ----------------
+   `data-theme` 控制明暗（follow / light / dark / custom），
+   `data-accent` 只在 custom 下生效；任务栏小组件不读这两个属性。 */
+function applyUiTheme(theme, accent) {
+  const root = document.documentElement;
+  root.dataset.theme = theme;
+  root.dataset.accent = accent;
+  document.querySelectorAll(".theme-tile").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.themeChoice === theme));
+  });
+  const picker = document.getElementById("accent-picker");
+  const enabled = theme === "custom";
+  picker.setAttribute("aria-disabled", String(!enabled));
+  // 「自定义」磁贴的圆点跟随当前强调色（与色块共用 --raw-*）
+  document
+    .querySelectorAll('.theme-tile[data-theme-choice="custom"] .theme-preview')
+    .forEach((preview) => {
+      preview.dataset.accentDot = accent;
+    });
+  picker.querySelectorAll(".accent-swatch").forEach((btn) => {
+    btn.disabled = !enabled;
+    btn.setAttribute("aria-pressed", String(btn.dataset.accent === accent));
+  });
+}
+
+/* ---------------- 渲染 ---------------- */
+/* 「自动下载歌词」的小字必须显示真实下载路径；路径由 Rust 下发，JS 不拼。
+   语言切换/下载目录变更都会走 render()，所以在这里统一重写一次。 */
+function renderWritebackDesc() {
+  const el = document.querySelector(".lyrics-writeback-desc");
+  if (!el) return;
+  const path = (state && state.downloadDir) || "—";
+  el.textContent = t("lyrics.writeback.desc").replace("{path}", path);
+  el.title = path;
+}
+
+function render() {
+  if (!state) return;
+  const c = state.config;
+
+  // 语言：优先 config.general.language，其次系统
+  if (c.general.language === "zh") lang = "zh";
+  else if (c.general.language === "en") lang = "en";
+  else lang = (navigator.language || "zh").toLowerCase().startsWith("en") ? "en" : "zh";
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  // v1.9.0 / G7：占位符循环（此前页面零该属性，placeholder 永远中文；
+  // PRD §8 条 7 的「placeholder 也是英文」必须先补这个循环再验）
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+    el.setAttribute("placeholder", t(el.dataset.i18nPlaceholder));
+  });
+  // v1.16.0（G2）：强调色圆点的读屏 / 悬停文字也要跟着语言走
+  document.querySelectorAll("[data-i18n-aria]").forEach((el) => {
+    el.setAttribute("aria-label", t(el.dataset.i18nAria));
+  });
+  document.querySelectorAll("[data-i18n-title]").forEach((el) => {
+    el.title = t(el.dataset.i18nTitle);
+  });
+  document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+  renderWritebackDesc();
+
+  // 窗口主题（G2）：只切本窗口，不动小组件
+  const ui = c.ui || { theme: "follow", accent: "orange" };
+  applyUiTheme(ui.theme, ui.accent);
+
+  // 外观
+  setSegValue("bg-mode", c.appearance.background_mode);
+  setSegValue("bg-idle-mode", c.appearance.idle_mode);
+  document.getElementById("bg-hover-alpha").value = c.appearance.hover_alpha;
+  document.getElementById("bg-idle-alpha").value = c.appearance.idle_alpha;
+  document.getElementById("hover-alpha-val").textContent = c.appearance.hover_alpha + "%";
+  document.getElementById("idle-alpha-val").textContent = c.appearance.idle_alpha + "%";
+  document.getElementById("monitor").value = String(c.appearance.monitor_index);
+
+  // 歌词
+  document.getElementById("lyrics-enabled").checked = c.lyrics.enabled;
+  document.getElementById("lyrics-sweep").checked = c.lyrics.karaoke_sweep;
+  document.getElementById("lyrics-online").checked = c.lyrics.online_enabled;
+  document.getElementById("lyrics-writeback").checked = c.lyrics.write_back;
+  setSegValue("lyrics-read-order", c.lyrics.local_first ? "local" : "cache");
+  renderDirs(state.lyricsDirs);
+  syncLyricsDeps();   // v1.1.22：目录列表刚重建，置灰态要重新贴一遍
+  // v1.8.0：语言切换也会走到这里 —— 只重排文字，**不重新统计**（缓存占用来自 cacheStats 变量）
+  renderCacheStats();
+
+  // 音量
+  document.getElementById("wheel-enabled").checked = c.volume.wheel_enabled;
+  setSegValue("volume-scope", c.volume.scope);
+  setSegValue("volume-step", String(c.volume.step));
+  syncVolumeDeps();   // v1.21.0（G4 回修）：主开关状态回推后重贴置灰态（幂等）
+
+  // 媒体筛选（v1.13.0）：切换控件 + 单卡。每次配置变更回推都重画，
+  // 「切模式 / 加入 / 移除」后列表与检测行状态立即跟着变
+  document.getElementById("filter-enabled").checked = !!c.media.enabled;
+  renderFilterList();
+  renderDetected();
+  refreshDetectedAt();
+
+  // 快捷键
+  document.getElementById("hotkeys-enabled").checked = c.hotkeys.enabled;
+  renderHotkeys(c.hotkeys);
+
+  // 通用
+  document.getElementById("autostart").checked = c.general.autostart;
+  document.getElementById("start-minimized").checked = c.general.start_minimized;
+  setSegValue("close-action", c.general.close_action);
+  setSegValue("language", c.general.language);
+  setSegValue("tray-single-click", c.general.tray_single_click);
+  setSegValue("tray-double-click", c.general.tray_double_click);
+  setSegValue("widget-double-click", c.general.widget_double_click);
+
+  // 存储（v1.1.5）：显示当前生效目录 + 已配置的自定义目录
+  const configured = (c.storage && c.storage.data_dir) ? c.storage.data_dir : "";
+  const effective = state.dataDir || configured;
+  const el = document.getElementById("storage-dir");
+  el.textContent = configured && configured !== effective
+    ? `${effective}（${t("storage.pending")}：${configured}）`
+    : effective;
+  el.title = el.textContent; // G3：单行省略后，悬停看全路径（与缓存位置同口径）
+
+  // 关于 / 标题栏 / 左栏品牌区：版本号三处同源
+  document.getElementById("titlebar-version").textContent = "v" + state.version;
+  document.getElementById("brand-version").textContent = "v" + state.version;
+  document.getElementById("about-version").textContent = "v" + state.version;
+  // 产品名后缀：安装版 / 便携版（由 Rust 的 `installed` 决定，前端不猜）
+  document.getElementById("about-product-kind").textContent =
+    t(state.installed ? "about.product.kind.installed" : "about.product.kind.portable");
+
+  // G4：按 Rust 下发的 atDefaults 置灰每节的「恢复默认设置」
+  syncResetButtons();
+
+  // v1.21.0（G2）：总开关关掉时整页禁用。右上角「恢复默认设置」不在其中
+  // （v1.21.0 回修：它只按 atDefaults 判据，关掉总开关后照样能点来整页复原）。
+  applyFilterEnabledUI(c.media.enabled);
+
+  // G5：更新状态文案跟随语言（不重新联网）
+  updateUi();
+
+  // G3：语言切换 / 配置回推后，若搜索词还在，按新文案重新过滤
+  applySearch();
+}
+
+/* 歌词目录列表（v2.0.0）：两类混排，顺序即搜索优先级。
+   每行 = 拖拽手柄（G5 已接线）+ 路径 + 类型标签 + 更改 + 删除（下载项不可删）。
+   `dirs` 是 Rust 下发的 `state.lyricsDirs`：[{index, path, kind, custom}] */
+function renderDirs(dirs) {
+  const box = document.getElementById("dirs");
+  box.innerHTML = "";
+  if (!dirs || dirs.length === 0) {
+    const d = document.createElement("div");
+    d.className = "empty";
+    d.textContent = t("lyrics.dirs.empty");
+    box.appendChild(d);
+    return;
+  }
+  dirs.forEach((d, idx) => {
+    const isDownload = d.kind === "download";
+    const row = document.createElement("div");
+    row.className = "item";
+    row.dataset.dirIndex = String(idx);
+    row.dataset.dirKind = d.kind;
+    row.dataset.dirPath = d.path;
+
+    // 拖拽手柄：按住拖动调整顺序（G5）。六点握把由 CSS ::before 画，
+    // 不塞文字——旧版 "⋮⋮" 只有 11px，用户反馈看不清。
+    const handle = document.createElement("span");
+    handle.className = "drag-handle";
+    handle.title = t("lyrics.dirs.drag");
+    handle.setAttribute("aria-label", t("lyrics.dirs.drag"));
+    handle.addEventListener("pointerdown", (e) => beginDirDrag(e, box, row));
+
+    const span = document.createElement("span");
+    span.className = "link";
+    span.textContent = d.path;
+    span.title = d.path;
+    // 点击路径 → 资源管理器打开该目录
+    span.addEventListener("click", () => post({ type: "action", payload: "openLyricsDir:" + idx }));
+
+    const tag = document.createElement("span");
+    tag.className = "dir-tag " + (isDownload ? "dir-tag-download" : "dir-tag-local");
+    tag.textContent = t(isDownload ? "lyrics.dirs.download" : "lyrics.dirs.local");
+    tag.title = t(isDownload ? "lyrics.dirs.download.desc" : "lyrics.dirs.local.desc");
+
+    const change = document.createElement("button");
+    change.className = "btn";
+    change.textContent = t("lyrics.dirs.change");
+    change.addEventListener("click", () => post({ type: "action", payload: "browseLyricsDir:" + idx }));
+
+    row.appendChild(handle);
+    row.appendChild(span);
+    row.appendChild(tag);
+    row.appendChild(change);
+
+    // 下载目录：可以「恢复默认」（清空自定义路径 → 重新跟随数据目录），但不能删
+    if (isDownload && d.custom) {
+      const reset = document.createElement("button");
+      reset.className = "btn";
+      reset.textContent = t("lyrics.dirs.reset");
+      reset.addEventListener("click", () => set("lyrics.download_reset", true));
+      row.appendChild(reset);
+    } else if (!isDownload) {
+      const del = document.createElement("button");
+      del.className = "btn danger";
+      del.textContent = "×";
+      del.addEventListener("click", () => set("lyrics.dirs_remove", d.path));
+      row.appendChild(del);
+    }
+    box.appendChild(row);
+  });
+}
+
+/* v2.0.0（G5）：歌词目录拖拽排序。
+   不用 HTML5 drag（在 WebView2 里不可靠），改用 Pointer Events：
+   按住手柄捕获指针 → 移动时按行中点算插入位并画指示线 → 松手提交。
+   提交的是当前列表的路径数组（新顺序），Rust 侧按路径重排并归一化。 */
+let dirDrag = null;
+
+function beginDirDrag(e, box, row) {
+  if (e.button !== 0 || dirDrag) return;
+  e.preventDefault();
+  const handle = e.currentTarget;
+  dirDrag = {
+    pointerId: e.pointerId,
+    box: box,
+    row: row,
+    handle: handle,
+    startY: e.clientY,
+    active: false,
+    line: null,
+    insertAt: -1,
+    paths: Array.from(box.querySelectorAll(".item")).map((r) => r.dataset.dirPath),
+  };
+  try { handle.setPointerCapture(e.pointerId); } catch (_) { /* 老内核不支持也不阻断 */ }
+  handle.addEventListener("pointermove", onDirDragMove);
+  handle.addEventListener("pointerup", onDirDragEnd);
+  handle.addEventListener("pointercancel", onDirDragCancel);
+  handle.addEventListener("lostpointercapture", onDirDragCancel);
+}
+
+function onDirDragMove(e) {
+  const s = dirDrag;
+  if (!s || e.pointerId !== s.pointerId) return;
+  // 4px 死区：单纯点一下手柄不算拖动
+  if (!s.active) {
+    if (Math.abs(e.clientY - s.startY) < 4) return;
+    s.active = true;
+    s.row.classList.add("dragging");
+    s.line = document.createElement("div");
+    s.line.className = "drop-line";
+    s.line.setAttribute("aria-hidden", "true");
+  }
+  // 插入位 = 第一个「中点仍在指针下方」的行之前；都不满足则落到末尾
+  const others = Array.from(s.box.querySelectorAll(".item")).filter((r) => r !== s.row);
+  let at = others.length;
+  for (let i = 0; i < others.length; i++) {
+    const rect = others[i].getBoundingClientRect();
+    if (e.clientY < rect.top + rect.height / 2) { at = i; break; }
+  }
+  s.insertAt = at;
+  if (at < others.length) s.box.insertBefore(s.line, others[at]);
+  else s.box.appendChild(s.line);
+}
+
+function onDirDragEnd(e) {
+  const s = dirDrag;
+  if (!s || e.pointerId !== s.pointerId) return;
+  finishDirDrag(true);
+}
+
+function onDirDragCancel(e) {
+  const s = dirDrag;
+  if (!s || e.pointerId !== s.pointerId) return;
+  finishDirDrag(false);
+}
+
+function finishDirDrag(commit) {
+  const s = dirDrag;
+  if (!s) return;
+  dirDrag = null;
+  s.handle.removeEventListener("pointermove", onDirDragMove);
+  s.handle.removeEventListener("pointerup", onDirDragEnd);
+  s.handle.removeEventListener("pointercancel", onDirDragCancel);
+  s.handle.removeEventListener("lostpointercapture", onDirDragCancel);
+  if (s.handle.hasPointerCapture && s.handle.hasPointerCapture(s.pointerId)) {
+    s.handle.releasePointerCapture(s.pointerId);
+  }
+  s.row.classList.remove("dragging");
+  if (s.line && s.line.parentNode) s.line.parentNode.removeChild(s.line);
+  if (!commit || !s.active || s.insertAt < 0) return;
+
+  const from = s.paths.indexOf(s.row.dataset.dirPath);
+  if (from < 0) return;
+  const paths = s.paths.slice();
+  paths.splice(from, 1);
+  const at = Math.max(0, Math.min(s.insertAt, paths.length));
+  paths.splice(at, 0, s.row.dataset.dirPath);
+  // 原地松手不发消息，避免无意义的配置落盘与页面重建
+  if (JSON.stringify(paths) === JSON.stringify(s.paths)) return;
+  set("lyrics.dirs_reorder", paths);
+}
+
+/* ---------------- 歌词联动置灰（v1.1.22） ----------------
+   「显示歌词」关闭后，卡拉OK式歌词 / 在线歌词 / 本地歌词目录全部失去意义：
+   统一置灰（.dimmed）+ 写 disabled 属性挡住交互。
+   主开关 #lyrics-enabled 自己**不**置灰——否则用户没法再打开。
+   纯视觉函数，可重复调用（幂等），状态推送与用户点击后各调一次。 */
+function syncLyricsDeps() {
+  const master = document.getElementById("lyrics-enabled");
+  if (!master) return;
+  const on = !!master.checked;
+
+  document.querySelectorAll("[data-dep='lyrics']").forEach((el) => {
+    el.classList.toggle("dimmed", !on);
+  });
+
+  ["lyrics-sweep", "lyrics-online", "lyrics-writeback"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = !on;
+  });
+  document.querySelectorAll('[data-seg="lyrics-read-order"] button').forEach((b) => {
+    b.disabled = !on;
+  });
+
+  const add = document.getElementById("dir-add");
+  if (add) add.disabled = !on;
+
+  // 目录列表是 renderDirs 动态重建的，按钮要单独刷
+  document.querySelectorAll("#dirs .item .btn").forEach((b) => { b.disabled = !on; });
+}
+
+/* ---------------- 音量联动置灰（v1.21.0 / G4 回修） ----------------
+   「音量调节」关闭后，调节范围 / 每次步进全部失去意义：
+   统一置灰（.dimmed）+ 写 disabled 挡住交互。
+   ⚠️ 主开关 #wheel-enabled 自己**不**置灰——否则用户没法再打开。 */
+function syncVolumeDeps() {
+  const master = document.getElementById("wheel-enabled");
+  if (!master) return;
+  const on = !!master.checked;
+
+  document.querySelectorAll("[data-dep='volume']").forEach((el) => {
+    el.classList.toggle("dimmed", !on);
+  });
+
+  document.querySelectorAll("[data-seg='volume-scope'] button, [data-seg='volume-step'] button").forEach((b) => {
+    b.disabled = !on;
+  });
+}
+
+function renderHotkeys(hk) {
+  const box = document.getElementById("hotkey-rows");
+  box.innerHTML = "";
+  const conflicts = new Set((state.conflicts || []).map((x) => x.action));
+  const off = !hk.enabled;
+  // 需求 15（v1.19.0 G3）：主开关关掉时，行内「更改 / ↺」全部禁用、整行变淡；
+  // 若正好在录制，必须立刻收干净——否则 Rust 侧热键一直挂在「暂停」状态。
+  if (off && recording) {
+    recording = null;
+    post({ type: "record", payload: "stop" });
+  }
+
+  ACTIONS.forEach((action) => {
+    const row = document.createElement("div");
+    row.className = "row" + (off ? " dimmed" : "");
+
+    const left = document.createElement("div");
+    const label = document.createElement("div");
+    label.className = "label";
+    label.textContent = t("hk." + action);
+    left.appendChild(label);
+    if (conflicts.has(action)) {
+      const tip = document.createElement("div");
+      tip.className = "conflict-tip";
+      tip.textContent = t("hotkeys.conflict");
+      left.appendChild(tip);
+    }
+
+    const right = document.createElement("div");
+    right.className = "right";
+
+    const kbd = document.createElement("span");
+    kbd.className = "kbd" + (conflicts.has(action) ? " conflict" : "");
+    kbd.textContent = recording === action ? t("hotkeys.recording") : bindingText(hk[action]);
+    if (recording === action) kbd.classList.add("recording");
+
+    const rec = document.createElement("button");
+    rec.className = "btn";
+    rec.textContent = t("hotkeys.record");
+    rec.disabled = off;
+    rec.addEventListener("click", () => startRecord(action));
+
+    // v1.2.3（G4）：本行「恢复默认」——↺ 图标按钮，hover 提示走 title + aria-label
+    // 点击只发 set("hotkeys.reset.<action>")，**不触发录制**；若正在录制本行，
+    // 先把录制收干净（否则 Rust 侧的热键会一直挂起）。
+    const resetOne = document.createElement("button");
+    resetOne.className = "btn icon";
+    resetOne.textContent = "↺";
+    const resetLabel = t("hotkeys.reset_one");
+    resetOne.title = resetLabel;
+    resetOne.setAttribute("aria-label", resetLabel);
+    resetOne.disabled = off;
+    resetOne.addEventListener("click", () => {
+      if (recording) stopRecord();
+      set("hotkeys.reset." + action, true);
+    });
+
+    right.appendChild(kbd);
+    right.appendChild(rec);
+    right.appendChild(resetOne);
+    row.appendChild(left);
+    row.appendChild(right);
+    box.appendChild(row);
+  });
+}
+
+/* ---------------- 快捷键录制 ---------------- */
+function startRecord(action) {
+  // 禁用态双保险：按钮已 disabled，这里再挡一次（键盘 / 脚本触发也不会误进录制）
+  if (!state.config.hotkeys.enabled) return;
+  if (recording) stopRecord();
+  recording = action;
+  post({ type: "record", payload: "start" });   // 让 Rust 挂起全局热键
+  renderHotkeys(state.config.hotkeys);
+}
+
+function stopRecord() {
+  recording = null;
+  post({ type: "record", payload: "stop" });
+  renderHotkeys(state.config.hotkeys);
+}
+
+document.addEventListener("keydown", (e) => {
+  if (!recording) return;
+  e.preventDefault();
+  // 录制态必须**吃掉同节点后续所有监听器**：Esc 在这里收尾后，下面的
+  // 「Esc 关窗」监听器不能再把窗口关掉（stopPropagation 拦不住同节点）。
+  e.stopImmediatePropagation();
+  if (e.key === "Escape") { stopRecord(); return; }
+  let mods = 0;
+  if (e.ctrlKey) mods |= 2;
+  if (e.altKey) mods |= 1;
+  if (e.shiftKey) mods |= 4;
+  if (e.metaKey) mods |= 8;
+  const vk = e.keyCode || 0;
+  // 只按修饰键：继续等真正的键
+  if ([16, 17, 18, 91, 92].includes(vk)) return;
+  if (mods === 0) { toast(lang === "zh" ? "至少需要一个修饰键" : "Need at least one modifier"); return; }
+  const action = recording;
+  recording = null;
+  post({ type: "record", payload: "stop" });
+  set("hotkeys." + action, { modifiers: mods, vk: vk });
+});
+
+/* G3：设置页 Ctrl+F 聚焦搜索框并全选；功能页不拦截。 */
+document.addEventListener("keydown", (e) => {
+  if (recording) return;
+  if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "f") return;
+  const settingsPage = document.getElementById("nav-settings");
+  if (!settingsPage || settingsPage.hidden) return;
+  e.preventDefault();
+  const input = settingsSearchInput();
+  if (input) {
+    input.focus();
+    input.select();
+  }
+});
+
+/* G3/G4：Esc 先关弹窗，再按「关闭窗口时」关闭窗口。
+   - 录制态被上面的监听器 stopImmediatePropagation 收口，不会跑到这里；
+   - 恢复默认 / 退出程序确认框打开时，Esc 只关框；
+   - 其余情况发 windowClose：隐藏还是退出由 Rust 读 general.close_action 决定。 */
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const reset = document.getElementById("reset-confirm");
+  if (reset && !reset.hidden) {
+    e.preventDefault();
+    closeResetConfirm();
+    return;
+  }
+  const quit = document.getElementById("quit-confirm");
+  if (quit && !quit.hidden) {
+    e.preventDefault();
+    closeQuitConfirm();
+    return;
+  }
+  const cache = document.getElementById("lyrics-cache-confirm");
+  if (cache && !cache.hidden) {
+    e.preventDefault();
+    closeCacheConfirm();
+    return;
+  }
+  e.preventDefault();
+  post({ type: "action", payload: "windowClose" });
+});
+
+/* ---------------- 控件事件 ---------------- */
+/* v1.16.0（G2）：主题卡 / 强调色。先本地即时切换，Rust 回推 state 后再对齐；
+   写入失败（白名单拒绝）时下一次 state 会把它打回旧值。 */
+document.querySelectorAll(".theme-tile").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const ui = (state && state.config && state.config.ui) || { theme: "follow", accent: "orange" };
+    applyUiTheme(btn.dataset.themeChoice, ui.accent);
+    set("ui.theme", btn.dataset.themeChoice);
+  });
+});
+document.querySelectorAll(".accent-swatch").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const ui = (state && state.config && state.config.ui) || { theme: "follow", accent: "orange" };
+    if (ui.theme !== "custom") return;
+    applyUiTheme(ui.theme, btn.dataset.accent);
+    set("ui.accent", btn.dataset.accent);
+  });
+});
+
+function bind(id, path, kind) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const ev = kind === "bool" ? "change" : "change";
+  el.addEventListener(ev, () => {
+    let v;
+    if (kind === "bool") v = el.checked;
+    else if (kind === "num") v = parseFloat(el.value);
+    else if (kind === "int") v = parseInt(el.value, 10);
+    else v = el.value;
+    set(path, v);
+  });
+}
+
+/* 分段控件：2–4 个短选项，视觉上是 Win11 的选中块；
+   点击/方向键都只更新 aria-checked，再走原来的 set(path, value)。 */
+function setSegValue(id, value) {
+  const root = document.querySelector(`.seg[data-seg="${id}"]`);
+  if (!root) return;
+  const v = String(value);
+  root.querySelectorAll("button[data-value]").forEach((b) => {
+    const on = b.dataset.value === v;
+    b.setAttribute("aria-checked", String(on));
+    b.tabIndex = on ? 0 : -1;
+  });
+}
+
+function segNav(root, selector, onPick) {
+  if (!root) return;
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest(selector);
+    if (b) onPick(b);
+  });
+  root.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+    const btns = Array.from(root.querySelectorAll(selector));
+    const i = btns.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+    const next = btns[(i + step + btns.length) % btns.length];
+    next.focus();
+    next.click();
+  });
+}
+
+function bindSeg(id, path, kind) {
+  const root = document.querySelector(`.seg[data-seg="${id}"]`);
+  segNav(root, "button[data-value]", (btn) => {
+    setSegValue(id, btn.dataset.value);
+    let v = btn.dataset.value;
+    if (kind === "num") v = parseFloat(v);
+    else if (kind === "int") v = parseInt(v, 10);
+    set(path, v);
+  });
+}
+
+/* G3：「关闭窗口时」分段控件。改成「退出程序」必须先弹确认；
+   取消时连分段控件都不动（不提前 setSegValue），确认后才提交。 */
+(function () {
+  const root = document.querySelector('.seg[data-seg="close-action"]');
+  segNav(root, "button[data-value]", (btn) => {
+    const v = btn.dataset.value;
+    if (v === "quit") {
+      const cur = state && state.config && state.config.general;
+      if (cur && cur.close_action === "quit") return; // 已经是退出程序，不必重复确认
+      openQuitConfirm();
+      return;
+    }
+    setSegValue("close-action", "hide");
+    set("general.close_action", "hide");
+  });
+})();
+
+/* 歌词读取顺序：两档映射到现有 `lyrics.local_first` 布尔值。
+   cache = false（先内存/磁盘缓存），local = true（先按目录顺序找本地文件）。
+   保留旧配置字段，升级不需要迁移。 */
+(function () {
+  const root = document.querySelector('.seg[data-seg="lyrics-read-order"]');
+  segNav(root, "button[data-value]", (btn) => {
+    const local = btn.dataset.value === "local";
+    setSegValue("lyrics-read-order", local ? "local" : "cache");
+    set("lyrics.local_first", local);
+  });
+})();
+
+bindSeg("bg-mode", "appearance.background_mode", "str");
+bindSeg("bg-idle-mode", "appearance.idle_mode", "str");
+bind("bg-hover-alpha", "appearance.hover_alpha", "int");
+bind("bg-idle-alpha", "appearance.idle_alpha", "int");
+// 滑条拖动时实时刷新百分比标签（change 事件松手才发 set）
+document.getElementById("bg-hover-alpha").addEventListener("input", (e) => {
+  document.getElementById("hover-alpha-val").textContent = e.target.value + "%";
+});
+document.getElementById("bg-idle-alpha").addEventListener("input", (e) => {
+  document.getElementById("idle-alpha-val").textContent = e.target.value + "%";
+});
+bind("monitor", "appearance.monitor_index", "int");
+bind("lyrics-enabled", "lyrics.enabled", "bool");
+bind("lyrics-sweep", "lyrics.karaoke_sweep", "bool");
+bind("lyrics-online", "lyrics.online_enabled", "bool");
+bind("lyrics-writeback", "lyrics.write_back", "bool");
+// 歌词读取顺序走上面的两档分段控件，不再用开关。
+// v1.1.22：主开关一动就立刻刷新置灰态，不等 Rust 回推 state（回推后 render() 还会再刷一次）
+document.getElementById("lyrics-enabled").addEventListener("change", syncLyricsDeps);
+bind("wheel-enabled", "volume.wheel_enabled", "bool");
+// v1.21.0（G4 回修）：音量总开关一动就刷新下方置灰态，不等 Rust 回推 state
+document.getElementById("wheel-enabled").addEventListener("change", syncVolumeDeps);
+bindSeg("volume-scope", "volume.scope", "str");
+bindSeg("volume-step", "volume.step", "num");
+bind("hotkeys-enabled", "hotkeys.enabled", "bool");
+// v1.21.0（G2）：总开关。先本地点一次置灰，不等 Rust 回推 state；回推后 render() 再刷一次。
+bind("filter-enabled", "media.enabled", "bool");
+document.getElementById("filter-enabled").addEventListener("change", (e) => {
+  applyFilterEnabledUI(e.target.checked);
+  renderFilterList();
+  renderDetected();
+});
+bind("autostart", "general.autostart", "bool");
+bindSeg("language", "general.language", "str");
+bind("start-minimized", "general.start_minimized", "bool");
+bindSeg("tray-single-click", "general.tray_single_click", "str");
+bindSeg("tray-double-click", "general.tray_double_click", "str");
+bindSeg("widget-double-click", "general.widget_double_click", "str");
+
+document.getElementById("dir-add").addEventListener("click", () => post({ type: "action", payload: "addLyricsDirBrowse" }));
+
+
+document.getElementById("storage-dir").addEventListener("click", () => post({ type: "action", payload: "openLogDir" }));
+document.getElementById("storage-browse").addEventListener("click", () => post({ type: "action", payload: "browseStorageDir" }));
+document.getElementById("storage-reset").addEventListener("click", () => post({ type: "action", payload: "resetStorageDir" }));
+document.getElementById("open-lrclib").addEventListener("click", () => post({ type: "action", payload: "openLrclib" }));
+document.getElementById("open-netease").addEventListener("click", () => post({ type: "action", payload: "openNetease" }));
+// G5：关于页的仓库 / 问题反馈 / 检查更新
+document.getElementById("open-repo").addEventListener("click", () => post({ type: "action", payload: "openRepo" }));
+document.getElementById("open-repo-btn").addEventListener("click", () => post({ type: "action", payload: "openRepo" }));
+document.getElementById("open-issues").addEventListener("click", () => post({ type: "action", payload: "openIssues" }));
+document.getElementById("open-issues-btn").addEventListener("click", () => post({ type: "action", payload: "openIssues" }));
+document.getElementById("check-update").addEventListener("click", checkForUpdates);
+// v1.19.0（需求 8）：标题栏胶囊（开发布页）与「更新」按钮（与关于页同一条动作）
+const titlebarUpdatePill = document.getElementById("titlebar-update-pill");
+if (titlebarUpdatePill) {
+  const openReleasePage = () => post({ type: "action", payload: "openReleases" });
+  titlebarUpdatePill.addEventListener("click", openReleasePage);
+  titlebarUpdatePill.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openReleasePage();
+    }
+  });
+}
+const titlebarUpdateBtn = document.getElementById("titlebar-update-btn");
+if (titlebarUpdateBtn) titlebarUpdateBtn.addEventListener("click", checkForUpdates);
+// 窗口打开（首次 state）/ 聚焦时后台检查；节流与静默失败都在 autoCheckForUpdates 里
+window.addEventListener("focus", autoCheckForUpdates);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) autoCheckForUpdates();
+});
+// v1.8.0 / R2：打开歌词缓存目录（合并成「缓存占用」后只剩路径可点）
+document.getElementById("lyrics-cache-dir").addEventListener("click", () => post({ type: "action", payload: "openLyricsCacheDir" }));
+
+/* ---------------- 媒体筛选控件事件（v1.9.0 / G7 → v1.22.0 简化） ----------------
+   手动输入进程名已删除（v1.22.0）：加名单只走「检测到的应用」行；
+   v1.13.0：清空走 window.confirm()，路径按当前模式拼。 */
+document.getElementById("filter-clear").addEventListener("click", () => {
+  if (!confirm(t("filter.clear.confirm"))) return;
+  set(currentMode() === "whitelist" ? "media.whitelist_clear" : "media.blacklist_clear", true);
+});
+/* 切换控件：点击只发 media.mode，重推 state 后 renderFilterList() 整页重画
+   （高亮、标题、说明、列表、检测行的按钮文案全跟着变）。 */
+segNav(document.getElementById("filter-mode-seg"), "button[data-mode]", (btn) => set("media.mode", btn.dataset.mode));
+document.getElementById("detected-refresh").addEventListener("click", requestDetect);
+
+/* ---------------- 自绘标题栏的窗口按钮（G1） ----------------
+   三个按钮都只发 action，真正的最小化/最大化/关闭由 Rust 的 SettingsService 执行；
+   最大化图标的状态由 Rust 在 WM_SIZE 后推 windowState 切换。 */
+function setMaximized(maximized) {
+  const btn = document.getElementById("win-max");
+  if (!btn) return;
+  // v2.4.0：最大化时隐藏八块缩放热区（原生窗口最大化后也不可拖边）
+  document.documentElement.classList.toggle("window-maximized", maximized);
+  const maxIco = btn.querySelector(".ico-max");
+  const restoreIco = btn.querySelector(".ico-restore");
+  if (maxIco) {
+    if (maximized) maxIco.setAttribute("hidden", "");
+    else maxIco.removeAttribute("hidden");
+  }
+  if (restoreIco) {
+    if (maximized) restoreIco.removeAttribute("hidden");
+    else restoreIco.setAttribute("hidden", "");
+  }
+  btn.setAttribute("aria-label", maximized ? "还原" : "最大化");
+}
+document.getElementById("win-min").addEventListener("click", () => post({ type: "action", payload: "windowMinimize" }));
+document.getElementById("win-max").addEventListener("click", () => post({ type: "action", payload: "windowMaximizeToggle" }));
+document.getElementById("win-close").addEventListener("click", () => post({ type: "action", payload: "windowClose" }));
+
+/* 窗口边缘缩放（v2.4.0）：与标题栏拖动同一套桥接。八块热区只在左键按下时
+   发一条 action，真正的大小变化由 Rust 的 WM_NCLBUTTONDOWN 原生循环完成；
+   拖动中 WebView2 不再收到鼠标事件，所以这里不需要额外的状态。 */
+document.querySelectorAll(".win-resize").forEach((el) => {
+  el.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    post({ type: "action", payload: "windowResizeStart:" + el.dataset.edge });
+  });
+});
+
+/* 标题栏拖动 / 双击最大化（G1 验收修复）：
+   WebView2 子窗口覆盖整个客户区，父窗口的 WM_NCHITTEST 收不到标题栏命中，
+   CSS 拖动区也不生效。所以由页面在标题栏 mousedown 时发 windowDragStart，
+   Rust 再走原生 WM_NCLBUTTONDOWN / HTCAPTION 拖动。
+   双击用两次 mousedown 的间隔判定（原生拖动循环会吞掉鼠标 up/click，
+   等 dblclick 不可靠）；dblclick 只做兜底，并用时间戳去重。 */
+const titlebarEl = document.querySelector(".titlebar");
+if (titlebarEl) {
+  let lastTitlebarDown = 0;
+  let lastTitlebarToggle = 0;
+  titlebarEl.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    if (e.target && e.target.closest && e.target.closest(".win-controls")) return;
+    // v1.19.0（需求 8）：胶囊与「更新」按钮必须算拖动区之外
+    if (e.target && e.target.closest && e.target.closest(".titlebar-update")) return;
+    const now = Date.now();
+    if (now - lastTitlebarDown < 500) {
+      lastTitlebarDown = 0;
+      lastTitlebarToggle = now;
+      post({ type: "action", payload: "windowMaximizeToggle" });
+      return;
+    }
+    lastTitlebarDown = now;
+    post({ type: "action", payload: "windowDragStart" });
+  });
+  titlebarEl.addEventListener("dblclick", (e) => {
+    if (e.target && e.target.closest && e.target.closest(".win-controls")) return;
+    if (e.target && e.target.closest && e.target.closest(".titlebar-update")) return;
+    if (Date.now() - lastTitlebarToggle < 600) return;
+    post({ type: "action", payload: "windowMaximizeToggle" });
+  });
+}
+
+/* ---------------- 消息接收 ---------------- */
+if (window.chrome && chrome.webview) {
+  chrome.webview.addEventListener("message", (e) => {
+    const msg = e.data;
+    if (!msg || !msg.type) return;
+    if (msg.type === "state") {
+      state = msg.payload;
+      render();
+      updateUi();
+      // v1.9.0 / G7（P1-03）：openSection 一次性导航——只在**首次**收到 state 时应用
+      // （navApplied 守卫），走与 nav 点击同一条 activateNav 路径（含首次枚举）。
+      // v1.20.0（G2/G3）：托盘 / 小组件菜单的「主界面 / 设置」是显式跳转，
+      // `msg.forceNav` 为 true 时绕过一次性守卫，窗口已开也强制切到目标分区。
+      if (state.openSection && (!navApplied || msg.forceNav)) {
+        navApplied = true;
+        activateNav(state.openSection);
+      } else if (firstState) {
+        firstState = false;
+        const active = document.querySelector("nav button[data-group].active");
+        if (active && active.dataset.group) showRailPage(PAGE_OF[active.dataset.group]);
+        if (active && active.dataset.group === "group-general") requestCacheStats();
+      }
+      // v1.19.0（需求 8）：窗口打开 = 首次 state 送到；之后每次 state 推送也顺手
+      // 检一次（autoCheckForUpdates 内部按 10 分钟节流 + in-flight 守卫，只是个廉价判断）
+      autoCheckForUpdates();
+    } else if (msg.type === "cacheStats") {
+      // 重推直接覆盖（幂等）；这里**不**再发请求，避免自激
+      cacheStats = msg.payload;
+      renderCacheStats();
+    } else if (msg.type === "mediaApps") {
+      // v1.9.0 / G7：枚举快照落地 + 解除刷新按钮置灰（无延时回调，靠消息回推）
+      detectedApps = msg.payload.apps || [];
+      detectedAt = msg.payload.at || 0;
+      detectedPending = false;
+      const btn = document.getElementById("detected-refresh");
+      if (btn) btn.disabled = !filterEnabled();
+      renderDetected();
+      refreshDetectedAt();
+      renderCandidates();
+    } else if (msg.type === "detectFailed") {
+      // v1.11.0 / D5：枚举根本没跑起来（媒体服务未启动 / 已退出）。
+      // 请求枚举时刷新按钮会被置灰，且解除置灰只靠 mediaApps，所以这里必须补一条
+      // 退路，否则按钮永远灰着，用户只能关窗重开设置。
+      detectedPending = false;
+      const btn = document.getElementById("detected-refresh");
+      if (btn) btn.disabled = !filterEnabled();
+    } else if (msg.type === "windowState") {
+      setMaximized(!!(msg.payload && msg.payload.maximized));
+    } else if (msg.type === "updateState") {
+      // v1.16.0（G6）：Rust 后台下载 / 校验 / 安装阶段回推；失败时带原因。
+      const p = msg.payload || {};
+      if (p.state === "downloading" || p.state === "verifying" || p.state === "installing") {
+        updateCheckState = p.state;
+        updateDetail = "";
+        updateUi();
+      } else if (p.state === "failed") {
+        updateCheckState = "failed";
+        updateDetail = p.detail || "";
+        updateUi();
+      }
+    } else if (msg.type === "toast") {
+      toast(msg.payload.text);
+    }
+  });
+}
+
+// 首次加载：告诉 Rust 我们准备好了（Rust 会在 WebView2 就绪时主动推 state）
+post({ type: "action", payload: "ready" });
+</script>
+</body>
+</html>

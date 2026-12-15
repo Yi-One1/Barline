@@ -8,12 +8,12 @@
 怎么用
 ------
 1. 解压到任意可写目录（不要放 C:\Program Files，避免配置写不进去）。
-2. 双击 barline.exe 启动；设置页是程序自带的原生窗口，不需要额外运行时。
+2. 双击 barline.exe 启动；设置页需要 Microsoft Edge WebView2 Runtime（Win11 一般自带）。
 3. 首次运行若被 SmartScreen 拦截：点「更多信息」→「仍要运行」。程序未做代码签名。
 
 数据与配置
 ----------
-- 默认都在 exe 同级：config.json、data\（barline.log、lyrics-cache、lyrics）。
+- 默认都在 exe 同级：config.json、data\（barline.log、lyrics-cache、WebView2、lyrics）。
 - 便携版不写卸载项；开机自启默认开启，会在 HKCU\Software\Microsoft\Windows\CurrentVersion\Run 写入一项，可在「设置 → 通用」关闭。
 - 想换数据目录：设置 → 通用 → 数据目录。
 

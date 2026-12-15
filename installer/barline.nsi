@@ -135,14 +135,14 @@ Section "Uninstall"
     nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM barline.exe'
     Pop $0
 
-    ; v1.19.0（需求 9）：数据目录默认就是 `$INSTDIR\data`（缓存 / 日志）。
+    ; v1.19.0（需求 9）：数据目录默认就是 `$INSTDIR\data`（缓存 / 日志 / WebView2）。
     ; v2.0.0（G2）：`config.json` 也搬到 `$INSTDIR`，所以两样一起问一次。
     ; 卸载时**由用户决定是否保留**——删掉不心疼（下次播放会重新缓存、设置回默认），
     ; 但有人可能想留着排查问题，所以问一句，默认「是」= 保留。
     ; `lyrics`（用户自己的 .lrc）**永不删**：那是用户文件，不是缓存。
     IfFileExists "$INSTDIR\config.json" 0 check_data_only
         MessageBox MB_YESNO|MB_ICONQUESTION \
-            "是否保留配置与数据？$\r$\n（config.json 设置、歌词缓存、日志）$\r$\n选「否」将全部删除，无法恢复。" \
+            "是否保留配置与数据？$\r$\n（config.json 设置、歌词缓存、日志、设置页 WebView2 数据）$\r$\n选「否」将全部删除，无法恢复。" \
             IDYES keep_all
         RMDir /r "$INSTDIR\data"
         Delete "$INSTDIR\config.json"
@@ -153,7 +153,7 @@ Section "Uninstall"
     check_data_only:
     IfFileExists "$INSTDIR\data\*.*" 0 keep_all
         MessageBox MB_YESNO|MB_ICONQUESTION \
-            "是否保留数据目录 data？$\r$\n（歌词缓存、日志）$\r$\n选「否」将删除该文件夹，无法恢复。" \
+            "是否保留数据目录 data？$\r$\n（歌词缓存、日志、设置页 WebView2 数据）$\r$\n选「否」将删除该文件夹，无法恢复。" \
             IDYES keep_all
         RMDir /r "$INSTDIR\data"
     keep_all:

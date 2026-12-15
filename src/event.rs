@@ -89,7 +89,11 @@ pub enum AppEvent {
     /// 设置页请求打开 / 关闭
     SettingsOpenRequest,
     SettingsClosed,
-    /// 原生设置窗发来的一条 JSON
+    /// WebView2 就绪（controller 已拿到）
+    SettingsWebViewReady,
+    /// WebView2 创建失败（未安装运行时等）
+    SettingsWebViewFailed(String),
+    /// 设置页 JS 发来的一条 JSON
     SettingsMessage(String),
     /// 自动更新后台线程（v1.16.0 / G6）：下载阶段 → 校验 → 安装包就绪 / 失败
     Update(Box<UpdateEvent>),
@@ -101,8 +105,6 @@ pub enum UpdateEvent {
     Stage(crate::update::Stage),
     Ready(crate::update::ReadyUpdate),
     Failed(String),
-    /// 「检查更新」结果（原生设置窗用；`Ok(None)` = 已是最新）。
-    Checked(Result<Option<crate::update::LatestRelease>, String>),
 }
 
 /// 全局快捷键动作（5 组；v1.19.0 起「显示 / 隐藏小组件」随需求 13 删除）。

@@ -30,12 +30,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetDoubleClickTime, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowLongPtrW, KillTimer, PostMessageW, PostQuitMessage, SetTimer,
-    GWL_EXSTYLE, WS_EX_TOPMOST,
+    GetCursorPos, GetWindowLongPtrW, KillTimer, MessageBoxW, PostMessageW, PostQuitMessage,
+    SetTimer, GWL_EXSTYLE, IDYES, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO, WS_EX_TOPMOST,
 };
 use windows::Win32::Foundation::POINT;
 
-use crate::config::Config;
+use crate::config::{CloseAction, Config};
 use crate::event::{
     AppEvent, Effect, LyricRequest, MediaCommand, SettingsEntry, UpdateEvent, WidgetInput,
 };
@@ -255,8 +255,17 @@ pub struct App {
     tray_suppress_left_up: bool,
     /// 全局快捷键（T15）
     hotkeys: crate::hotkey::Hotkeys,
-    /// 设置窗（纯手绘 D2D，唯一实现）
-    native: crate::settings::native::NativeSettings,
+    /// 设置页（T13）
+    settings: crate::settings::SettingsService,
+    /// 设置页最后一次停留的分区（v1.12.0 / G1b）。
+    ///
+    /// **只在内存里**：进程退出即清空——用户要求「关窗再开停在上次分区，
+    /// 但进程重启后回到第一个分区」，所以它刻意不写 config.json。
+    ///
+    /// 类型是 `Option<&'static str>` 而不是 `String`：值只能来自
+    /// [`SETTINGS_SECTIONS`] 里的常量（经 [`accept_section`] 过滤），
+    /// 从类型上就杜绝了「存进一个不存在的 DOM id，下次打开把用户送进空白页」。
+    last_section: Option<&'static str>,
     /// 模块句柄（建设置窗口 / 加载图标用）
     hinstance: HINSTANCE,
     renderer: Option<Renderer>,
@@ -387,16 +396,48 @@ pub const LYRIC_FADE_OUT_SECS: f32 = 0.120;
 /// 转场里旧歌词的上移总位移（逻辑像素，随 DPI 缩放；ease-out cubic）。
 pub const LYRIC_SLIDE_PX: f32 = 6.0;
 
+/// 进程内第一次打开设置页时停留的分区（用户裁决 2026-11-13：**一律第一个分区**，
+/// 不再因为「当前没有播放器」而特殊跳到黑名单）。
+///
+/// 必须与 `assets/ui/index.html` 里 `<section id="...">` 一致：
+/// v1.12.0 / G1 的空白页事故就是「Rust 传的分区名不是真实 DOM id」——
+/// `activateNav()` 先把所有分区的 `active` 摘掉，再找不到目标，于是一个分区都没激活。
 /// 「进程启动后第一次打开设置窗口」的两个默认落点（v1.19.0 / G1）。
 ///
-/// 窗口没开过时没有「上次分区」可恢复，落点只能按入口定：
+/// 窗口没开过时没有 `last_section` 可恢复，落点只能按入口定：
 /// * 双击小组件 → 主界面第一项（歌词）。**这是需求 1 的修复点**：
 ///   改版前这里写死 `group-appearance`，于是启动后第一次双击看到的是设置页。
 /// * 托盘 / 右键菜单「设置」→ 设置页第一项（通用，2026-12-07 起排第一）。
 ///
-/// 取值必须能被 `settings::native::layout::Section::from_id` 认出来。
+/// 两个常量都必须真实存在于 [`SETTINGS_SECTIONS`]，否则
+/// [`accept_section`] 会把 `openSection` 丢掉、页面退回 HTML 首帧。
 const MAIN_FIRST_SECTION: &str = "group-lyrics";
 const SETTINGS_FIRST_SECTION: &str = "group-general";
+
+/// 设置页的全部分区 id（与 `index.html` 的 nav `data-group` / `<section id>` 一一对应）。
+///
+/// 用途有二：① 校验前端上报的「当前分区」（脏值不落到 [`App::last_section`]）；
+/// ② 给 `settings_sections_all_exist_in_dom` 一份可枚举的清单，加分区忘了同步 HTML
+/// 会直接测试变红。新增分区时**必须**同时改这里和 HTML。
+///
+/// 顺序与设置页左栏导航一致（通用 / 外观 / 快捷键 / 关于），功能页三项随后。
+const SETTINGS_SECTIONS: [&str; 7] = [
+    "group-general",
+    "group-appearance",
+    "group-hotkeys",
+    "group-about",
+    "group-lyrics",
+    "group-volume",
+    "group-blacklist",
+];
+
+/// 校验并归一化前端上报的分区名：只接受 [`SETTINGS_SECTIONS`] 里的值。
+///
+/// 抽成纯函数是为了能直接测：脏值（空串 / `"blacklist"` / `"group-unknown"`）
+/// 必须被拒绝，否则会被记进 `last_section`，下次打开就成了错误的初始分区。
+fn accept_section(group: &str) -> Option<&'static str> {
+    SETTINGS_SECTIONS.iter().copied().find(|s| *s == group)
+}
 
 /// 全屏遮挡态对账的**来源**（v1.5.6 / G3.5-A）。
 ///
@@ -539,12 +580,13 @@ impl App {
             tray: None,
             tray_suppress_left_up: false,
             hotkeys: crate::hotkey::Hotkeys::default(),
-            native: crate::settings::native::NativeSettings::new(),
+            settings: crate::settings::SettingsService::new(),
             hinstance,
             renderer,
             media: None,
             lyric: None,
             index,
+            last_section: None,
             sampler,
             geometry,
             target_rect,
@@ -1819,6 +1861,15 @@ impl App {
                 crate::log_info!("设置页已关闭");
                 Vec::new()
             }
+            AppEvent::SettingsWebViewReady => {
+                self.settings.on_webview_ready();
+                Vec::new()
+            }
+            AppEvent::SettingsWebViewFailed(reason) => {
+                crate::log_err!("设置页不可用：{reason}");
+                self.show_webview_missing();
+                Vec::new()
+            }
             AppEvent::SettingsMessage(msg) => self.reduce_settings_message(&msg),
             AppEvent::Update(evt) => self.reduce_update(*evt),
             // v1.9.0（G7）：枚举结果 → 学到的名字先合并再同步索引（顺序陷阱 §5.6）
@@ -1873,12 +1924,19 @@ impl App {
                 self.sync_lyric_timer();
                 vec![Effect::Redraw]
             }
-            // v1.11.0：歌词缓存清空完成。两件事按顺序做：
-            // ① 当前歌**立刻重查**——内存与磁盘都空了，这次请求会真正走在线，
-            //    否则用户要等下一首才看到效果，会以为按钮没生效；
-            // ② 原生设置窗刷新缓存占用（清空后必须立刻回到 0 B）。
+            // v1.11.0：歌词缓存清空完成。三件事按顺序做：
+            // ① 重推设置页统计（走 post，不碰 last_state）；
+            // ② 提示用户「已清空」（toast 也走 post）；
+            // ③ 当前歌**立刻重查**——内存与磁盘都空了，这次请求会真正走在线，
+            //    否则用户要等下一首才看到效果，会以为按钮没生效。
             AppEvent::LyricCacheCleared => {
-                self.native.refresh_cache_usage();
+                let st = crate::lyric::cache::stats();
+                self.settings
+                    .post(&crate::settings::bridge::cache_stats_json(&st));
+                self.settings.post(&crate::settings::bridge::toast_json(
+                    "info",
+                    i18n::t(self.lang, "toast.cache.cleared"),
+                ));
                 if self.state.playing.track.is_some() {
                     vec![Effect::Lyric(self.lyric_request())]
                 } else {
@@ -1886,29 +1944,6 @@ impl App {
                 }
             }
         }
-    }
-
-    /// 原生设置窗读当前界面语言。
-    pub fn ui_lang(&self) -> crate::i18n::Lang {
-        self.lang
-    }
-
-    /// 文件夹选择对话框的父窗口：原生设置窗优先，未开则退回消息窗。
-    fn settings_parent_hwnd(&self) -> HWND {
-        self.native.hwnd().unwrap_or(self.msg_hwnd)
-    }
-
-    /// 原生设置窗交互入口：复用既有 `reduce_settings_message` 的全部副作用，
-    /// 派发后重绘原生窗。
-    pub fn dispatch_settings_message(&mut self, msg: &str) {
-        let effects = self.reduce_settings_message(msg);
-        self.apply(effects);
-        self.native.refresh();
-    }
-
-    /// 当前注册失败的快捷键动作名（原生设置窗标红用）。
-    pub fn hotkey_conflict_actions(&self) -> Vec<&'static str> {
-        self.hotkeys.conflicts.iter().map(|c| c.action.as_str()).collect()
     }
 
     /// 设置页 JS 消息。
@@ -1962,6 +1997,11 @@ impl App {
                 }
                 // v1.16.0（G5 验收）：把设置变更落到日志，预览窗口 实时查看操作。
                 crate::log_debug!("设置页：设置 {path} = {value}");
+                // v1.16.0（G2）：设置窗口主题变了 → 原生边框 / Mica 同步换明暗。
+                // 页面内部由 `data-theme` 即时切换，这里只补窗口外壳。
+                if path == "ui.theme" {
+                    self.settings.set_dark_mode(self.config.ui.theme.is_dark());
+                }
                 // 歌词开关要走宽度过渡；快捷键变化要重绑
                 let hotkey_changed = path.starts_with("hotkeys.");
                 if path == "lyrics.enabled" {
@@ -1974,9 +2014,12 @@ impl App {
                     Effect::Relayout,
                     Effect::SaveConfig(Box::new(self.config.clone())),
                 ];
-                // v1.11.0：改语言必须**当窗生效**：
-                // 原生设置窗重绘时按 `ui_lang()` 取文案，托盘菜单与小组件读的是
-                // `self.lang`（全仓只在 `bootstrap` 赋过一次），不补这一步就要重启才换语言。
+                // v1.11.0：改语言必须**当窗生效**，两个窗口一个都不能落下。
+                //
+                // 设置页那侧本来就是即时的（前端每次收到 state 都按
+                // `c.general.language` 重算文案，见 `assets/ui/index.html`），用户看到
+                // 「立刻生效」指的就是它；但托盘菜单与小组件文案读的是 `self.lang`
+                // （全仓只在 `bootstrap` 赋过一次），不补这一步就要重启才换语言。
                 if path == "general.language" {
                     self.lang = crate::i18n::Lang::from_serde(self.config.general.language);
                     effects.push(Effect::RefreshTrayMenu);
@@ -1998,8 +2041,11 @@ impl App {
                     self.request_backdrop();
                     effects.push(Effect::Redraw);
                 }
-                // 改项成功后原生设置窗重绘一次（语言 / 主题等改动要当窗生效）。
-                self.native.refresh();
+                // 改项成功后立刻把全量 state 回推给页面（M4 QA 回归缺陷）：
+                // 语言切换等改动要当窗生效，不能等重开。push 同时更新 last_state，
+                // 窗口重建后 on_webview_ready 也能补推到最新值。
+                let json = self.settings_state_json();
+                self.settings.push(&json);
                 effects
             }
         }
@@ -2065,15 +2111,16 @@ impl App {
                 crate::log_warn!("更新失败：{msg}");
                 Vec::new()
             }
-            UpdateEvent::Checked(r) => {
-                self.native.set_update_checked(r);
-                Vec::new()
-            }
         }
     }
 
     fn push_update_state(&mut self, state: &str, detail: &str) {
-        self.native.set_update_state(state, detail);
+        let json = serde_json::json!({
+            "type": "updateState",
+            "payload": { "state": state, "detail": detail },
+        })
+        .to_string();
+        self.settings.post(&json);
     }
 
     /// 把某一节恢复默认（v1.16.0 / G4）。
@@ -2127,8 +2174,9 @@ impl App {
             crate::log_info!(
                 "恢复「通用」默认设置：数据目录改回默认（迁移={migrate} 删除原文件={delete}）"
             );
-            // 提示文案只进日志：原生设置窗没有 toast，路径与占用由重绘后的小字直接反映。
-            crate::log_info!("{done}");
+            // 与「选择数据目录」同序：先 toast，函数末尾再回推 state。
+            self.settings
+                .push(&crate::settings::bridge::toast_json("info", done));
         }
 
         let mut effects = vec![
@@ -2137,7 +2185,8 @@ impl App {
         ];
         match section {
             "group-appearance" => {
-                // 窗口配色由原生窗重绘时重新取 palette，这里只需要重采样小组件背景。
+                // 窗口主题也回到「跟随系统」：页面 CSS 由 state 回推，原生边框在这里补。
+                self.settings.set_dark_mode(self.config.ui.theme.is_dark());
                 let a = &self.config.appearance;
                 self.state.theme.apply_bg_config(
                     a.background_mode,
@@ -2161,24 +2210,63 @@ impl App {
             _ => {}
         }
 
-        // 与 Set 分支一致：原生窗重绘一次（atDefaults 决定「恢复默认」是否置灰）。
-        self.native.refresh();
+        // 与 Set 分支一致：立刻回推全量 state（含新的 atDefaults），按钮即时置灰。
+        let json = self.settings_state_json();
+        self.settings.push(&json);
         effects
     }
 
     /// 设置页里的「动作」按钮。
     ///
     /// v1.9.0（G7）：`blacklistEnumerate` —— 进入黑名单分区（首次）或点「刷新」时
-    /// 由原生窗发来。枚举跑在媒体线程，UI 线程零参与；`other =>` 仍然只 log_debug，
+    /// 由页面发来。枚举跑在媒体线程，UI 线程零参与；`other =>` 仍然只 log_debug，
     /// 所以新 action **必须**在这里真的加一条分支（否则请求会静默消失）。
     fn run_settings_action(&mut self, action: &str) {
-        // 窗口按钮 / 拖动 / 缩放 / 分区上报都在原生窗内部处理，这里只剩业务动作。
+        // G1：自绘标题栏的三个窗口按钮。它们只操作设置窗口本身，
+        // 与小组件、配置都没有关系，所以放在所有业务动作之前。
+        match action {
+            "windowMinimize" => {
+                self.settings.minimize();
+                return;
+            }
+            "windowMaximizeToggle" => {
+                self.settings.toggle_maximize();
+                return;
+            }
+            "windowDragStart" => {
+                self.settings.begin_drag();
+                return;
+            }
+            "windowClose" => {
+                self.on_settings_close_request();
+                return;
+            }
+            _ => {}
+        }
+        // v2.4.0：设置窗口边缘缩放。八个方向由页面热区上报，Rust 只认白名单
+        // （`settings::resize_hit`），再走原生缩放循环。
+        if let Some(edge) = action.strip_prefix("windowResizeStart:") {
+            self.settings.begin_resize(edge);
+            return;
+        }
         // 歌词目录逐行「更改…」：browseLyricsDir:<idx>
         if let Some(idx) = action
             .strip_prefix("browseLyricsDir:")
             .and_then(|s| s.parse::<usize>().ok())
         {
             self.relocate_lyrics_dir(idx);
+            return;
+        }
+        // 设置页每次切换分区上报一次：`navEntered:<group-id>`（v1.12.0 / G1b）。
+        //
+        // 只记在内存里（不写 config）：用于「关窗再开恢复上次分区」，
+        // 进程重启后自然回到第一个分区。未知值直接丢弃——把它记下来，
+        // 下次打开就会拿它当初始分区，等于把用户送进空白页。
+        if let Some(group) = action.strip_prefix("navEntered:") {
+            match accept_section(group) {
+                Some(section) => self.last_section = Some(section),
+                None => crate::log_debug!("设置页上报了未知分区：{group}"),
+            }
             return;
         }
         // 歌词目录路径链接：openLyricsDir:<idx> → 资源管理器打开该目录
@@ -2243,6 +2331,27 @@ impl App {
                 }
                 crate::log_info!("设置页：打开数据目录 {}", dir.display());
             }
+            // v1.8.0 / R2：统计歌词磁盘缓存的路径与占用。
+            // **只在这里扫一次**（PRD A5.5）：不建目录、不递归、不改任何文件，
+            // 上限 `limits::CACHE_STATS_MAX_ENTRIES`。页面只在「切到歌词分区」时
+            // 发这个动作，`render()` 与 `state` 回推都不重扫。
+            "lyricsCacheStats" => {
+                let st = crate::lyric::cache::stats();
+                crate::log_info!(
+                    "设置页：统计歌词缓存 {} → {} 个文件 / {} 字节{}",
+                    st.dir.display(),
+                    st.files,
+                    st.bytes,
+                    if st.truncated {
+                        "（已达上限，早停）"
+                    } else {
+                        ""
+                    }
+                );
+                // 必须走 post（不碰 last_state），否则窗口重建后补推的是统计而非 state
+                self.settings
+                    .post(&crate::settings::bridge::cache_stats_json(&st));
+            }
             // v1.8.0 / R2：打开歌词缓存目录（与歌词线程同源，来自 `cache::dir()`）
             "openLyricsCacheDir" => {
                 let dir = crate::lyric::cache::dir();
@@ -2262,18 +2371,19 @@ impl App {
             }
             // v1.11.0：清空歌词缓存。
             //
-            // 原生窗先弹居中确认框，确认后才发这个动作。真正删除在歌词线程里做
-            // （`Cache` 由它独占，UI 线程直接删文件会和正在进行的落盘/读取抢路径）；
-            // 清完线程回 `AppEvent::LyricCacheCleared`，由那条事件刷新占用并重查当前歌。
+            // 页面侧先弹 `window.confirm`（与黑名单清空同款），确认后才发这个动作。
+            // 真正删除在歌词线程里做（`Cache` 由它独占，UI 线程直接删文件会和正在
+            // 进行的落盘/读取抢路径）；清完线程回 `AppEvent::LyricCacheCleared`，
+            // 由那条事件重推统计、提示用户、并重查当前歌。
             "lyricsCacheClear" => match self.lyric.as_ref() {
                 Some(s) => s.clear_cache(),
                 None => crate::log_warn!("歌词服务未启动，清空缓存请求丢弃"),
             },
             // v1.1.5 问题 3 / v1.1.7：选数据目录 → 弹窗问「迁移？删除原文件？」
             // → 选项记进配置，重启后由 storage::init_from_config 执行
-            // （日志句柄占用，运行中搬会损坏，必须延迟到启动）。
+            // （WebView2 / 日志句柄占用，运行中搬会损坏，必须延迟到启动）。
             "browseStorageDir" => {
-                let parent = self.settings_parent_hwnd();
+                let parent = self.settings.hwnd().unwrap_or(self.msg_hwnd);
                 let (caption, pick_t, q_migrate, q_delete, done, same) = match self.lang {
                     Lang::Zh => (
                         "数据目录",
@@ -2307,14 +2417,17 @@ impl App {
                             if let Err(e) = self.config.save() {
                                 crate::log_err!("保存数据目录配置失败：{e}");
                             }
-                            crate::log_info!("{done}");
-                            self.native.refresh();
+                            let toast = crate::settings::bridge::toast_json("info", done);
+                            self.settings.push(&toast);
+                            let state = self.settings_state_json();
+                            self.settings.push(&state);
                             crate::log_info!(
                                 "数据目录已改为 {}（迁移={migrate} 删除原文件={delete}）",
                                 p.display()
                             );
                         } else {
-                            crate::log_info!("{same}");
+                            let toast = crate::settings::bridge::toast_json("info", same);
+                            self.settings.push(&toast);
                         }
                     }
                     None => crate::log_debug!("设置页：取消选择数据目录"),
@@ -2323,7 +2436,12 @@ impl App {
             // 恢复默认 = 把目录改回默认根，走同一套弹窗（迁移回默认 / 删除旧自定义目录）
             "resetStorageDir" => {
                 if self.config.storage.data_dir.is_empty() {
-                    crate::log_debug!("设置页：数据目录未变化，忽略「恢复默认」");
+                    let t = match self.lang {
+                        Lang::Zh => "数据目录未变化",
+                        Lang::En => "Data folder unchanged",
+                    };
+                    let toast = crate::settings::bridge::toast_json("info", t);
+                    self.settings.push(&toast);
                     return;
                 }
                 let (caption, q_migrate, q_delete, done) = match self.lang {
@@ -2347,12 +2465,14 @@ impl App {
                 if let Err(e) = self.config.save() {
                     crate::log_err!("保存数据目录配置失败：{e}");
                 }
-                crate::log_info!("{done}");
-                self.native.refresh();
+                let toast = crate::settings::bridge::toast_json("info", done);
+                self.settings.push(&toast);
+                let state = self.settings_state_json();
+                self.settings.push(&state);
             }
             // v1.1.7 问题 4：「添加」改为系统目录选择对话框（新增目录无迁移语义）
             "addLyricsDirBrowse" => {
-                let parent = self.settings_parent_hwnd();
+                let parent = self.settings.hwnd().unwrap_or(self.msg_hwnd);
                 let (pick_t, dup) = match self.lang {
                     Lang::Zh => ("选择歌词目录", "该目录已在列表中"),
                     Lang::En => ("Choose lyrics folder", "Folder is already in the list"),
@@ -2367,14 +2487,16 @@ impl App {
                             .iter()
                             .any(|d| d.path.eq_ignore_ascii_case(&s))
                         {
-                            crate::log_info!("{dup}");
+                            let toast = crate::settings::bridge::toast_json("info", dup);
+                            self.settings.push(&toast);
                         } else {
                             // 新增的一律是「本地歌词目录」（只读）；下载目录唯一且不在此处添加
                             self.config.lyrics.dirs.push(crate::config::LyricDir::local(s));
                             if let Err(e) = self.config.save() {
                                 crate::log_err!("保存歌词目录失败：{e}");
                             }
-                            self.native.refresh();
+                            let state = self.settings_state_json();
+                            self.settings.push(&state);
                         }
                     }
                     None => crate::log_debug!("设置页：取消选择歌词目录"),
@@ -2415,14 +2537,6 @@ impl App {
             "openReleases" => {
                 open_external("https://github.com/Yi-One1/Barline/releases/latest")
             }
-            // 原生设置窗「检查更新」：Rust 侧查 GitHub（旧页在浏览器里 fetch）
-            "checkUpdate" => {
-                let sink = self.sink.clone();
-                std::thread::spawn(move || {
-                    let r = crate::update::check_latest();
-                    sink.send(AppEvent::Update(Box::new(UpdateEvent::Checked(r))));
-                });
-            }
             // v1.9.0（G7）：枚举"检测到的应用"（唯一两个触发点：
             // 首次进入黑名单分区 + 点「刷新」；零定时器、零轮询）
             "blacklistEnumerate" => {
@@ -2435,8 +2549,18 @@ impl App {
                     .unwrap_or(false);
                 if !delivered {
                     crate::log_warn!("媒体服务未就绪或已退出，枚举请求丢弃");
-                    self.native.note_detect_done();
+                    let toast = crate::settings::bridge::toast_json(
+                        "info",
+                        i18n::t(self.lang, "toast.blacklist.enum_failed"),
+                    );
+                    // post（不碰 last_state）：枚举结果是一次点查，不是配置快照
+                    self.settings.post(&toast);
+                    self.settings.post(&crate::settings::bridge::detect_failed_json());
                 }
+            }
+            "ready" => {
+                // 页面加载完了：补推一次全量状态
+                self.settings.on_webview_ready();
             }
             other => crate::log_debug!("设置页未知动作：{other}"),
         }
@@ -2454,7 +2578,7 @@ impl App {
     /// 「冲突」结果（互斥，加入时直接拒绝）。
     fn reduce_filter_set(&mut self, path: &str, value: &serde_json::Value) -> Vec<Effect> {
         use crate::media::blacklist::NormError;
-        use crate::settings::bridge::{apply_blacklist, BlacklistOutcome as O};
+        use crate::settings::bridge::{apply_blacklist, toast_json, BlacklistOutcome as O};
         let outcome = apply_blacklist(&mut self.config, path, value, &self.index);
         // 文案键按目标表选：`t()` 只收 `&'static str`，所以这里不能拼字符串
         let white = path.starts_with("media.whitelist");
@@ -2486,20 +2610,23 @@ impl App {
         self.index.set(&self.config.media);
         // ④ 名单变化可能让当前显示的会话失去接管资格 → 立即回落空态
         self.sync_list_now();
-        // ⑤ 成功只记日志；Added(Unverified) 再补一条温和提示（U1=B 失败不静默）
+        // ⑤ toast：成功一条；Added(Unverified) 再补一条温和提示（U1=B 失败不静默）
         let ok_key = match outcome {
             O::Added(_) => k("toast.blacklist.added", "toast.whitelist.added"),
             O::Removed => k("toast.blacklist.removed", "toast.whitelist.removed"),
             O::Cleared => k("toast.blacklist.cleared", "toast.whitelist.cleared"),
             _ => k("toast.blacklist.added", "toast.whitelist.added"),
         };
-        crate::log_info!("设置页：{}", i18n::t(self.lang, ok_key));
+        let toast = toast_json("info", i18n::t(self.lang, ok_key));
+        self.settings.push(&toast);
         if let O::Added(crate::settings::bridge::KeyRecognition::Unverified) = outcome {
             let hint_key = k("toast.blacklist.unverified", "toast.whitelist.unverified");
-            crate::log_info!("设置页：{}", i18n::t(self.lang, hint_key));
+            let hint = toast_json("info", i18n::t(self.lang, hint_key));
+            self.settings.push(&hint);
         }
-        // ⑥ 落盘 + 刷新原生窗 + 立即全量读一轮（解绑后媒体线程 ≤1s 内重新广播）
-        self.native.refresh();
+        // ⑥ 落盘 + 回推 state + 立即全量读一轮（解绑后媒体线程 ≤1s 内重新广播）
+        let json = self.settings_state_json();
+        self.settings.push(&json);
         vec![
             Effect::SaveConfig(Box::new(self.config.clone())),
             Effect::Relayout,
@@ -2525,7 +2652,8 @@ impl App {
         self.config.media.enabled = on;
         self.index.set(&self.config.media);
         self.sync_list_now();
-        self.native.refresh();
+        let json = self.settings_state_json();
+        self.settings.push(&json);
         let mut effects = vec![
             Effect::SaveConfig(Box::new(self.config.clone())),
             Effect::Relayout,
@@ -2565,17 +2693,20 @@ impl App {
             FilterMode::Blacklist => "toast.filter.mode.blacklist",
             FilterMode::Whitelist => "toast.filter.mode.whitelist",
         };
-        crate::log_info!("设置页：{}", i18n::t(self.lang, key));
-        self.native.refresh();
+        let toast = crate::settings::bridge::toast_json("info", i18n::t(self.lang, key));
+        self.settings.push(&toast);
+        let json = self.settings_state_json();
+        self.settings.push(&json);
         vec![
             Effect::SaveConfig(Box::new(self.config.clone())),
             Effect::Relayout,
         ]
     }
 
-    /// 只记一条提示、不做任何状态变更（名单写入校验失败时的统一出口）。
+    /// 只弹一条提示、不做任何状态变更（名单写入校验失败时的统一出口）。
     fn toast_info(&mut self, key: &'static str) -> Vec<Effect> {
-        crate::log_info!("设置页：{}", i18n::t(self.lang, key));
+        let toast = crate::settings::bridge::toast_json("info", i18n::t(self.lang, key));
+        self.settings.push(&toast);
         Vec::new()
     }
 
@@ -2589,7 +2720,10 @@ impl App {
         let changed =
             crate::media::blacklist::merge_learned(&mut self.config.media.app_names, &snap.learned);
         self.index.set(&self.config.media); // merge 之后才 set
-        self.native.set_detected(snap);
+        let json = crate::settings::bridge::media_apps_json(snap);
+        // post（不碰 last_state）：mediaApps 是一次点查的结果，
+        // 混进 last_state 会让窗口重建后补推错内容（R8）
+        self.settings.post(&json);
         if changed {
             vec![Effect::SaveConfig(Box::new(self.config.clone()))]
         } else {
@@ -2611,12 +2745,13 @@ impl App {
         }
     }
 
-    /// 媒体筛选变更的共同收尾：同步索引 → 即时对账 → 刷新原生窗 → 落盘 + 重排。
+    /// 媒体筛选变更的共同收尾：同步索引 → 即时对账 → toast → 落盘 + 重排。
     fn after_filter_change(&mut self, ok_key: &'static str) -> Vec<Effect> {
         self.index.set(&self.config.media);
         self.sync_list_now();
-        crate::log_info!("设置页：{}", i18n::t(self.lang, ok_key));
-        self.native.refresh();
+        let toast =
+            crate::settings::bridge::toast_json("info", i18n::t(self.lang, ok_key));
+        self.settings.push(&toast);
         vec![
             Effect::SaveConfig(Box::new(self.config.clone())),
             Effect::Relayout,
@@ -2625,7 +2760,7 @@ impl App {
 
     /// 「迁移？删除原文件？」两个确认弹窗。返回 `(迁移, 删除)`——用户各自决定。
     fn ask_migrate_delete(&self, caption: &str, q_migrate: &str, q_delete: &str) -> (bool, bool) {
-        let parent = self.settings_parent_hwnd();
+        let parent = self.settings.hwnd().unwrap_or(self.msg_hwnd);
         let migrate = crate::platform::confirm_dialog(parent, caption, q_migrate);
         let delete = crate::platform::confirm_dialog(parent, caption, q_delete);
         (migrate, delete)
@@ -2643,7 +2778,7 @@ impl App {
         };
         let is_download = entry.kind == crate::config::LyricDirKind::Download;
         let old = entry.resolved().to_string_lossy().to_string();
-        let parent = self.settings_parent_hwnd();
+        let parent = self.settings.hwnd().unwrap_or(self.msg_hwnd);
         let (pick_t, dup, q_migrate, q_delete, done) = match self.lang {
             Lang::Zh => (
                 "更改歌词目录",
@@ -2671,7 +2806,8 @@ impl App {
                     .enumerate()
                     .any(|(i, d)| i != idx && d.resolved().to_string_lossy().eq_ignore_ascii_case(&new));
                 if new.eq_ignore_ascii_case(&old) || duplicated {
-                    crate::log_info!("{dup}");
+                    let toast = crate::settings::bridge::toast_json("info", dup);
+                    self.settings.push(&toast);
                     return;
                 }
                 let old_path = std::path::PathBuf::from(&old);
@@ -2713,24 +2849,129 @@ impl App {
                 if let Err(e) = self.config.save() {
                     crate::log_err!("保存歌词目录失败：{e}");
                 }
-                crate::log_info!("{done}");
-                self.native.refresh();
+                let toast = crate::settings::bridge::toast_json("info", done);
+                self.settings.push(&toast);
+                let state = self.settings_state_json();
+                self.settings.push(&state);
             }
             None => crate::log_debug!("设置页：取消更改歌词目录"),
         }
     }
 
-    /// v1.20.0（G2/G3）：按入口强制打开默认分区。
+    /// 组装给设置页的全量状态 JSON。
+    fn settings_state_json(&self) -> String {
+        self.settings_state_json_with(None)
+    }
+
+    /// 带可选 `openSection` 的全量状态（v1.9.0 / G7 P1-03）：
+    /// 托盘「设置」且当前 `NoSession` 时带 `"blacklist"`，页面首次收到 state 时
+    /// 一次性导航到黑名单分区（`navInitialized` 守卫，走与 nav 点击同一条
+    /// "分区激活 → 首次枚举" 路径，保证直达后列表不空）。
+    fn settings_state_json_with(&self, open_section: Option<&str>) -> String {
+        self.settings_state_json_for(open_section, false)
+    }
+
+    /// v1.20.0（G2/G3）：强制导航版——托盘 / 小组件菜单里的「主界面 / 设置」
+    /// 即使窗口已经开着、停在其他分区，也要切到入口默认页。
+    fn settings_state_json_with_forced(&self, open_section: Option<&str>) -> String {
+        self.settings_state_json_for(open_section, true)
+    }
+
+    fn settings_state_json_for(&self, open_section: Option<&str>, force_nav: bool) -> String {
+        let conflicts: Vec<(&str, u32)> = self
+            .hotkeys
+            .conflicts
+            .iter()
+            .map(|c| (crate::settings::bridge::action_name(c.action), c.code))
+            .collect();
+        if force_nav {
+            crate::settings::bridge::state_json_with_section_forced(
+                &self.config,
+                env!("CARGO_PKG_VERSION"),
+                &conflicts,
+                open_section,
+            )
+        } else {
+            crate::settings::bridge::state_json_with_section(
+                &self.config,
+                env!("CARGO_PKG_VERSION"),
+                &conflicts,
+                open_section,
+            )
+        }
+    }
+
+    /// v1.20.0（G2/G3）：按入口强制打开默认分区（忽略 `last_section`）。
     fn open_settings_at(&mut self, entry: SettingsEntry) {
         let default_section = match entry {
             SettingsEntry::Widget => MAIN_FIRST_SECTION,
             SettingsEntry::Settings => SETTINGS_FIRST_SECTION,
         };
-        let sec = crate::settings::native::layout::Section::from_id(default_section)
-            .unwrap_or(crate::settings::native::layout::Section::Lyrics);
-        let ptr = self as *mut App;
-        let hi = self.hinstance;
-        self.native.open(ptr, hi, sec);
+        let json = self.settings_state_json_with_forced(Some(default_section));
+        let dark = self.config.ui.theme.is_dark();
+        self.settings
+            .open(self.hinstance, self.sink.clone(), json, dark);
+        if let Some(h) = self.settings.hwnd() {
+            crate::settings::bind_app(h, self as *mut App);
+        }
+    }
+
+    /// 设置窗口尺寸变化 → 同步 WebView2。
+    pub fn on_settings_resize(&mut self, hwnd: HWND) {
+        self.settings.resize(hwnd);
+    }
+
+    /// 设置窗口收到 WM_CLOSE / 页面发来 `windowClose` / 按 Esc：按「关闭窗口时」分流。
+    ///
+    /// - `HideToTray`（默认）：只销毁设置窗口、释放 WebView2，进程继续跑小组件；
+    /// - `Quit`：关窗后退出整个程序（托盘与小组件一起退出）。
+    ///
+    /// 三种入口（点 × / Esc / Alt+F4）都走到这里，行为必须一致。
+    pub fn on_settings_close_request(&mut self) {
+        match self.config.general.close_action {
+            CloseAction::HideToTray => {
+                crate::log_info!("关闭设置窗口：隐藏到托盘（进程继续运行）");
+                self.settings.close();
+            }
+            CloseAction::Quit => {
+                crate::log_info!("关闭设置窗口：按「关闭窗口时=退出程序」结束进程");
+                self.settings.close();
+                self.apply(vec![Effect::Quit]);
+            }
+        }
+    }
+
+    /// 设置窗口 WM_DESTROY：兜底释放。
+    pub fn on_settings_destroyed(&mut self) {
+        self.settings.close();
+        let effects = self.reduce(AppEvent::SettingsClosed);
+        self.apply(effects);
+    }
+
+    /// WebView2 不可用时的原生兜底提示（不静默失败）。
+    ///
+    /// 顺带把 `webview::runtime_version` / `open_runtime_download` 两个兜底工具
+    /// 接上（QA 复核发现它们原本是无调用点的死代码）：版本号进日志便于定位
+    /// 「装了但创建失败」的情况；对话框问一句「是否打开下载页」。
+    fn show_webview_missing(&self) {
+        match crate::settings::webview::runtime_version() {
+            Some(v) => crate::log_info!("WebView2 运行时存在（{v}）但创建失败，可能被策略拦截"),
+            None => crate::log_warn!("未检测到 WebView2 运行时"),
+        }
+        let title = to_wide(i18n::t(self.lang, "settings.webview_missing_title"));
+        let body = to_wide(i18n::t(self.lang, "settings.webview_missing_body"));
+        // SAFETY: 两个缓冲都是 NUL 结尾且在本调用期间存活。
+        let choice = unsafe {
+            MessageBoxW(
+                None,
+                windows::core::PCWSTR(body.as_ptr()),
+                windows::core::PCWSTR(title.as_ptr()),
+                MB_ICONWARNING | MB_SETFOREGROUND | MB_YESNO,
+            )
+        };
+        if choice == IDYES {
+            crate::settings::webview::open_runtime_download();
+        }
     }
 
     /// 全局快捷键 → 与小组件按钮完全相同的语义（复用 `reduce_input`，避免两套逻辑）。
@@ -2901,17 +3142,30 @@ impl App {
                     None => crate::log_warn!("媒体线程未启动，命令 {cmd:?} 丢弃"),
                 },
                 Effect::OpenSettings(entry) => {
-                    // 双击小组件 → 主界面第一项；显式「设置」→ 设置页第一项。
-                    // 窗口已开着时由原生窗自己保当前分区。
+                    // v1.12.0 / G1b（用户裁决）：窗口停在上次关窗时看的分区；
+                    // 本进程还没打开过设置（或记录被丢弃）→ 按入口取默认落点
+                    // （双击小组件 → 主界面，显式「设置」→ 设置页第一项）。
+                    // 分区名一律来自 `SETTINGS_SECTIONS`，不会再把错误 id 送进
+                    // `activateNav()`（G1 的空白页事故）。
                     let default_section = match entry {
                         SettingsEntry::Widget => MAIN_FIRST_SECTION,
                         SettingsEntry::Settings => SETTINGS_FIRST_SECTION,
                     };
-                    let sec = crate::settings::native::layout::Section::from_id(default_section)
-                        .unwrap_or(crate::settings::native::layout::Section::Lyrics);
-                    let ptr = self as *mut App;
-                    let hi = self.hinstance;
-                    self.native.open(ptr, hi, sec);
+                    let open_section = Some(self.last_section.unwrap_or(default_section));
+                    let json = self.settings_state_json_with(open_section);
+                    // v1.16.0（G2）：标题栏明暗来自设置窗口主题（follow 读系统，
+                    // custom 固定浅色），与页面 `data-theme` 同源。
+                    let dark = self.config.ui.theme.is_dark();
+                    self.settings.open(
+                        self.hinstance,
+                        self.sink.clone(),
+                        json,
+                        dark,
+                    );
+                    // 设置窗口刚建好，把 App* 绑上去（WndProc 要用）
+                    if let Some(h) = self.settings.hwnd() {
+                        crate::settings::bind_app(h, self as *mut App);
+                    }
                 }
                 Effect::OpenSettingsAt(entry) => self.open_settings_at(entry),
                 Effect::RebindHotkeys => {
@@ -3736,9 +3990,11 @@ impl App {
     fn commit_config(&mut self) -> Vec<Effect> {
         self.relayout_with(RectChangeReason::Resize);
         // v1.21.0（G4 回修）：菜单 / 快捷键也能改 `lyrics.enabled`，这里是它们唯一收口。
-        // 不重绘设置窗的话，打开着的设置页会停在旧开关位置（用户实测：右键菜单关掉
-        // 「显示歌词」，设置页还亮着）。窗口没开时 refresh 是 no-op。
-        self.native.refresh();
+        // 只 SaveConfig 不推 state 的话，打开着的设置页会停在旧开关位置
+        // （用户实测：右键菜单关掉「显示歌词」，设置页还亮着）。设置页没打开时
+        // push 只更新 last_state，代价可忽略，下次开窗即最新。
+        let json = self.settings_state_json();
+        self.settings.push(&json);
         vec![Effect::SaveConfig(Box::new(self.config.clone()))]
     }
 
@@ -3833,8 +4089,9 @@ fn displayed_session_hit(index: &MediaIndex, playing: &NowPlaying) -> bool {
     !s.aumid.is_empty() && index.is_filtered(&s.process_name, &s.aumid)
 }
 
-/// 「打开软件界面」统一落到 [`SettingsEntry::Widget`]：打开主界面。
-/// 窗口已经开着时由原生窗自己保留当前分区；进程重启后自然是主界面第一项。
+/// 「打开软件界面」统一落到 [`SettingsEntry::Widget`]：首次打开落主界面，
+/// 进程内已打开过则沿用 `last_section`（关窗前的页面）。重启后 `last_section`
+/// 为空，因此自然回到主界面。
 fn click_effects(action: crate::config::ClickAction) -> Vec<Effect> {
     use crate::config::ClickAction as C;
     match action {
@@ -4155,30 +4412,38 @@ mod tests {
         );
     }
 
-    /// **v2.6.0 接线锁**：设置窗口配色由原生窗自己按 `config.ui.theme` 取 palette，
-/// 所以 `ui.theme` 写入后只需要重绘原生窗，不再有 DWM 明暗这一步。
+    /// **v1.16.0 / G2 接线锁**：设置窗口主题必须同时驱动页面与原生边框。
+    ///
+    /// - 写入 `ui.theme` 后调用 `set_dark_mode`；
+    /// - 打开设置窗口时 `dark` 来自 `config.ui.theme`，而不是系统。
+    ///
+    /// 少任一条：页面换了深浅、DWM 边框还是旧色（或反过来）。
     #[test]
-    fn settings_window_theme_is_driven_by_native_palette() {
+    fn settings_window_theme_drives_both_page_and_dwm() {
         let src = include_str!("app.rs");
+        // 1) Set 分支：apply_set 之后必须同步 DWM（取后续 800 字符，避免跨进下一个臂）
         let set_start = src
             .find("Incoming::Set { path, value } =>")
             .expect("找不到 Set 分支");
         let after = &src[set_start..];
         let apply = after.find("bridge::apply_set(").expect("找不到 apply_set 调用");
-        // 切到下一个 Incoming 分支为止（该臂很长，固定字符窗口会截断）
-        let arm_end = after[apply..]
-            .find("Incoming::")
-            .map(|i| apply + i)
-            .unwrap_or(after.len());
-        let tail = &after[apply..arm_end];
+        let tail: String = after[apply..].chars().take(800).collect();
         assert!(
-            tail.contains("self.native.refresh()"),
-            "改项后必须重绘原生设置窗，否则主题 / 语言不生效"
+            tail.contains("set_dark_mode(self.config.ui.theme.is_dark())"),
+            "ui.theme 写入后必须调用 settings.set_dark_mode(...)"
         );
-        let native = include_str!("settings/native/mod.rs");
+        // 2) OpenSettings 臂：dark 必须来自配置
+        let open_start = src
+            .find(concat!("Effect::", "OpenSettings(entry) =>"))
+            .expect("找不到 OpenSettings 臂");
+        let rest = &src[open_start..];
+        let open_end = rest
+            .find("\n                }")
+            .map(|i| i + 1)
+            .unwrap_or(rest.len());
         assert!(
-            native.contains("theme::palette("),
-            "原生窗必须按 ui.theme 取 palette"
+            rest[..open_end].contains("self.config.ui.theme.is_dark()"),
+            "OpenSettings 必须用 config.ui.theme 解析原生明暗"
         );
     }
 
@@ -4203,9 +4468,10 @@ mod tests {
         let body = &src[start..end];
         for needle in [
             "autostart::set_enabled(default_autostart)",
+            "self.settings.set_dark_mode(self.config.ui.theme.is_dark())",
             "Effect::RebindHotkeys",
             "Effect::RefreshTrayMenu",
-            "self.native.refresh()",
+            "self.settings.push(&json)",
         ] {
             assert!(body.contains(needle), "恢复默认缺少系统副作用：{needle}");
         }
@@ -4647,11 +4913,25 @@ mod tests {
         );
     }
 
-    /// **接线锁**：`Effect::OpenSettings` 必须在 `App::apply` 里有真实执行点，
-    /// 且通往原生设置窗（`self.native.open(`）。
+    /// **QA（G8-③ 独立验证补测）**：`Effect::OpenSettings` 必须在 `App::apply`
+    /// 里有**真实执行点**，且通往 `SettingsService::open`。
     ///
-    /// 只锁「reduce_input 发出 Effect」不够：若 apply 的臂被改成 no-op，
-    /// reduce_input 照常发 Effect、所有单测照常全绿，而双击空白静默失效。
+    /// 为什么需要这条：`reduce_input_wires_blank_double_click_through_the_toggle`
+    /// 只锁到「reduce_input 发出 Effect」为止——若有人把 `apply` 的
+    /// `OpenSettings` 臂改成 no-op，reduce_input 照常发 Effect、633 条测试
+    /// **照常全绿**，而双击空白静默失效（与 v1.9.2「功能没做」同款陷阱）。
+    /// 既有用例没有一条锁「Effect → 执行」这最后一环；本条补上后，链路
+    /// reduce_input → double_click_effects → Effect::OpenSettings → apply →
+    /// `SettingsService::open`（复用分支由
+    /// `settings::tests::second_open_reuses_the_existing_window` 盯）全部闭合。
+    ///
+    /// 做法：锚定 `pub fn apply(&mut self, effects: Vec<Effect>)`，在其函数体
+    /// 内（首个 8 空格缩进 `}` 之前）定位 `OpenSettings` 臂，断言它调用
+    /// `self.settings.open(`。`apply` 在文件前部、tests 模块在末尾，所以
+    /// 锚点之后的首个命中必是生产代码。
+    ///
+    /// 鉴别力（QA 实测）：把 `Effect::OpenSettings` 臂整个删掉 / 改成空块 →
+    /// 本用例红；`apply` 里换成别的（比如只打日志不 open）→ 本用例红。
     #[test]
     fn open_settings_effect_is_executed_in_apply() {
         let src = std::fs::read_to_string(concat!(
@@ -4682,8 +4962,8 @@ mod tests {
         let arm = &body[arm_start..arm_close];
 
         assert!(
-            arm.contains(concat!("self.native.", "open(")),
-            "Effect::OpenSettings 必须通往原生设置窗，\
+            arm.contains(concat!("self.settings.", "open(")),
+            "Effect::OpenSettings 必须通往 SettingsService::open，\
              否则双击空白（以及托盘「设置」）会静默失效"
         );
     }
@@ -4910,43 +5190,136 @@ mod tests {
         );
     }
 
-    /// **v2.6.0**：两个默认落点必须能被原生窗的分区表认出来。
+    /// **v1.12.0 / G1b**：分区清单必须与设置页 DOM 一一对应。
     ///
-    /// 认不出来 → `from_id` 返回 None → 打开设置落到兜底分区（歌词），
-    /// 「双击小组件看到主界面 / 点设置看到通用页」就悄悄退化了。
+    /// 这条同时守住两件事：① G1 那次空白页事故（Rust 传的分区名不是真实 DOM id）；
+    /// ② 以后加分区时改了 HTML 却忘了改 `SETTINGS_SECTIONS`（或反之）——
+    /// 前者会让 `navEntered` 上报被丢弃、关窗再开丢失分区；后者会让初始分区指空。
     #[test]
-    fn default_sections_resolve_in_native_layout() {
-        for id in [MAIN_FIRST_SECTION, SETTINGS_FIRST_SECTION] {
+    fn settings_sections_all_exist_in_dom() {
+        let html = include_str!("../assets/ui/index.html");
+        for section in SETTINGS_SECTIONS {
             assert!(
-                crate::settings::native::layout::Section::from_id(id).is_some(),
-                "默认分区 {id:?} 不在原生窗分区表里"
+                html.contains(&format!("id=\"{section}\"")),
+                "index.html 里没有 id=\"{section}\" 的 <section>"
+            );
+            assert!(
+                html.contains(&format!("data-group=\"{section}\"")),
+                "index.html 里没有 data-group=\"{section}\" 的导航按钮"
             );
         }
-        assert_eq!(
-            crate::settings::native::layout::Section::from_id(MAIN_FIRST_SECTION),
-            Some(crate::settings::native::layout::Section::Lyrics)
-        );
-        assert_eq!(
-            crate::settings::native::layout::Section::from_id(SETTINGS_FIRST_SECTION),
-            Some(crate::settings::native::layout::Section::General)
+        assert!(
+            SETTINGS_SECTIONS.contains(&SETTINGS_FIRST_SECTION),
+            "设置页默认分区 {SETTINGS_FIRST_SECTION:?} 不在分区清单里"
         );
     }
 
-    /// **接线锁**：窗口控制（最小化 / 最大化 / 关闭 / 拖动 / 缩放）在原生窗内部，
-    /// 必须仍然有真实命中区与 WndProc 分支——漏接就是「点了没反应」。
+    /// **v1.12.0 / G1b**：脏分区名必须被拒绝。
+    ///
+    /// `last_section` 存的是「下次打开时的初始分区」，一旦存进脏值，下次开窗就会
+    /// 拿它去 `activateNav()`，最坏情况是空白内容区（正是 G1 的现象）。
+    /// 所以只接受清单内的值，其余一律丢弃。
     #[test]
-    fn native_window_controls_are_wired() {
-        let src = include_str!("settings/native/mod.rs");
-        for needle in [
-            concat!("HitKind::Win", "Min"),
-            concat!("HitKind::Win", "Max"),
-            concat!("HitKind::Clo", "se"),
-            concat!("SW_MIN", "IMIZE"),
-            concat!("SW_MAX", "IMIZE"),
-            concat!("WM_NCHIT", "TEST"),
-        ] {
-            assert!(src.contains(needle), "原生窗窗口控制缺少：{needle}");
+    fn accept_section_rejects_dirty_values() {
+        assert_eq!(accept_section("group-lyrics"), Some("group-lyrics"));
+        assert_eq!(accept_section("group-about"), Some("group-about"));
+        for bad in ["", "blacklist", "group-unknown", "group-lyrics ", "GROUP-LYRICS"] {
+            assert_eq!(accept_section(bad), None, "{bad:?} 必须被拒绝");
         }
+    }
+
+    /// **v1.12.0 / G1b 接线锁**：写入侧与读取侧都必须真的接上。
+    ///
+    /// 只测 `accept_section()` 这种纯函数抓不到「记了但没用」——例如有人在
+    /// `OpenSettings` 里图省事直接写 `FIRST_SECTION`，功能就悄悄退化成「每次都第一页」，
+    /// 而所有单元测试依然全绿。所以这里读源码钉住两句话。
+    #[test]
+    fn last_section_is_written_and_read_back() {
+        let src = include_str!("app.rs");
+
+        // ① 前端上报 → 写进 last_section
+        let w = src
+            .find("if let Some(group) = action.strip_prefix(\"navEntered:\")")
+            .expect("必须处理 navEntered 上报");
+        let wbody = &src[w..(w + 500).min(src.len())];
+        assert!(
+            wbody.contains("self.last_section = Some(section)"),
+            "分区上报必须落进 last_section，否则关窗再开恢复不了"
+        );
+
+        // ② 打开设置 → 读 last_section，缺省按入口取默认落点
+        let o = src
+            .find("Effect::OpenSettings(entry) =>")
+            .expect("必须有打开设置分支");
+        let rest = &src[o..];
+        let end = rest
+            .find("self.settings.open(")
+            .expect("分支里必须真的开窗");
+        let obody = &rest[..end];
+        assert!(
+            obody.contains("self.last_section.unwrap_or(default_section)"),
+            "打开设置必须优先用 last_section，缺省才按入口取默认落点"
+        );
+        assert!(
+            obody.contains("SettingsEntry::Widget => MAIN_FIRST_SECTION")
+                && obody.contains("SettingsEntry::Settings => SETTINGS_FIRST_SECTION"),
+            "双击小组件必须落主界面、显式「设置」必须落设置页第一项"
+        );
+    }
+
+    /// **v1.19.0 / G1 需求 1**：两个默认落点常量与 HTML 首帧必须一致。
+    ///
+    /// 「启动后第一次双击打开主界面」是三处联动的结果：双击入口 → `Widget` →
+    /// `MAIN_FIRST_SECTION`；以及 HTML 首帧 `section.active`（页面还没收到 state
+    /// 时的第一眼）也必须是同一个分区。少一处就会出现「首帧闪一下设置页」。
+    #[test]
+    fn first_open_lands_on_main_page_and_defaults_exist() {
+        assert!(
+            SETTINGS_SECTIONS.contains(&MAIN_FIRST_SECTION),
+            "主界面默认分区 {MAIN_FIRST_SECTION:?} 不在分区清单里"
+        );
+        assert!(
+            SETTINGS_SECTIONS.contains(&SETTINGS_FIRST_SECTION),
+            "设置页默认分区 {SETTINGS_FIRST_SECTION:?} 不在分区清单里"
+        );
+        let html = include_str!("../assets/ui/index.html");
+        assert!(
+            html.contains(&format!("<section id=\"{MAIN_FIRST_SECTION}\" class=\"active\">")),
+            "HTML 首帧激活分区必须是 {MAIN_FIRST_SECTION}（双击后看到的就是主界面）"
+        );
+        assert!(
+            !html.contains(&format!("<section id=\"{SETTINGS_FIRST_SECTION}\" class=\"active\">")),
+            "设置页默认分区不得是 HTML 首帧激活分区"
+        );
+    }
+
+    /// **G1 接线锁**：自绘标题栏的三个按钮必须在 `run_settings_action` 里有分支。
+    ///
+    /// 这类动作一旦漏接，点击就是「静默消失」——页面上看不出异常，
+    /// 只有用户发现最小化/关闭没反应。needle 用 `concat!` 拆开，防自喂。
+    #[test]
+    fn settings_window_controls_are_wired() {
+        let src = include_str!("app.rs");
+        for needle in [
+            concat!("\"windowMini", "mize\""),
+            concat!("\"windowMaximize", "Toggle\""),
+            concat!("\"windowDrag", "Start\""),
+            concat!("\"windowResize", "Start:\""),
+            concat!("\"window", "Close\""),
+        ] {
+            assert!(src.contains(needle), "设置页窗口控制缺少分支：{needle}");
+        }
+        let at = src
+            .find("fn run_settings_action(")
+            .expect("找不到 run_settings_action");
+        let body = &src[at..(at + 1600).min(src.len())];
+        assert!(
+            body.contains("self.settings.minimize()")
+                && body.contains("self.settings.toggle_maximize()")
+                && body.contains("self.settings.begin_drag()")
+                && body.contains("self.settings.begin_resize(edge)"),
+            "窗口控制动作必须真的调到 SettingsService 的入口"
+        );
     }
 
     // ======================================= v1.19.0（G4b）小组件常显（隐藏功能已删除）
@@ -5132,15 +5505,15 @@ mod tests {
         );
     }
 
-    /// **v1.11.0 / D5 接线锁**：枚举失败必须解除原生窗的「尚未检测」态。
+    /// **v1.11.0 / D5 接线锁**：枚举失败必须真的回一条 `detectFailed` 给设置页。
     ///
     /// 这条路径单测造不出来（要 `App` + 真实 HWND，还得让媒体线程恰好不在），
     /// 所以读源码钉两件事：
     /// ① 失败值必须按 `false` 处理（`unwrap_or(false)`——手滑成 `true`，
     ///    刷新按钮就再也不会复位）；
-    /// ② 失败分支必须真的调 `note_detect_done()`。
+    /// ② 失败分支必须真的 post `detect_failed_json()`。
     #[test]
-    fn enumerate_failure_unblocks_the_native_refresh_button() {
+    fn enumerate_failure_wires_detect_failed_back_to_settings() {
         let src = include_str!("app.rs");
         let start = src
             .find("\"blacklistEnumerate\" =>")
@@ -5158,19 +5531,19 @@ mod tests {
             "媒体服务缺席必须当作「未送达」，否则置灰的按钮永不复位"
         );
         assert!(
-            body.contains("note_detect_done()"),
-            "枚举失败分支必须解除「尚未检测」态，否则设置页刷新按钮永久灰死"
+            body.contains("detect_failed_json()"),
+            "枚举失败分支必须回 detectFailed，否则设置页刷新按钮永久灰死"
         );
     }
 
-    /// **v1.21.0（G4 回修）接线锁**：菜单 / 快捷键改歌词开关后要重绘设置窗。
+    /// **v1.21.0（G4 回修）接线锁**：菜单 / 快捷键改歌词开关后要回推设置页。
     ///
     /// `commit_config` 是 `ToggleLyricsFromMenu` 与 `MenuCommand::ToggleLyrics`
-    /// 唯一的收口。只 `SaveConfig` 不刷新的话，打开着的设置页会停在旧位置
+    /// 唯一的收口。只 `SaveConfig` 不推 state 的话，打开着的设置页会停在旧位置
     /// （用户实测：右键菜单关掉「显示歌词」，设置页还亮着）。
-    /// 单测造不出窗口，所以读源码钉住这一步。
+    /// 单测造不出窗口，所以读源码钉住这两步。
     #[test]
-    fn menu_and_hotkey_lyrics_toggle_refreshes_settings() {
+    fn menu_and_hotkey_lyrics_toggle_push_settings_state() {
         let src = include_str!("app.rs");
         let start = src.find("fn commit_config").expect("缺 commit_config");
         let rest = &src[start..];
@@ -5178,8 +5551,12 @@ mod tests {
         let body = &rest[..end];
 
         assert!(
-            body.contains("self.native.refresh()"),
-            "commit_config 必须重绘原生设置窗，否则界面开关不同步"
+            body.contains("settings_state_json()"),
+            "commit_config 必须重新生成设置页 state"
+        );
+        assert!(
+            body.contains("settings.push("),
+            "commit_config 必须把 state 推给设置页，否则界面开关不同步"
         );
     }
 
@@ -6430,33 +6807,31 @@ mod qa_g35_regression {
         assert!(st.frozen, "置 z_demoted 不得暗改 frozen");
     }
 
-    /// 接线锁：关闭原生设置窗必须按「关闭窗口时」分流，退出走 `Effect::Quit`。
+    /// G3 接线锁：关闭设置窗口必须按「关闭窗口时」分流，退出走 `Effect::Quit`。
     ///
-    /// 三个入口（点 × / Esc / Alt+F4）都落到 `WM_CLOSE` → `NativeSettings::request_close`；
-    /// 漏掉任一分支就会出现「设置里选了退出程序，点 × 却只在托盘里躲起来」。
+    /// 三个入口（点 × / Esc / Alt+F4）都落到 `WM_CLOSE` → 这里；漏掉任一分支
+    /// 就会出现「设置里选了退出程序，点 × 却只在托盘里躲起来」。
     #[test]
     fn close_request_respects_close_action() {
-        let src = include_str!("settings/native/mod.rs");
+        let src = include_str!("app.rs");
         let start = src
-            .find("fn request_close(")
-            .expect("找不到 NativeSettings::request_close");
+            .find("pub fn on_settings_close_request")
+            .expect("找不到 on_settings_close_request");
         let rest = &src[start..];
         let end = rest
-            .find("impl ")
-            .or_else(|| rest.find("#[cfg(test)]"))
-            .unwrap_or(rest.len());
+            .find("/// 设置窗口 WM_DESTROY")
+            .expect("找不到 on_settings_close_request 的结尾");
         let body = &rest[..end];
-        assert!(
-            body.contains("CloseAction::Quit"),
-            "缺「退出程序」分支：close_action = quit 必须退整个进程"
+        assert!(body.contains("CloseAction::HideToTray"), "缺「隐藏到托盘」分支");
+        assert!(body.contains("CloseAction::Quit"), "缺「退出程序」分支");
+        assert_eq!(
+            body.matches("self.settings.close();").count(),
+            2,
+            "两个分支都要先销毁设置窗口（释放 WebView2）"
         );
         assert!(
-            body.contains("Effect::Quit"),
+            body.contains("self.apply(vec![Effect::Quit])"),
             "「退出程序」必须走 Effect::Quit，不能只关设置窗"
-        );
-        assert!(
-            body.contains("self.close()"),
-            "关闭窗口（hide 与 quit 都一样）必须先销毁原生窗"
         );
     }
 }

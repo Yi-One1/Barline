@@ -56,8 +56,6 @@ mod log;
 mod lyric;
 mod media;
 mod platform;
-#[cfg(test)]
-mod release_contract;
 mod render;
 mod settings;
 mod storage;

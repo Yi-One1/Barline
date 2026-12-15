@@ -27,8 +27,6 @@ windows = { version = "0.62.2", features = [
   "Win32_System_Console",
   # T09：AUMID 拿不到进程 id 时用 CreateToolhelp32Snapshot 按进程名反查
   "Win32_System_Diagnostics_ToolHelp",
-  # 原生设置窗（媒体筛选）：把枚举时间戳转本地 HH:MM 显示
-  "Win32_System_Time",
 
   # ---- COM / WinRT ----
   "Win32_System_Com",
@@ -80,8 +78,9 @@ windows = { version = "0.62.2", features = [
   "Graphics_Imaging",
 ] }
 
-# 设置页 v2.6.0 起是纯手绘 Direct2D：不再依赖 WebView2（原来的
-# webview2-com 4.4 万行绑定已删除，release 构建因此明显变快）。
+# 设置页（T13）：WebView2。webview2-com-sys 有 4.4 万行绑定，会让 release 构建
+# 明显变慢（fat LTO 下多 20–40s），这是预期内的，不是卡死。
+webview2-com = "0.39.1"
 
 serde      = { version = "1", features = ["derive"] }
 serde_json = "1"

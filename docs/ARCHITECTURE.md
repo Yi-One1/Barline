@@ -2756,25 +2756,6 @@ GET https://lrclib.net/api/get?track_name=<t>&artist_name=<a>&album_name=<al>&du
 
 ## 13. WebView2 设置页桥接
 
-> **v2.6.0 现状（先读这条）**：本节以下内容是**历史设计**，对应 v2.5.x 及更早的
-> HTML + WebView2 设置页。v2.6.0 起设置页是纯手绘 Direct2D 原生窗口
-> （`src/settings/native/`：`theme`/`strings`/`layout`/`paint`/`mod`），
-> 不再有 `webview2-com` 依赖、`settings/webview.rs`、`settings/assets.rs` 与
-> `assets/ui/index.html`。交互仍走同一套 `{type:"set"/"action"/"resetSection"/"record"/"installUpdate"}`
-> JSON 协议（`App::dispatch_settings_message` → `reduce_settings_message`），
-> 所以下面关于**消息语义**的描述依然有效，关于 WebView2 生命周期 / bounds / 预检的
-> 段落已经作废。
-
-### 13.0 现役结构（v2.6.0）
-
-```text
-src/settings/mod.rs         只有 bridge + native 两个子模块
-src/settings/bridge.rs      JSON 解析（Incoming）+ 配置白名单写入（apply_set / reset_section / apply_blacklist）
-src/settings/native/mod.rs  窗口类、WndProc（自绘标题栏 / 八向缩放 / DPI / 最大化）、命中区、交互
-src/settings/native/paint.rs 立即模式绘制（标题栏、导航、七个分区、居中确认弹窗）
-src/settings/native/theme.rs  Fluent 调色板；strings.rs 中英文案；layout.rs 分区与常量
-```
-
 ### 13.1 初始化流程（STA，T0）
 
 ```text
