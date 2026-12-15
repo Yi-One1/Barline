@@ -1973,6 +1973,11 @@ impl App {
         self.native.refresh();
     }
 
+    /// 当前注册失败的快捷键动作名（原生设置窗标红用）。
+    pub fn hotkey_conflict_actions(&self) -> Vec<&'static str> {
+        self.hotkeys.conflicts.iter().map(|c| c.action.as_str()).collect()
+    }
+
     /// 设置页 JS 消息。
     fn reduce_settings_message(&mut self, msg: &str) -> Vec<Effect> {
         use crate::settings::bridge::{self, Incoming};
@@ -2138,10 +2143,15 @@ impl App {
                 crate::log_warn!("更新失败：{msg}");
                 Vec::new()
             }
+            UpdateEvent::Checked(r) => {
+                self.native.set_update_checked(r);
+                Vec::new()
+            }
         }
     }
 
     fn push_update_state(&mut self, state: &str, detail: &str) {
+        self.native.set_update_state(state, detail);
         let json = serde_json::json!({
             "type": "updateState",
             "payload": { "state": state, "detail": detail },
@@ -2563,6 +2573,14 @@ impl App {
             "openIssues" => open_external("https://github.com/Yi-One1/Barline/issues"),
             "openReleases" => {
                 open_external("https://github.com/Yi-One1/Barline/releases/latest")
+            }
+            // 原生设置窗「检查更新」：Rust 侧查 GitHub（旧页在浏览器里 fetch）
+            "checkUpdate" => {
+                let sink = self.sink.clone();
+                std::thread::spawn(move || {
+                    let r = crate::update::check_latest();
+                    sink.send(AppEvent::Update(Box::new(UpdateEvent::Checked(r))));
+                });
             }
             // v1.9.0（G7）：枚举"检测到的应用"（唯一两个触发点：
             // 首次进入黑名单分区 + 点「刷新」；零定时器、零轮询）

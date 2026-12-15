@@ -24,6 +24,8 @@ pub struct Palette {
     pub ctl_border: Rgba,
     pub accent: Rgba,
     pub accent_text: Rgba,
+    /// 危险 / 冲突色（CSS 里写死的 `#C42B1C`，不随主题变）
+    pub danger: Rgba,
 }
 
 const fn rgb(r: u8, g: u8, b: u8) -> Rgba {
@@ -48,6 +50,7 @@ fn light_base() -> Palette {
         ctl_border: rgb(0xD6, 0xD6, 0xD6),
         accent: rgb(0x00, 0x67, 0xC0),
         accent_text: rgb(0x00, 0x67, 0xC0),
+        danger: rgb(0xC4, 0x2B, 0x1C),
     }
 }
 
@@ -69,6 +72,7 @@ fn dark_base() -> Palette {
         ctl_border: rgb(0x4A, 0x4A, 0x4A),
         accent: rgb(0x4C, 0xC2, 0xFF),
         accent_text: rgb(0x4C, 0xC2, 0xFF),
+        danger: rgb(0xC4, 0x2B, 0x1C),
     }
 }
 

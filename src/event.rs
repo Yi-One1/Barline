@@ -105,6 +105,8 @@ pub enum UpdateEvent {
     Stage(crate::update::Stage),
     Ready(crate::update::ReadyUpdate),
     Failed(String),
+    /// 「检查更新」结果（原生设置窗用；`Ok(None)` = 已是最新）。
+    Checked(Result<Option<crate::update::LatestRelease>, String>),
 }
 
 /// 全局快捷键动作（5 组；v1.19.0 起「显示 / 隐藏小组件」随需求 13 删除）。

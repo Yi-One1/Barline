@@ -25,13 +25,16 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
-use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW, IsWindow,
     LoadCursorW, RegisterClassW, SetWindowLongPtrW, ShowWindow,
-    GWLP_USERDATA, IDC_ARROW, MINMAXINFO, SW_SHOW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CAPTURECHANGED,
-    WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_PAINT, WM_SIZE, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    GWLP_USERDATA, IDC_ARROW, MINMAXINFO, SW_SHOW, WA_INACTIVE, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_ACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_ERASEBKGND, WM_GETMINMAXINFO,
+    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_PAINT, WM_SIZE,
+    WM_SYSKEYDOWN, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 
 use crate::app::App;
@@ -81,6 +84,30 @@ pub enum HitKind {
     SetStr(&'static str, String),
     /// 打开「清空当前名单」确认弹窗。
     FilterClear,
+    /// 开始录制某个动作的热键（动作名，如 `play_pause`）。
+    HotkeyRecord(&'static str),
+    /// 单个热键恢复默认。
+    HotkeyReset(&'static str),
+    /// 关于页「检查更新 / 重试」。
+    UpdateCheck,
+    /// 关于页「立即更新」（安装版）。
+    UpdateInstall,
+}
+
+/// 关于页「更新」卡片的状态。
+#[derive(Debug, Clone, PartialEq)]
+pub enum UpdateUi {
+    /// 尚未检查（或检查失败但未重试）
+    Idle,
+    Checking,
+    /// 有新版本（含下载所需信息）
+    Available(crate::update::LatestRelease),
+    /// 已是最新
+    Latest(String),
+    /// 后台下载 / 校验 / 安装阶段（`updateState` 消息里的 state）
+    Stage(String),
+    /// 失败原因
+    Failed(String),
 }
 
 /// 居中确认弹窗的种类。
@@ -145,6 +172,10 @@ pub struct NativeSettings {
     detected_loaded: bool,
     /// 上次枚举时间（epoch 毫秒）。
     detected_at: u64,
+    /// 正在录制的热键动作（`Some` 时全局热键已挂起）。
+    recording: Option<&'static str>,
+    /// 关于页「更新」状态。
+    update: UpdateUi,
 }
 
 // SAFETY: 与 HdcBuf 同理——只在 UI 线程创建/使用，COM 与 GDI 资源不跨线程；
@@ -180,6 +211,8 @@ impl NativeSettings {
             detected: Vec::new(),
             detected_loaded: false,
             detected_at: 0,
+            recording: None,
+            update: UpdateUi::Idle,
         }
     }
 
@@ -375,6 +408,70 @@ impl NativeSettings {
         self.invalidate();
     }
 
+    /// 「检查更新」返回（后台线程 → `UpdateEvent::Checked`）。
+    pub fn set_update_checked(&mut self, r: Result<Option<crate::update::LatestRelease>, String>) {
+        self.update = match r {
+            Ok(Some(latest)) => UpdateUi::Available(latest),
+            Ok(None) => UpdateUi::Latest(env!("CARGO_PKG_VERSION").to_string()),
+            Err(e) => UpdateUi::Failed(e),
+        };
+        self.invalidate();
+    }
+
+    /// 下载 / 校验 / 安装阶段（`App::push_update_state`）。
+    pub fn set_update_state(&mut self, state: &str, detail: &str) {
+        if state == "failed" {
+            self.update = UpdateUi::Failed(detail.to_string());
+        } else {
+            self.update = UpdateUi::Stage(state.to_string());
+        }
+        self.invalidate();
+    }
+
+    /// 点「更改」：挂起全局热键并进入录制。
+    fn start_record(&mut self, action: &'static str) {
+        if self.recording == Some(action) {
+            return;
+        }
+        self.stop_record();
+        self.recording = Some(action);
+        let msg = serde_json::json!({ "type": "record", "payload": "start" }).to_string();
+        self.dispatch(&msg);
+        self.invalidate();
+    }
+
+    /// 结束录制（Esc / 录到组合键 / 切分区 / 失焦 / 关窗都要调，否则热键会一直挂着）。
+    fn stop_record(&mut self) {
+        if self.recording.take().is_some() {
+            let msg = serde_json::json!({ "type": "record", "payload": "stop" }).to_string();
+            self.dispatch(&msg);
+            self.invalidate();
+        }
+    }
+
+    /// 录制态收到按键：`Ok(())` = 已消费本消息。
+    fn on_key(&mut self, vk: u32, mods: u32) -> bool {
+        let Some(action) = self.recording else { return false };
+        // Esc 取消；纯修饰键继续等真正的键
+        if vk == 0x1B {
+            self.stop_record();
+            return true;
+        }
+        if matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C) {
+            return true;
+        }
+        if mods == 0 {
+            // 与旧页一致：至少一个修饰键，否则继续等（不退出录制）
+            return true;
+        }
+        self.recording = None;
+        let stop = serde_json::json!({ "type": "record", "payload": "stop" }).to_string();
+        self.dispatch(&stop);
+        self.dispatch_set(&format!("hotkeys.{action}"), serde_json::json!({ "modifiers": mods, "vk": vk }));
+        self.invalidate();
+        true
+    }
+
     /// 重绘（WM_PAINT 调用）。
     fn repaint(&mut self) {
         if self.app.is_null() {
@@ -394,6 +491,8 @@ impl NativeSettings {
         let lh = self.to_logical(ch as i32);
         let title_h = 0.0; // G1 用系统标题栏
         let view = (layout::NAV_W, title_h, (lw - layout::NAV_W).max(1.0), (lh - title_h).max(1.0));
+        let conflicts = app.hotkey_conflict_actions();
+        let installed = crate::update::is_installed();
         let mut ctx = paint::Ctx {
             rt,
             fmt,
@@ -414,6 +513,10 @@ impl NativeSettings {
             detected: &self.detected,
             detected_loaded: self.detected_loaded,
             detected_at: self.detected_at,
+            recording: self.recording,
+            conflicts: &conflicts,
+            update: &self.update,
+            installed,
         };
         match paint::paint(&mut ctx) {
             Ok(content_h) => {
@@ -478,6 +581,7 @@ impl NativeSettings {
         match kind {
             HitKind::Nav(sec) => {
                 if sec != self.section {
+                    self.stop_record();
                     self.section = sec;
                     self.scroll = 0.0;
                     self.hover = None;
@@ -491,6 +595,10 @@ impl NativeSettings {
                 }
             }
             HitKind::Toggle(path) => {
+                // 关掉总开关时先收掉录制，否则全局热键会一直挂在挂起态
+                if path == "hotkeys.enabled" {
+                    self.stop_record();
+                }
                 // SAFETY: app 有效。
                 let app = unsafe { &*self.app };
                 let cur = read_bool(&app.config, path);
@@ -557,6 +665,30 @@ impl NativeSettings {
             HitKind::FilterClear => {
                 self.modal = Some(ModalKind::FilterClear);
                 self.invalidate();
+            }
+            HitKind::HotkeyRecord(action) => self.start_record(action),
+            HitKind::HotkeyReset(action) => {
+                self.stop_record();
+                self.dispatch_set(&format!("hotkeys.reset.{action}"), serde_json::json!(true));
+            }
+            HitKind::UpdateCheck => {
+                self.update = UpdateUi::Checking;
+                self.invalidate();
+                self.dispatch_action("checkUpdate");
+            }
+            HitKind::UpdateInstall => {
+                let UpdateUi::Available(latest) = self.update.clone() else { return };
+                let msg = serde_json::json!({
+                    "type": "installUpdate",
+                    "payload": {
+                        "version": latest.version,
+                        "setupUrl": latest.setup_url,
+                        "digest": latest.digest,
+                        "shaUrl": latest.sha_url,
+                    },
+                })
+                .to_string();
+                self.dispatch(&msg);
             }
             HitKind::ModalCancel => {
                 self.modal = None;
@@ -680,6 +812,7 @@ impl NativeSettings {
 
     /// 关窗（销毁 + 释放设备）。
     pub fn close(&mut self) {
+        self.stop_record();
         self.rt = None;
         self.fmt = None;
         self.d2d = None;
@@ -734,7 +867,7 @@ fn filetime_100ns(epoch_ms: u64) -> u64 {
 }
 
 /// 枚举时间戳 → 本地 HH:MM（失败返回空串）。
-fn format_hhmm(epoch_ms: u64) -> String {
+pub(super) fn format_hhmm(epoch_ms: u64) -> String {
     use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
     use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
     let v = filetime_100ns(epoch_ms);
@@ -829,6 +962,41 @@ unsafe extern "system" fn native_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lpar
                 let delta = ((wparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32;
                 // SAFETY: ns 有效。
                 unsafe { (*ns).on_wheel(delta) };
+            }
+            LRESULT(0)
+        }
+        // 录制热键：按下组合键即写绑定（Esc 取消，纯修饰键继续等）
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            if !ns.is_null() {
+                // SAFETY: ns 有效；GetKeyState 只读当前键盘状态。
+                unsafe {
+                    let vk = wparam.0 as u32;
+                    let mut mods = 0u32;
+                    let down = |k| GetKeyState(k) < 0;
+                    if down(VK_CONTROL.0 as i32) {
+                        mods |= crate::config::defaults::mods::CONTROL;
+                    }
+                    if down(VK_MENU.0 as i32) {
+                        mods |= crate::config::defaults::mods::ALT;
+                    }
+                    if down(VK_SHIFT.0 as i32) {
+                        mods |= crate::config::defaults::mods::SHIFT;
+                    }
+                    if down(VK_LWIN.0 as i32) || down(VK_RWIN.0 as i32) {
+                        mods |= crate::config::defaults::mods::WIN;
+                    }
+                    if (*ns).on_key(vk, mods) {
+                        return LRESULT(0);
+                    }
+                }
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
+        // 窗口失活 / 切走时收干净录制，别让全局热键一直挂起
+        WM_ACTIVATE => {
+            if !ns.is_null() && (wparam.0 & 0xFFFF) as u32 == WA_INACTIVE {
+                // SAFETY: ns 有效。
+                unsafe { (*ns).stop_record() };
             }
             LRESULT(0)
         }

@@ -27,7 +27,7 @@ use crate::render::theme::{BackgroundMode, Rgba};
 use super::layout::{self, Section};
 use super::strings::t;
 use super::theme::Palette;
-use super::{DetectedApp, Hit, HitKind, ModalKind};
+use super::{DetectedApp, Hit, HitKind, ModalKind, UpdateUi};
 
 /// 缓存的文本格式（字号为 DIP，RT 按 DPI 缩放）。
 pub struct Formats {
@@ -84,6 +84,14 @@ pub struct Ctx<'a> {
     pub dropdown: Option<&'static str>,
     /// 当前居中确认弹窗；Some 时画遮罩 + 居中对话框（屏蔽底层命中）。
     pub modal: Option<ModalKind>,
+    /// 正在录制的热键动作（`Some` 时该行 kbd 显示「请按组合键…」）。
+    pub recording: Option<&'static str>,
+    /// 与其它程序冲突的动作名。
+    pub conflicts: &'a [&'static str],
+    /// 关于页「更新」状态。
+    pub update: &'a UpdateUi,
+    /// 当前是否安装版（决定「立即更新」还是「打开发布页」）。
+    pub installed: bool,
     /// 缓存占用文案（通用分区显示）。
     pub cache_usage: &'a str,
     /// 缓存目录路径（通用分区显示）。
@@ -294,13 +302,8 @@ fn draw_content(ctx: &mut Ctx) -> Result<f32> {
         Section::Lyrics => draw_lyrics(ctx, cx, cw, &mut y)?,
         Section::General => draw_general(ctx, cx, cw, &mut y)?,
         Section::Blacklist => draw_blacklist(ctx, cx, cw, &mut y)?,
-        other => {
-            ctx.text(t(ctx.lang, other.nav_key()), &ctx.fmt.h1, cx, y, cw, 32.0, ctx.pal.text, false)?;
-            y += 44.0;
-            ctx.text(t(ctx.lang, "native.pending"), &ctx.fmt.body, cx, y, cw, 24.0, ctx.pal.text2, false)?;
-            y += 24.0;
-            y - top
-        }
+        Section::Hotkeys => draw_hotkeys(ctx, cx, cw, &mut y)?,
+        Section::About => draw_about(ctx, cx, cw, &mut y)?,
     };
 
     // SAFETY: 弹出裁剪。
@@ -1053,7 +1056,7 @@ fn draw_blacklist(ctx: &mut Ctx, cx: f32, cw: f32, y: &mut f32) -> Result<f32> {
     } else if ctx.detected_at == 0 {
         String::new()
     } else {
-        format!("{}{}", t(ctx.lang, "blacklist.detected.at"), fmt_clock(ctx.detected_at))
+        format!("{}{}", t(ctx.lang, "blacklist.detected.at"), super::format_hhmm(ctx.detected_at))
     };
     let refresh_kind = HitKind::Action("blacklistEnumerate".into());
     let bw = 64.0;
@@ -1114,32 +1117,245 @@ fn draw_blacklist(ctx: &mut Ctx, cx: f32, cw: f32, y: &mut f32) -> Result<f32> {
     Ok(*y - start)
 }
 
-/// epoch 毫秒 → 本地 `HH:MM`（失败返回空串，调用方退化为只显示前缀）。
-fn fmt_clock(ms: u64) -> String {
-    use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
-    use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
-    // 1601-01-01 → 1970-01-01 共 11644473600 秒；FILETIME 单位 100ns
-    let ticks = (ms + 11_644_473_600_000) * 10_000;
-    let ft = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
-    let mut utc = SYSTEMTIME::default();
-    let mut local = SYSTEMTIME::default();
-    // SAFETY: 三个结构体都在栈上，函数只写它们。
-    unsafe {
-        if FileTimeToSystemTime(&ft, &mut utc).is_err() {
-            return String::new();
-        }
-        if SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).is_err() {
-            return String::new();
-        }
-    }
-    format!("{:02}:{:02}", local.wHour, local.wMinute)
-}
-
 /// 可点击的路径链接（强调色，点击发 action 打开目录）。
 fn path_link(ctx: &mut Ctx, x: f32, y: f32, w: f32, h: f32, path: &str, action: String) -> Result<()> {
     ctx.text(path, &ctx.fmt.body, x, y, w, h, ctx.pal.accent_text, true)?;
     ctx.push_hit(x, y, w, h, HitKind::Action(action));
     Ok(())
+}
+
+// ---- 快捷键（G6） ----
+
+/// 动作 → 显示名文案键。
+fn hk_label_key(a: crate::event::HotkeyAction) -> &'static str {
+    use crate::event::HotkeyAction as A;
+    match a {
+        A::PlayPause => "hk.play_pause",
+        A::Prev => "hk.prev",
+        A::Next => "hk.next",
+        A::ToggleLyrics => "hk.toggle_lyrics",
+        A::Mute => "hk.mute",
+    }
+}
+
+/// 快捷键分区：总开关 + 5 组绑定（更改 / 单行恢复默认 / 冲突提示）。
+fn draw_hotkeys(ctx: &mut Ctx, cx: f32, cw: f32, y: &mut f32) -> Result<f32> {
+    let start = *y;
+    page_head(ctx, cx, cw, y, "nav.hotkeys", "hotkeys.sub", HitKind::Reset("group-hotkeys"))?;
+    let on = ctx.cfg.hotkeys.enabled;
+
+    group_head(ctx, cx, cw, y, "common.master")?;
+    let cy = *y;
+    card_bg(ctx, cx, cw, cy, layout::ROW_H)?;
+    row_toggle(ctx, cx, cw, cy, Row { label: t(ctx.lang, "hotkeys.enabled"), desc: None, path: "hotkeys.enabled", enabled: true }, on)?;
+    *y = cy + layout::ROW_H + 16.0;
+
+    group_head(ctx, cx, cw, y, "hotkeys.list")?;
+    let card_top = *y;
+    let rows: Vec<(crate::event::HotkeyAction, crate::config::HotkeyBinding)> = crate::hotkey::bindings(&ctx.cfg.hotkeys)
+        .iter()
+        .map(|(a, b)| (*a, **b))
+        .collect();
+    let row_h = |conflict: bool, recording: bool| layout::ROW_H + if conflict && !recording { 14.0 } else { 0.0 };
+    let mut total = 0.0;
+    for (a, _) in &rows {
+        total += row_h(ctx.conflicts.contains(&a.as_str()), ctx.recording == Some(a.as_str()));
+    }
+    let note_h = 26.0;
+    card_bg(ctx, cx, cw, card_top, total + note_h)?;
+
+    let mut ry = card_top;
+    for (a, binding) in &rows {
+        let name = a.as_str();
+        let recording = ctx.recording == Some(name);
+        let conflict = !recording && ctx.conflicts.contains(&name);
+        let h = row_h(conflict, recording);
+        let label_c = if on { ctx.pal.text } else { ctx.pal.text2 };
+        ctx.text(t(ctx.lang, hk_label_key(*a)), &ctx.fmt.body, cx + 16.0, ry, cw - 380.0, if conflict { 24.0 } else { h }, label_c, !conflict)?;
+        if conflict {
+            ctx.text(t(ctx.lang, "hotkeys.conflict"), &ctx.fmt.desc, cx + 16.0, ry + 26.0, cw - 380.0, 18.0, ctx.pal.danger, false)?;
+        }
+
+        // 右侧：kbd + 更改 + ↺
+        let reset_w = 32.0;
+        let rec_w = 64.0;
+        let kbd_w = 150.0;
+        let bh = 28.0;
+        let gap = 8.0;
+        let by = ry + (h - bh) / 2.0;
+        let reset_x = cx + cw - 16.0 - reset_w;
+        let rec_x = reset_x - gap - rec_w;
+        let kbd_x = rec_x - gap - kbd_w;
+
+        let (kbd_text, kbd_color) = if recording {
+            (t(ctx.lang, "hotkeys.recording").to_string(), ctx.pal.accent_text)
+        } else if binding.is_bound() {
+            (crate::hotkey::describe(*binding), if conflict { ctx.pal.danger } else { ctx.pal.text })
+        } else {
+            ("—".to_string(), ctx.pal.text2)
+        };
+        let border_c = if recording {
+            ctx.pal.accent
+        } else if conflict {
+            ctx.pal.danger
+        } else {
+            ctx.pal.ctl_border
+        };
+        ctx.fill_round(rounded(kbd_x, by, kbd_w, bh, layout::CTL_R), ctx.pal.ctl)?;
+        ctx.stroke_round(rounded(kbd_x, by, kbd_w, bh, layout::CTL_R), border_c, 1.0)?;
+        ctx.text_c(&kbd_text, &ctx.fmt.body, kbd_x, by, kbd_w, bh, kbd_color)?;
+
+        button(ctx, rec_x, by, rec_w, bh, t(ctx.lang, "hotkeys.record"), false, on, HitKind::HotkeyRecord(name))?;
+        button(ctx, reset_x, by, reset_w, bh, "↺", false, on, HitKind::HotkeyReset(name))?;
+        ry += h;
+    }
+
+    // 底部说明：冲突项不会生效
+    ctx.text(t(ctx.lang, "hotkeys.hint"), &ctx.fmt.desc, cx + 16.0, ry + 4.0, cw - 32.0, 20.0, ctx.pal.text2, false)?;
+    *y = card_top + total + note_h + 16.0;
+    Ok(*y - start)
+}
+
+// ---- 关于（G6） ----
+
+/// 关于页一行的高度。
+const ABOUT_H: f32 = 44.0;
+
+fn about_key(ctx: &Ctx, cx: f32, y: f32, h: f32, key: &'static str) -> Result<()> {
+    ctx.text(t(ctx.lang, key), &ctx.fmt.body, cx + 16.0, y, 132.0, h, ctx.pal.text2, true)
+}
+
+/// 纯文本行。
+fn about_line(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, key: &'static str, value: &str) -> Result<()> {
+    about_key(ctx, cx, y, ABOUT_H, key)?;
+    ctx.text(value, &ctx.fmt.body, cx + 156.0, y, cw - 172.0, ABOUT_H, ctx.pal.text, true)?;
+    Ok(())
+}
+
+/// 带右按钮的链接行（文字与按钮都能点，同一个动作）。
+#[allow(clippy::too_many_arguments)]
+fn about_link(ctx: &mut Ctx, cx: f32, cw: f32, y: f32, key: &'static str, value: &str, btn: &str, action: &str) -> Result<()> {
+    about_key(ctx, cx, y, ABOUT_H, key)?;
+    let bw = 104.0;
+    let bh = 26.0;
+    let bx = cx + cw - 16.0 - bw;
+    let by = y + (ABOUT_H - bh) / 2.0;
+    button(ctx, bx, by, bw, bh, btn, false, true, HitKind::Action(action.to_string()))?;
+    let vw = (bx - 8.0 - (cx + 156.0)).max(60.0);
+    ctx.text(value, &ctx.fmt.body, cx + 156.0, y, vw, ABOUT_H, ctx.pal.accent_text, true)?;
+    ctx.push_hit(cx + 156.0, y, vw, ABOUT_H, HitKind::Action(action.to_string()));
+    Ok(())
+}
+
+/// 关于分区：版本与作者 / 仓库与许可 / 歌词来源 / 更新。
+fn draw_about(ctx: &mut Ctx, cx: f32, cw: f32, y: &mut f32) -> Result<f32> {
+    let start = *y;
+    page_head(ctx, cx, cw, y, "nav.about", "about.sub", HitKind::Reset("group-about"))?;
+
+    // ---- 版本与作者 ----
+    group_head(ctx, cx, cw, y, "about.group.info")?;
+    let cy = *y;
+    card_bg(ctx, cx, cw, cy, ABOUT_H * 3.0)?;
+    let kind_key = if ctx.installed { "about.product.kind.installed" } else { "about.product.kind.portable" };
+    let product = format!("{}{}", t(ctx.lang, "about.product.name"), t(ctx.lang, kind_key));
+    about_line(ctx, cx, cw, cy, "about.product", &product)?;
+    about_line(ctx, cx, cw, cy + ABOUT_H, "about.version", env!("CARGO_PKG_VERSION"))?;
+    about_line(ctx, cx, cw, cy + ABOUT_H * 2.0, "about.author", t(ctx.lang, "about.author.name"))?;
+    *y = cy + ABOUT_H * 3.0 + 16.0;
+
+    // ---- 仓库与许可 ----
+    group_head(ctx, cx, cw, y, "about.group.repo")?;
+    let cy = *y;
+    card_bg(ctx, cx, cw, cy, ABOUT_H * 3.0)?;
+    about_link(ctx, cx, cw, cy, "about.repo", "github.com/Yi-One1/Barline", t(ctx.lang, "about.openRepo"), "openRepo")?;
+    about_link(ctx, cx, cw, cy + ABOUT_H, "about.issues", "github.com/Yi-One1/Barline/issues", t(ctx.lang, "about.openRepo"), "openIssues")?;
+    about_line(ctx, cx, cw, cy + ABOUT_H * 2.0, "about.license", "MIT License")?;
+    *y = cy + ABOUT_H * 3.0 + 16.0;
+
+    // ---- 歌词来源 ----
+    group_head(ctx, cx, cw, y, "about.group.lyrics")?;
+    let cy = *y;
+    card_bg(ctx, cx, cw, cy, ABOUT_H * 2.0)?;
+    about_link(ctx, cx, cw, cy, "about.repo", "lrclib.net", t(ctx.lang, "about.openRepo"), "openLrclib")?;
+    about_link(ctx, cx, cw, cy + ABOUT_H, "about.lyrics.netease", "music.163.com", t(ctx.lang, "about.openRepo"), "openNetease")?;
+    *y = cy + ABOUT_H * 2.0 + 16.0;
+
+    // ---- 更新 ----
+    group_head(ctx, cx, cw, y, "about.group.update")?;
+    let cy = *y;
+    card_bg(ctx, cx, cw, cy, ABOUT_H)?;
+    about_key(ctx, cx, cy, ABOUT_H, "about.update.status")?;
+    let (status, btn, kind) = update_row(ctx);
+    let bw = 132.0;
+    let bh = 26.0;
+    let bx = cx + cw - 16.0 - bw;
+    let by = cy + (ABOUT_H - bh) / 2.0;
+    let sw = (bx - 8.0 - (cx + 156.0)).max(60.0);
+    ctx.text(&status, &ctx.fmt.body, cx + 156.0, cy, sw, ABOUT_H, ctx.pal.text, true)?;
+    if let Some((label, kind)) = btn.zip(kind) {
+        button(ctx, bx, by, bw, bh, label, false, true, kind)?;
+    }
+    *y = cy + ABOUT_H + 16.0;
+
+    Ok(*y - start)
+}
+
+/// 更新卡片的状态文案与按钮（按钮动作由状态决定）。
+fn update_row(ctx: &Ctx) -> (String, Option<&'static str>, Option<HitKind>) {
+    let status = update_status_text(ctx.lang, ctx.update);
+    let btn = update_button(ctx.lang, ctx.update, ctx.installed);
+    let kind = btn.map(|(_, install)| {
+        if install {
+            HitKind::UpdateInstall
+        } else {
+            update_button_kind(ctx.update)
+        }
+    });
+    (status, btn.map(|(label, _)| label), kind)
+}
+
+/// 「立即更新」之外，按钮动作只可能是「检查更新」或「打开发布页」。
+fn update_button_kind(u: &UpdateUi) -> HitKind {
+    match u {
+        UpdateUi::Available(_) => HitKind::Action("openReleases".into()),
+        _ => HitKind::UpdateCheck,
+    }
+}
+
+/// 状态文案（纯函数，便于单测）。
+fn update_status_text(lang: Lang, u: &UpdateUi) -> String {
+    match u {
+        UpdateUi::Idle => t(lang, "update.idle").to_string(),
+        UpdateUi::Checking => t(lang, "update.checking").to_string(),
+        UpdateUi::Available(latest) => t(lang, "update.available").replace("{version}", &latest.version),
+        UpdateUi::Latest(_) => t(lang, "update.latest").to_string(),
+        UpdateUi::Stage(state) => {
+            let key = match state.as_str() {
+                "verifying" => "update.verifying",
+                "installing" => "update.installing",
+                _ => "update.downloading",
+            };
+            t(lang, key).to_string()
+        }
+        UpdateUi::Failed(detail) => {
+            if detail.is_empty() {
+                t(lang, "update.failed.plain").to_string()
+            } else {
+                t(lang, "update.failed").replace("{detail}", detail)
+            }
+        }
+    }
+}
+
+/// 按钮文案 + 是否「立即更新」（便携版/检查/重试时为 false）。
+fn update_button(lang: Lang, u: &UpdateUi, installed: bool) -> Option<(&'static str, bool)> {
+    match u {
+        UpdateUi::Idle | UpdateUi::Latest(_) => Some((t(lang, "update.check"), false)),
+        UpdateUi::Available(_) if installed => Some((t(lang, "update.install"), true)),
+        UpdateUi::Available(_) => Some((t(lang, "update.openRelease"), false)),
+        UpdateUi::Failed(_) => Some((t(lang, "update.retry"), false)),
+        UpdateUi::Checking | UpdateUi::Stage(_) => None,
+    }
 }
 
 /// 居中确认弹窗：半透明遮罩 + 居中卡片（标题 / 说明 / 取消 / 确定）。
@@ -1307,8 +1523,56 @@ mod tests {
 
     #[test]
     fn fmt_clock_renders_hh_mm() {
-        let s = fmt_clock(1_700_000_000_000);
+        let s = super::super::format_hhmm(1_700_000_000_000);
         // 转换失败返回空串（不 panic）；成功则必须是 HH:MM
         assert!(s.is_empty() || (s.len() == 5 && s.as_bytes()[2] == b':'), "unexpected: {s}");
+    }
+
+    #[test]
+    fn hk_label_keys_cover_all_actions() {
+        use crate::event::HotkeyAction as A;
+        let keys: Vec<&'static str> = [A::PlayPause, A::Prev, A::Next, A::ToggleLyrics, A::Mute]
+            .into_iter()
+            .map(hk_label_key)
+            .collect();
+        assert_eq!(keys.len(), 5);
+        for k in &keys {
+            assert_ne!(t(Lang::Zh, k), *k, "zh 缺 {k}");
+            assert_ne!(t(Lang::En, k), *k, "en 缺 {k}");
+        }
+        // 五个动作的名字互不相同
+        let mut uniq = keys.clone();
+        uniq.sort_unstable();
+        uniq.dedup();
+        assert_eq!(uniq.len(), 5);
+    }
+
+    #[test]
+    fn update_states_map_to_status_and_button() {
+        let idle = UpdateUi::Idle;
+        assert_eq!(update_status_text(Lang::Zh, &idle), "尚未检查。");
+        assert_eq!(update_button(Lang::Zh, &idle, true), Some(("检查更新", false)));
+
+        // 下载中：只有状态，没有按钮
+        let stage = UpdateUi::Stage("verifying".into());
+        assert_eq!(update_status_text(Lang::Zh, &stage), "正在校验安装包…");
+        assert_eq!(update_button(Lang::Zh, &stage, true), None);
+
+        // 有新版本：安装版给「立即更新」，便携版给「打开发布页」
+        let avail = UpdateUi::Available(crate::update::LatestRelease {
+            version: "9.9.9".into(),
+            setup_url: String::new(),
+            digest: String::new(),
+            sha_url: String::new(),
+        });
+        assert_eq!(update_status_text(Lang::Zh, &avail), "发现新版本 v9.9.9");
+        assert_eq!(update_button(Lang::Zh, &avail, true), Some(("立即更新", true)));
+        assert_eq!(update_button(Lang::Zh, &avail, false), Some(("打开发布页", false)));
+
+        // 失败：带 detail 时拼进去，空的用兜底文案 + 「重试」
+        let failed = UpdateUi::Failed("网络不可用".into());
+        assert_eq!(update_status_text(Lang::Zh, &failed), "更新失败：网络不可用");
+        assert_eq!(update_status_text(Lang::Zh, &UpdateUi::Failed(String::new())), "更新失败，请稍后重试。");
+        assert_eq!(update_button(Lang::Zh, &failed, true), Some(("重试", false)));
     }
 }

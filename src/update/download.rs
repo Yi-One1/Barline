@@ -3,8 +3,8 @@
 //! 复用系统 WinHTTP：自动走系统代理、证书链与 TLS；GitHub Release 资产会 302 到
 //! `objects.githubusercontent.com`，所以必须显式允许跨主机重定向。
 
-use std::io::Write;
-use std::path::Path;use windows::core::PCWSTR;
+use std::path::Path;
+use windows::core::PCWSTR;
 use windows::Win32::Networking::WinHttp::{
     WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
     WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
@@ -33,6 +33,21 @@ impl Drop for Handle {
 
 /// 把 `url` 下载到 `dest`。只接受 https。
 pub fn to_file(url: &str, dest: &Path) -> Result<(), String> {
+    let body = fetch(url, MAX_BYTES)?;
+    std::fs::write(dest, &body)
+        .map_err(|e| format!("下载失败：无法写入 {}（{e}）", dest.display()))?;
+    crate::log_info!("更新：已下载 {} 字节 → {}", body.len(), dest.display());
+    Ok(())
+}
+
+/// GET 一个文本接口（GitHub API 之类）。`max_bytes` 是响应体上限。
+pub fn get_text(url: &str, max_bytes: usize) -> Result<String, String> {
+    let body = fetch(url, max_bytes)?;
+    String::from_utf8(body).map_err(|e| format!("响应不是 UTF-8（{e}）"))
+}
+
+/// 整个响应体读进内存。`to_file` / `get_text` 共用同一套 WinHTTP 流程。
+fn fetch(url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
     let (host, port, path) = split_https(url)?;
 
     let agent = to_wide(concat!("Barline/", env!("CARGO_PKG_VERSION")));
@@ -103,10 +118,8 @@ pub fn to_file(url: &str, dest: &Path) -> Result<(), String> {
         return Err(format!("下载失败：HTTP {status}"));
     }
 
-    let mut file = std::fs::File::create(dest)
-        .map_err(|e| format!("下载失败：无法写入 {}（{e}）", dest.display()))?;
+    let mut out: Vec<u8> = Vec::new();
     let mut buf = vec![0u8; 64 * 1024];
-    let mut total = 0usize;
     loop {
         let mut avail: u32 = 0;
         // SAFETY: avail 是本地变量；request 有效。
@@ -121,28 +134,18 @@ pub fn to_file(url: &str, dest: &Path) -> Result<(), String> {
         let mut read: u32 = 0;
         // SAFETY: buf 至少 want 字节可写；read 是本地变量。
         unsafe {
-            WinHttpReadData(
-                request.0,
-                buf.as_mut_ptr().cast(),
-                want as u32,
-                &mut read,
-            )
-            .map_err(|e| format!("下载失败：读取数据失败（{e}）"))?;
+            WinHttpReadData(request.0, buf.as_mut_ptr().cast(), want as u32, &mut read)
+                .map_err(|e| format!("下载失败：读取数据失败（{e}）"))?;
         }
         if read == 0 {
             break;
         }
-        total += read as usize;
-        if total > MAX_BYTES {
-            return Err(String::from("下载失败：安装包超过 256 MB"));
+        out.extend_from_slice(&buf[..read as usize]);
+        if out.len() > max_bytes {
+            return Err(format!("下载失败：响应超过 {} 字节上限", max_bytes));
         }
-        file.write_all(&buf[..read as usize])
-            .map_err(|e| format!("下载失败：写入磁盘失败（{e}）"))?;
     }
-    file.flush()
-        .map_err(|e| format!("下载失败：刷新磁盘失败（{e}）"))?;
-    crate::log_info!("更新：已下载 {} 字节 → {}", total, dest.display());
-    Ok(())
+    Ok(out)
 }
 
 fn winhttp_redirect_always() -> u32 {

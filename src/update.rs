@@ -245,6 +245,73 @@ fn open_install_key() -> Option<KeyGuard> {
     (rc == ERROR_SUCCESS).then_some(KeyGuard(key))
 }
 
+/// 最新发布（原生关于页「检查更新」用；旧 WebView2 页是浏览器里直接 fetch 的）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct LatestRelease {
+    /// 不带 `v` 的版本号
+    pub version: String,
+    pub setup_url: String,
+    /// GitHub 资产元数据里的 digest（可能为空）
+    pub digest: String,
+    /// digest 为空时的回退校验文件地址
+    pub sha_url: String,
+}
+
+const LATEST_API: &str = "https://api.github.com/repos/Yi-One1/Barline/releases/latest";
+/// 发布 JSON 上限（含 release notes，正常几十 KB）。
+const MAX_RELEASE_JSON: usize = 2 * 1024 * 1024;
+
+/// 查 GitHub 最新发布：`Ok(None)` = 已是最新。
+pub fn check_latest() -> Result<Option<LatestRelease>, String> {
+    let body = download::get_text(LATEST_API, MAX_RELEASE_JSON)?;
+    parse_latest(&body, env!("CARGO_PKG_VERSION"))
+}
+
+/// 解析 `releases/latest` 响应（拆出来便于单测）。
+pub fn parse_latest(body: &str, current: &str) -> Result<Option<LatestRelease>, String> {
+    let v: serde_json::Value =
+        serde_json::from_str(body).map_err(|e| format!("更新信息解析失败（{e}）"))?;
+    let version = v
+        .get("tag_name")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .trim_start_matches('v')
+        .to_string();
+    if version.is_empty() {
+        return Err(String::from("更新信息缺少版本号"));
+    }
+    if !version_gt(&version, current) {
+        return Ok(None);
+    }
+
+    let setup_name = asset_name(&version);
+    let sha_asset = sha_name(&version);
+    let mut setup_url = String::new();
+    let mut digest = String::new();
+    let mut sha_url = String::new();
+    for a in v.get("assets").and_then(|a| a.as_array()).into_iter().flatten() {
+        let name = a.get("name").and_then(|n| n.as_str()).unwrap_or("");
+        let url = a
+            .get("browser_download_url")
+            .and_then(|u| u.as_str())
+            .unwrap_or("");
+        if name == setup_name {
+            setup_url = url.to_string();
+            digest = a
+                .get("digest")
+                .and_then(|d| d.as_str())
+                .unwrap_or("")
+                .to_string();
+        } else if name == sha_asset {
+            sha_url = url.to_string();
+        }
+    }
+    if setup_url.is_empty() {
+        return Err(String::from("新版本没有可用的安装包，请到发布页下载"));
+    }
+    Ok(Some(LatestRelease { version, setup_url, digest, sha_url }))
+}
+
 /// 拒绝低版本/同版本与不匹配的资产名，防止页面被注入后乱下载。
 pub fn validate_request(req: &InstallUpdateRequest, current: &str) -> Result<(), String> {
     if !version_gt(&req.version, current) {
@@ -367,6 +434,58 @@ pub fn run_installer(setup: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `releases/latest` 的最小样例。
+    fn release_json(tag: &str, asset: &str) -> String {
+        format!(
+            r#"{{"tag_name":"{tag}","assets":[{{"name":"{asset}","browser_download_url":"https://github.com/Yi-One1/Barline/releases/download/{tag}/{asset}","digest":"sha256:{d}"}}]}}"#,
+            d = "a".repeat(64)
+        )
+    }
+
+    #[test]
+    fn parse_latest_reports_newer_release() {
+        let body = release_json("v2.7.0", "Barline-v2.7.0-x64-setup.exe");
+        let got = parse_latest(&body, "2.6.0").unwrap().unwrap();
+        assert_eq!(got.version, "2.7.0");
+        assert!(got.setup_url.ends_with("/Barline-v2.7.0-x64-setup.exe"));
+        assert_eq!(got.digest, format!("sha256:{}", "a".repeat(64)));
+    }
+
+    #[test]
+    fn parse_latest_ignores_same_or_older() {
+        let body = release_json("v2.6.0", "Barline-v2.6.0-x64-setup.exe");
+        assert_eq!(parse_latest(&body, "2.6.0").unwrap(), None);
+        assert_eq!(parse_latest(&body, "2.7.0").unwrap(), None);
+    }
+
+    #[test]
+    fn parse_latest_rejects_missing_setup_asset() {
+        // 只有旧命名（无 x64 段）的资产 → 视为没有可用安装包
+        let body = release_json("v2.7.0", "Barline-v2.7.0-setup.exe");
+        assert!(parse_latest(&body, "2.6.0").is_err());
+        assert!(parse_latest("{}", "2.6.0").is_err());
+        assert!(parse_latest("not json", "2.6.0").is_err());
+    }
+
+    #[test]
+    fn parse_latest_prefers_digest_and_falls_back_to_sha() {
+        // 无 digest 时保留空的 digest，调用方会去下 .sha256
+        let body = format!(
+            r#"{{"tag_name":"v2.7.0","assets":[{{"name":"Barline-v2.7.0-x64-setup.exe","browser_download_url":"https://github.com/Yi-One1/Barline/releases/download/v2.7.0/Barline-v2.7.0-x64-setup.exe"}},{{"name":"Barline-v2.7.0-x64-setup.exe.sha256","browser_download_url":"https://github.com/Yi-One1/Barline/releases/download/v2.7.0/Barline-v2.7.0-x64-setup.exe.sha256"}}]}}"#
+        );
+        let got = parse_latest(&body, "2.6.0").unwrap().unwrap();
+        assert!(got.digest.is_empty());
+        assert!(got.sha_url.ends_with(".sha256"));
+        // 与 start_update 的校验口径一致（资产名 + 版本都合规）
+        let req = InstallUpdateRequest {
+            version: got.version.clone(),
+            setup_url: got.setup_url.clone(),
+            digest: got.digest.clone(),
+            sha_url: got.sha_url.clone(),
+        };
+        assert!(validate_request(&req, "2.6.0").is_ok());
+    }
 
     #[test]
     fn asset_names_match_installer_contract() {
