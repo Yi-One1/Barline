@@ -82,7 +82,6 @@ pub enum AppEvent {
 
     // ---------------- 用户输入 ----------------
     Hotkey(HotkeyAction),
-    TrayCommand(TrayCommand),
     /// 小组件窗口内产生的交互（由 widget_wnd 内部状态机产出）
     WidgetInput(WidgetInput),
 
@@ -155,16 +154,6 @@ impl HotkeyAction {
     ];
 }
 
-/// 托盘图标的非菜单动作。
-///
-/// v1.20.0（G5）：托盘的右键**菜单**已改成与小组件共用同一套自绘菜单，
-/// 选中结果走 `MenuCommand`（`WM_BARLINE_MENU_DONE`），不再回来这里；
-/// 只剩「左键双击 = 打开设置」这一条，所以枚举收成一个变体。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TrayCommand {
-    OpenSettings,
-}
-
 /// 小组件窗口内部状态机产出、需要进入 `reduce` 的语义化输入。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WidgetInput {
@@ -193,9 +182,9 @@ pub enum WidgetInput {
     ///
     /// 这里只表达「用户双击了空白」这个事实；**要不要真的打开窗口、开到哪**
     /// 由 `App::double_click_effects` 按
-    /// [`crate::config::GeneralConfig::double_click`] 决定
-    /// （`none` → 零动作，`open_main` / `open_settings` → 对应入口）。判定留在 App 侧
-    /// 是为了让配置只有**一个**读点，不在 UI 状态机里存一份会漂移的镜像。
+    /// [`crate::config::GeneralConfig::widget_double_click`] 决定
+    /// （`none` → 零动作，`open_app` → 打开软件界面并恢复上次页面）。判定留在
+    /// App 侧是为了让配置只有**一个**读点，不在 UI 状态机里存一份会漂移的镜像。
     DoubleClickBlank,
 }
 
@@ -212,7 +201,7 @@ pub enum MediaCommandKind {
 ///
 /// 「进程启动后第一次打开窗口落在哪一页」由它决定——窗口还没开过时没有
 /// `last_section` 可恢复，只能按入口取默认落点：
-/// * [`SettingsEntry::Widget`]（双击小组件）→ 主界面第一项（歌词页）；
+/// * [`SettingsEntry::Widget`]（左键双击小组件 / 托盘打开软件界面）→ 主界面第一项（歌词页）；
 /// * [`SettingsEntry::Settings`]（托盘「设置」/ 右键菜单「设置」/ 第二实例唤起）→ 设置页第一项（通用）。
 ///
 /// 进程内已经打开过窗口、用户停在别的分区时，`last_section` 优先——这条

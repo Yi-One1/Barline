@@ -25,7 +25,8 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, GetSystemMetrics, GetWindowLongPtrW, LoadImageW, RegisterClassW,
     GWLP_USERDATA, IMAGE_ICON, LR_DEFAULTCOLOR, SM_CXSMICON, WM_DISPLAYCHANGE, WM_LBUTTONDBLCLK,
-    WM_RBUTTONUP, WM_SETTINGCHANGE, WM_THEMECHANGED, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_TIMER,
+    WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use crate::i18n::{self, Lang};
 use crate::platform::wide::to_wide;
@@ -34,6 +35,8 @@ use crate::platform::wide::to_wide;
 pub const TRAY_CLASS_NAME: PCWSTR = w!("BarlineTrayWnd");
 /// 托盘图标 id（`Shell_NotifyIconW` 的 `uID`）。
 const TRAY_UID: u32 = 1;
+/// 托盘窗口上的单击判定定时器 id。
+pub const TIMER_SINGLE_CLICK: usize = 1;
 /// 图标资源 id（`assets/barline.rc`）：**1 = 深色字形**（给浅色任务栏），
 /// **2 = 浅色字形**（给深色任务栏）。两个 ICO 都由 `build.rs` 用同一份
 /// `render::icon_geom` 生成，所以托盘上的双音符与小组件里的逐像素同源。
@@ -311,6 +314,19 @@ unsafe extern "system" fn tray_proc(
         return LRESULT(0);
     }
 
+    // 左键单击判定定时器到点：App 侧确认不是双击后执行单击动作。
+    if msg == WM_TIMER && wparam.0 == TIMER_SINGLE_CLICK {
+        // SAFETY: 同 WM_BARLINE_TRAY 分支，只读 GWLP_USERDATA。
+        let app = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut crate::app::App };
+        if !app.is_null() {
+            // SAFETY: UI 线程内独占访问，App 生命周期覆盖整个消息泵。
+            unsafe {
+                (*app).on_tray_single_click_timeout();
+            }
+        }
+        return LRESULT(0);
+    }
+
     // v1.15.0 / G4：child 宿主的广播转发（TaskbarCreated / 设置 / 主题 / 显示配置）。
     // SAFETY: 同 WM_BARLINE_TRAY 分支，只读 GWLP_USERDATA，不解引用空指针。
     let app = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut crate::app::App };
@@ -347,7 +363,17 @@ pub fn is_right_up(lparam: LPARAM) -> bool {
     mouse_event_of(lparam) == WM_RBUTTONUP
 }
 
-/// 是否是「左键双击」（打开设置）。
+/// 是否是「左键单击抬起」（单击动作）。
+pub fn is_left_up(lparam: LPARAM) -> bool {
+    mouse_event_of(lparam) == WM_LBUTTONUP
+}
+
+/// 是否是「左键按下」（用于清掉上一轮双击的吞抬起标记）。
+pub fn is_left_down(lparam: LPARAM) -> bool {
+    mouse_event_of(lparam) == WM_LBUTTONDOWN
+}
+
+/// 是否是「左键双击」。
 pub fn is_double_click(lparam: LPARAM) -> bool {
     mouse_event_of(lparam) == WM_LBUTTONDBLCLK
 }
@@ -404,6 +430,12 @@ mod tests {
         let lp2 = LPARAM(((TRAY_UID as isize) << 16) | WM_LBUTTONDBLCLK as isize);
         assert!(is_double_click(lp2));
         assert!(!is_right_up(lp2));
+        let lp3 = LPARAM(((TRAY_UID as isize) << 16) | WM_LBUTTONUP as isize);
+        assert!(is_left_up(lp3));
+        assert!(!is_double_click(lp3));
+        let lp4 = LPARAM(((TRAY_UID as isize) << 16) | WM_LBUTTONDOWN as isize);
+        assert!(is_left_down(lp4));
+        assert!(!is_left_up(lp4));
     }
 
     // --------------------------------- v1.15.0（G4）：广播转发闸门

@@ -427,84 +427,87 @@ pub struct GeneralConfig {
     /// `Quit` = 连托盘与小组件一起退出；切换成 `Quit` 由前端先弹二次确认。
     pub close_action: CloseAction,
     pub language: LangSerde,
-    /// **双击小组件**（空白 / 信息区 / 歌词区）要做什么（v1.19.0 / G4 需求 14）。
+    /// 左键单击托盘图标要做什么。
     ///
-    /// 三档：无操作 / 打开主界面 / 打开设置。默认「打开主界面」——这是
-    /// v1.19.0 的用户裁决：启动后第一次双击看到的就是主界面，而不是设置页。
+    /// 默认「无操作」：托盘单击通常留给用户做别的事，避免误触弹窗。
+    pub tray_single_click: ClickAction,
+    /// 左键双击托盘图标要做什么。
     ///
-    /// **不覆盖**任何控件：三个播控键、封面、进度条的双击语义完全不变（v1.19.0 / G4b
-    /// 删掉右上角 × 后，那块留白按空白处理）
+    /// 默认「打开软件界面」：打开后停在上次关闭窗口时停留的页面；
+    /// 进程重启后没有历史页面，落回主界面。
+    pub tray_double_click: ClickAction,
+    /// 左键双击小组件（空白 / 信息区 / 歌词区）要做什么。
+    ///
+    /// 默认「打开软件界面」；页面的记忆规则与托盘双击相同。
+    /// **不覆盖**任何控件：三个播控键、封面、进度条的双击语义完全不变
     /// （见 `docs/ARCHITECTURE.md` §G8-③）——小组件空白区的判定就是 `hit_test`
     /// 返回 [`HitTarget::None`](crate::ui::hit::HitTarget::None)。
-    #[serde(alias = "double_click_open_settings")]
-    pub double_click: DoubleClickAction,
+    #[serde(alias = "double_click", alias = "double_click_open_settings")]
+    pub widget_double_click: ClickAction,
 }
 
-/// 「双击小组件」的三种行为（v1.19.0 / G4 需求 14）。
+/// 「点击后做什么」的两种行为（托盘左右键与小组件双击共用）。
 ///
-/// 序列化成短字符串（`"none"` / `"open_main"` / `"open_settings"`），设置页
-/// 分段控件直接用它当 `data-value`。
-///
-/// **兼容旧配置**：v1.10.0–v1.18.0 这里是个 `bool`（`double_click_open_settings`），
-/// 反序列化时接受 `true`（→ 打开主界面，与旧版「双击有效」等价）与 `false`
-/// （→ 无操作）。字段名本身也挂了 `alias`，老 `config.json` 不用手改。
+/// 序列化成短字符串（`"none"` / `"open_app"`），设置页分段控件直接用它当
+/// `data-value`。旧配置里的 `"open_main"` / `"open_settings"` 都迁移为
+/// `"open_app"`——现在统一按「打开软件界面并恢复上次页面」处理。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum DoubleClickAction {
-    None,
+pub enum ClickAction {
     #[default]
-    OpenMain,
-    OpenSettings,
+    None,
+    OpenApp,
 }
 
-impl DoubleClickAction {
+impl ClickAction {
     /// 稳定字符串：配置路径 / 设置页 `data-value` / 日志共用。
     pub fn as_str(self) -> &'static str {
         match self {
-            DoubleClickAction::None => "none",
-            DoubleClickAction::OpenMain => "open_main",
-            DoubleClickAction::OpenSettings => "open_settings",
+            ClickAction::None => "none",
+            ClickAction::OpenApp => "open_app",
         }
     }
 
     /// 字符串 → 行为。脏值返回 `None`（**不 panic、不静默落到默认**）。
+    ///
+    /// `open_main` / `open_settings` 是 v2.5.x 及更早的旧档位，读取时统一
+    /// 归并为 `open_app`；新写入只接受 `none` / `open_app`。
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
-            "none" => DoubleClickAction::None,
-            "open_main" => DoubleClickAction::OpenMain,
-            "open_settings" => DoubleClickAction::OpenSettings,
+            "none" => ClickAction::None,
+            "open_app" | "open_main" | "open_settings" => ClickAction::OpenApp,
             _ => return None,
         })
     }
 }
 
-impl Serialize for DoubleClickAction {
+impl Serialize for ClickAction {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         s.serialize_str(self.as_str())
     }
 }
 
-/// 同时接受 `bool`（v1.10.0–v1.18.0 旧字段）与字符串（v1.19.0 起）。
-impl<'de> Deserialize<'de> for DoubleClickAction {
+/// 同时接受 `bool`（v1.10.0–v1.18.0 旧字段）与字符串。
+impl<'de> Deserialize<'de> for ClickAction {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         struct V;
         impl serde::de::Visitor<'_> for V {
-            type Value = DoubleClickAction;
+            type Value = ClickAction;
 
             fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str("bool（旧配置）或 none / open_main / open_settings")
+                f.write_str("bool（旧配置）或 none / open_app")
             }
 
             fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Self::Value, E> {
                 Ok(if v {
-                    DoubleClickAction::OpenMain
+                    ClickAction::OpenApp
                 } else {
-                    DoubleClickAction::None
+                    ClickAction::None
                 })
             }
 
             fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
-                DoubleClickAction::parse(v).ok_or_else(|| {
-                    E::custom(format!("未知的双击行为：{v:?}（只接受 none / open_main / open_settings）"))
+                ClickAction::parse(v).ok_or_else(|| {
+                    E::custom(format!("未知的点击行为：{v:?}（只接受 none / open_app）"))
                 })
             }
         }
@@ -1217,47 +1220,64 @@ mod tests {
         assert!(only_version.lyrics.write_back, "同容器的其它默认值不受影响");
     }
 
-    /// **v1.19.0 / G4**：双击行为三档的持久化形状与旧布尔兼容。
+    /// **点击行为持久化与旧字段兼容**。
     ///
-    /// ① 新字段键名是 `general.double_click`，值是短字符串；
-    /// ② 旧配置里的 `"double_click_open_settings": true / false`（v1.10.0–v1.18.0
-    ///    的布尔）通过 `alias` + 自定义反序列化仍能读：`true` → 打开主界面、
-    ///    `false` → 无操作；
-    /// ③ 整段 general 缺失时落到「打开主界面」（需求 14 的默认值）。
+    /// ① 新字段键名是 `general.tray_single_click` / `tray_double_click` /
+    ///    `widget_double_click`，值是 `none` / `open_app`；
+    /// ② 旧配置里的 `general.double_click` 与更早的
+    ///    `"double_click_open_settings": true / false` 仍能读入
+    ///    `widget_double_click`：旧 `true` / `open_main` / `open_settings` 统一
+    ///    迁移为「打开软件界面」，旧 `false` 迁移为「无操作」；
+    /// ③ 整段 general 缺失时落到「托盘单击无操作、两个双击打开软件界面」。
     #[test]
-    fn double_click_action_is_persisted_and_legacy_bool_is_accepted() {
+    fn click_actions_are_persisted_and_legacy_values_are_accepted() {
+        use crate::config::ClickAction;
         let cfg = Config::default();
         let json = serde_json::to_value(&cfg).expect("序列化不应失败");
-        assert_eq!(
-            json["general"]["double_click"], "open_main",
-            "落盘键名必须是 general.double_click，值 open_main"
-        );
+        assert_eq!(json["general"]["tray_single_click"], "none");
+        assert_eq!(json["general"]["tray_double_click"], "open_app");
+        assert_eq!(json["general"]["widget_double_click"], "open_app");
 
-        // 旧布尔 → 新三档
         let legacy_true: Config = serde_json::from_slice(
             br#"{"version":1,"general":{"double_click_open_settings":true}}"#,
         )
         .expect("旧配置必须能加载");
         assert_eq!(
-            legacy_true.general.double_click,
-            DoubleClickAction::OpenMain,
-            "旧 true 应迁到「打开主界面」"
+            legacy_true.general.widget_double_click,
+            ClickAction::OpenApp,
+            "旧 true 应迁到「打开软件界面」"
         );
         let legacy_false: Config = serde_json::from_slice(
             br#"{"version":1,"general":{"double_click_open_settings":false}}"#,
         )
         .expect("旧配置必须能加载");
         assert_eq!(
-            legacy_false.general.double_click,
-            DoubleClickAction::None,
+            legacy_false.general.widget_double_click,
+            ClickAction::None,
             "旧 false 应迁到「无操作」"
         );
 
-        // 整段 general 缺失 → 默认「打开主界面」
+        let legacy_three_state: Config =
+            serde_json::from_slice(br#"{"version":1,"general":{"double_click":"open_settings"}}"#)
+                .expect("旧三档配置必须能加载");
+        assert_eq!(
+            legacy_three_state.general.widget_double_click,
+            ClickAction::OpenApp,
+            "旧 open_settings 应迁到「打开软件界面」"
+        );
+
         let only_version: Config =
             serde_json::from_slice(br#"{"version":1}"#).expect("只有 version 的旧配置必须仍能加载");
-        assert_eq!(only_version.general.double_click, DoubleClickAction::OpenMain);
-        assert!(only_version.general.autostart, "本轮（G2）：缺省 autostart 取新默认「开」");
+        assert_eq!(only_version.general.tray_single_click, ClickAction::None);
+        assert_eq!(
+            only_version.general.tray_double_click,
+            ClickAction::OpenApp
+        );
+        assert_eq!(
+            only_version.general.widget_double_click,
+            ClickAction::OpenApp
+        );
+        assert!(only_version.general.autostart, "缺省 autostart 取新默认「开」");
         assert!(only_version.general.start_minimized, "「启动时最小化」默认开");
     }
 

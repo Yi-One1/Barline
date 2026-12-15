@@ -1189,12 +1189,24 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
           </div></div>
         </div>
         <div class="row">
-          <div><div class="label" data-i18n="general.dblclick">双击小组件</div>
-            <div class="desc" data-i18n="general.dblclick.desc">双击空白、歌曲信息或歌词区域时做什么。</div></div>
-          <div class="right"><div class="seg" data-seg="double-click" role="radiogroup" aria-label="双击小组件">
-            <button type="button" role="radio" aria-checked="true" data-value="none" data-i18n="general.dblclick.none">无操作</button>
-            <button type="button" role="radio" aria-checked="false" data-value="open_main" data-i18n="general.dblclick.main">打开主界面</button>
-            <button type="button" role="radio" aria-checked="false" data-value="open_settings" data-i18n="general.dblclick.settings">打开设置</button>
+          <div class="label" data-i18n="general.tray_single_click">左键单击托盘图标</div>
+          <div class="right"><div class="seg" data-seg="tray-single-click" role="radiogroup" aria-label="左键单击托盘图标">
+            <button type="button" role="radio" aria-checked="true" tabindex="0" data-value="none" data-i18n="general.click.none">无操作</button>
+            <button type="button" role="radio" aria-checked="false" tabindex="-1" data-value="open_app" data-i18n="general.click.open_app">打开软件界面</button>
+          </div></div>
+        </div>
+        <div class="row">
+          <div class="label" data-i18n="general.tray_double_click">左键双击托盘图标</div>
+          <div class="right"><div class="seg" data-seg="tray-double-click" role="radiogroup" aria-label="左键双击托盘图标">
+            <button type="button" role="radio" aria-checked="true" tabindex="0" data-value="none" data-i18n="general.click.none">无操作</button>
+            <button type="button" role="radio" aria-checked="false" tabindex="-1" data-value="open_app" data-i18n="general.click.open_app">打开软件界面</button>
+          </div></div>
+        </div>
+        <div class="row">
+          <div class="label" data-i18n="general.widget_double_click">左键双击小组件</div>
+          <div class="right"><div class="seg" data-seg="widget-double-click" role="radiogroup" aria-label="左键双击小组件">
+            <button type="button" role="radio" aria-checked="true" tabindex="0" data-value="none" data-i18n="general.click.none">无操作</button>
+            <button type="button" role="radio" aria-checked="false" tabindex="-1" data-value="open_app" data-i18n="general.click.open_app">打开软件界面</button>
           </div></div>
         </div>
         </div>
@@ -1373,7 +1385,7 @@ const I18N = {
     "reset.msg.lyrics": "会清空已添加的本地歌词目录，并恢复歌词开关与在线歌词选项。",
     "reset.msg.blacklist": "会清空黑名单与白名单，并把筛选方式恢复为黑名单；检测到的应用缓存保留。",
     "reset.msg.hotkeys": "会恢复全部默认按键，并立即重新注册。",
-    "reset.msg.general": "会恢复开机自启动、界面语言、双击开关与关闭窗口行为；数据目录不变。",
+    "reset.msg.general": "会恢复开机自启动、界面语言、托盘与小组件点击行为、关闭窗口行为；数据目录不变。",
     "quit.confirm.title": "关闭窗口时退出程序？",
     "quit.confirm.message": "设置后点窗口右上角的 × 或按 Esc 会直接退出程序（托盘图标也会消失）。",
     "quit.confirm.ok": "仍然退出",
@@ -1459,7 +1471,7 @@ const I18N = {
     "hotkeys.conflict": "被其它程序占用",
     "hk.play_pause": "播放 / 暂停", "hk.prev": "上一首", "hk.next": "下一首",
     "hk.toggle_lyrics": "歌词开关", "hk.mute": "静音",
-    "general.sub": "开机自启动、启动时最小化、关闭行为、语言与双击行为。",
+    "general.sub": "开机自启动、启动时最小化、关闭行为、语言与点击行为。",
     "general.group": "启动与显示", "general.group.storage": "数据与缓存",
     "general.autostart": "开机自启动",
     "general.start_minimized": "启动时最小化",
@@ -1468,11 +1480,11 @@ const I18N = {
     "general.close_action.hide": "隐藏到托盘",
     "general.close_action.quit": "退出程序",
     "general.language": "界面语言", "general.lang.system": "跟随系统",
-    "general.dblclick": "双击小组件",
-    "general.dblclick.desc": "双击空白、歌曲信息或歌词区域时做什么。",
-    "general.dblclick.none": "无操作",
-    "general.dblclick.main": "打开主界面",
-    "general.dblclick.settings": "打开设置",
+    "general.tray_single_click": "左键单击托盘图标",
+    "general.tray_double_click": "左键双击托盘图标",
+    "general.widget_double_click": "左键双击小组件",
+    "general.click.none": "无操作",
+    "general.click.open_app": "打开软件界面",
     "about.sub": "曲栏 Barline —— Windows 11 任务栏媒体播控小组件。",
     "about.product": "产品", "about.product.name": "曲栏 Barline",
     "about.product.kind.installed": "（安装版）", "about.product.kind.portable": "（便携版）",
@@ -1520,7 +1532,7 @@ const I18N = {
     "reset.msg.lyrics": "This clears added local lyric folders and restores the lyric and online options.",
     "reset.msg.blacklist": "This clears both lists and sets the filter mode back to blacklist; the detected-app cache is kept.",
     "reset.msg.hotkeys": "This restores all default key bindings and re-registers them immediately.",
-    "reset.msg.general": "This restores autostart, language, double-click and the close behaviour; the data folder is unchanged.",
+    "reset.msg.general": "This restores autostart, language, tray and widget click behaviour, and the close behaviour; the data folder is unchanged.",
     "quit.confirm.title": "Quit the app when closing the window?",
     "quit.confirm.message": "After this, clicking the title-bar × or pressing Esc will quit the app (the tray icon disappears too).",
     "quit.confirm.ok": "Quit anyway",
@@ -1606,7 +1618,7 @@ const I18N = {
     "hotkeys.conflict": "Taken by another app",
     "hk.play_pause": "Play / Pause", "hk.prev": "Previous", "hk.next": "Next",
     "hk.toggle_lyrics": "Toggle lyrics", "hk.mute": "Mute",
-    "general.sub": "Autostart, start-minimized, close behaviour, language and double-click.",
+    "general.sub": "Autostart, start-minimized, close behaviour, language and click behaviour.",
     "general.group": "Startup & display", "general.group.storage": "Data & cache",
     "general.autostart": "Start with Windows",
     "general.start_minimized": "Start minimized",
@@ -1615,11 +1627,11 @@ const I18N = {
     "general.close_action.hide": "Hide to tray",
     "general.close_action.quit": "Quit the app",
     "general.language": "Language", "general.lang.system": "System",
-    "general.dblclick": "Double-click the widget",
-    "general.dblclick.desc": "What double-clicking empty space, track info or lyrics does.",
-    "general.dblclick.none": "Nothing",
-    "general.dblclick.main": "Open main page",
-    "general.dblclick.settings": "Open settings",
+    "general.tray_single_click": "Left-click tray icon",
+    "general.tray_double_click": "Double-click tray icon",
+    "general.widget_double_click": "Double-click the widget",
+    "general.click.none": "Nothing",
+    "general.click.open_app": "Open app",
     "about.sub": "Barline — a Windows 11 taskbar media widget.",
     "about.product": "Product", "about.product.name": "Barline",
     "about.product.kind.installed": " (Installed)", "about.product.kind.portable": " (Portable)",
@@ -2664,9 +2676,9 @@ function render() {
   document.getElementById("start-minimized").checked = c.general.start_minimized;
   setSegValue("close-action", c.general.close_action);
   setSegValue("language", c.general.language);
-  // v1.19.0（G4 需求 14）：双击行为三档。**直接读配置**，不做"缺字段兜底"——
-  // 缺字段时的默认值只有一处（Rust 的 GeneralConfig::default = open_main）。
-  setSegValue("double-click", c.general.double_click);
+  setSegValue("tray-single-click", c.general.tray_single_click);
+  setSegValue("tray-double-click", c.general.tray_double_click);
+  setSegValue("widget-double-click", c.general.widget_double_click);
 
   // 存储（v1.1.5）：显示当前生效目录 + 已配置的自定义目录
   const configured = (c.storage && c.storage.data_dir) ? c.storage.data_dir : "";
@@ -3191,7 +3203,9 @@ document.getElementById("filter-enabled").addEventListener("change", (e) => {
 bind("autostart", "general.autostart", "bool");
 bindSeg("language", "general.language", "str");
 bind("start-minimized", "general.start_minimized", "bool");
-bindSeg("double-click", "general.double_click", "str");
+bindSeg("tray-single-click", "general.tray_single_click", "str");
+bindSeg("tray-double-click", "general.tray_double_click", "str");
+bindSeg("widget-double-click", "general.widget_double_click", "str");
 
 document.getElementById("dir-add").addEventListener("click", () => post({ type: "action", payload: "addLyricsDirBrowse" }));
 

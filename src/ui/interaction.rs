@@ -435,7 +435,7 @@ impl Interaction {
     /// ## 开关不在这里
     ///
     /// 本方法**永远**如实上报"用户双击了空白"；要不要打开窗口由 App 侧按
-    /// `general.double_click` 决定。把开关塞进 UI 状态机意味着
+    /// `general.widget_double_click` 决定。把开关塞进 UI 状态机意味着
     /// 配置得有第二份镜像，设置页改完还得记得同步——多一个必然漂移的同步点。
     fn note_blank_click(&mut self, now: Instant) -> Vec<WidgetInput> {
         let is_double = self
@@ -1003,7 +1003,7 @@ mod tests {
     }
 
     /// 右侧留白双击 → 与其它空白区一样派发 `DoubleClickBlank`（交给 App 按
-    /// `general.double_click` 处理）。
+    /// `general.widget_double_click` 处理）。
     #[test]
     fn trailing_blank_double_click_is_a_blank_double_click() {
         let l = layout();

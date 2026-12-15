@@ -167,7 +167,7 @@ pub mod limits {
     /// 命中区的净距 2 = 20。v1.19.0（G4b）用户要求**彻底删除隐藏小组件功能**
     /// （连 × 一起删：本软件的用途就是常驻小组件，不存在隐藏需求），并明确
     /// 「空出来的空间不动、保持空着」——所以数值 20 原样保留，只是不再画 ×、
-    /// 不再有命中目标；这块成了空白区（双击它按 `general.double_click` 处理）。
+    /// 不再有命中目标；这块成了空白区（双击它按 `general.widget_double_click` 处理）。
     ///
     /// 宽度侧只有一个用途：`layout::compute_full` 把它加进固定宽，
     /// 保证删掉 × 后小组件总宽与按钮位置**一个像素都不动**。
@@ -556,8 +556,10 @@ impl Default for GeneralConfig {
             // 本轮（G3）：默认「隐藏到托盘」——关窗只收设置窗，进程留在托盘。
             close_action: CloseAction::HideToTray,
             language: LangSerde::System,
-            // v1.19.0 / G4 需求 14：默认「打开主界面」。
-            double_click: crate::config::DoubleClickAction::OpenMain,
+            // 托盘单击默认不动作，避免误触；双击与小组件双击默认打开软件界面。
+            tray_single_click: crate::config::ClickAction::None,
+            tray_double_click: crate::config::ClickAction::OpenApp,
+            widget_double_click: crate::config::ClickAction::OpenApp,
         }
     }
 }
@@ -612,21 +614,25 @@ mod tests {
         assert_eq!(limits::LYRIC_PX, limits::ARTIST_PX);
     }
 
-    /// **v1.19.0 / G4 需求 12、14**：通用页两个新默认值。
-    ///
-    /// - `start_minimized` 默认开（自启时不弹任何窗口）；
-    /// - `double_click` 默认「打开主界面」——不是旧版的「打开设置」。
+    /// **点击行为默认值**：托盘单击不动作；托盘双击、小组件双击打开软件界面。
     ///
     /// 手写 `Default`（不靠 `#[derive(Default)]`）：枚举默认值必须显式写出，
     /// 否则一旦有人换回 derive，落点会静默变成第一变体。
     #[test]
-    fn general_defaults_are_start_minimized_and_open_main() {
+    fn general_defaults_are_tray_single_off_and_double_open_app() {
+        use crate::config::ClickAction;
         let g = GeneralConfig::default();
         assert!(g.start_minimized, "「启动时最小化」必须默认开");
+        assert_eq!(g.tray_single_click, ClickAction::None, "托盘单击默认无操作");
         assert_eq!(
-            g.double_click,
-            crate::config::DoubleClickAction::OpenMain,
-            "双击小组件默认必须打开主界面"
+            g.tray_double_click,
+            ClickAction::OpenApp,
+            "托盘双击默认打开软件界面"
+        );
+        assert_eq!(
+            g.widget_double_click,
+            ClickAction::OpenApp,
+            "小组件双击默认打开软件界面"
         );
         // 同容器既有默认值一并钉住（手写 Default 容易顺手改坏邻居）
         assert!(g.autostart, "本轮（G2）：「开机自启动」默认改为开");

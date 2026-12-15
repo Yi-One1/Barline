@@ -1216,12 +1216,13 @@ pub struct GeneralConfig {
     /// v1.23.0（G3）：关闭设置窗口时隐藏到托盘 / 退出程序；serde 短字符串 `hide` / `quit`。
     pub close_action: CloseAction,
     pub language: LangSerde,
-    /// v1.19.0（G4 需求 14）：双击空白的三档。
-    /// serde：字符串 `none` / `open_main` / `open_settings`；
-    /// 旧配置的 `double_click_open_settings: bool` 由 `alias` + 自定义 Visitor 接住
-    /// （`true` → 打开主界面，`false` → 无操作）。
-    #[serde(alias = "double_click_open_settings")]
-    pub double_click: DoubleClickAction,
+    /// v2.6.0：托盘单击 / 双击与小组件双击共用 `ClickAction{none,open_app}`。
+    /// 旧 `double_click` / `double_click_open_settings` 由 alias + Visitor 接住：
+    /// 旧 `true` / `open_main` / `open_settings` 统一迁移为 `open_app`，`false` → `none`。
+    pub tray_single_click: ClickAction,
+    pub tray_double_click: ClickAction,
+    #[serde(alias = "double_click", alias = "double_click_open_settings")]
+    pub widget_double_click: ClickAction,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -2260,14 +2261,22 @@ TIMER_CLICK 到点 → 若 pending_click 且未收到第二次 DOWN → 执行�
 
 ---
 
-### 10.9 双击空白/信息区/歌词打开设置（v1.10.0）
+### 10.9 双击空白/信息区/歌词打开软件界面（v1.10.0；v2.6.0 两档）
 
-- 背景：G8-③ 用户能力。双击小组件的「空白区 / 信息区（歌名+歌手）/ 歌词区」打开设置页；封面、四按钮、进度条双击维持既有「零动作」。开关 `general.double_click_open_settings`（默认 true）放设置页「通用」页，是开关控件不是按钮，小组件不新增任何按钮。
+- 背景：G8-③ 用户能力。双击小组件的「空白区 / 信息区（歌名+歌手）/ 歌词区」打开软件界面；封面、四按钮、进度条双击维持既有「零动作」。v2.6.0 起开关为 `general.widget_double_click`，两档 `none` / `open_app`（默认 `open_app`），设置页不显示小字说明。
 - 命中区模型：`HitTarget::None` 现在统一表示「信息区 / 歌词区 / 空白 / 右上角留白」四类非交互区（与 `Button`/`Cover`/`Progress` 并列；v1.19.0 / G4b 删掉了 `Dismiss`）。`on_up` 在 `target == HitTarget::None` 时走空白双击分支。
 - 无定时器双击判定：`Interaction` 持 `last_blank_click: Option<Instant>`；`note_blank_click(now)` 收到空白区 `on_up` 时，与上次间隔 ≤ `limits::DOUBLE_CLICK_MS`(250ms，含端点) 即产生 `WidgetInput::DoubleClickBlank`，否则只更新时间戳。无 `SetTimer`、无实时钟轮询（与 §10.8 的 `TIMER_CLICK` 单击延迟判定并存但互不干扰——空白区永不产生单击动作，故双击与单击不会冲突）。
 - 真实时钟隔离：`on_up(&mut self, layout, now: Instant, x, y)` 注入 `now` 而非读 `Instant::now()`，使判定可在单测里用确定时间戳驱动（杜绝真实时钟带来的 flaky 用例）。
-- 派发与执行：`WidgetInput::DoubleClickBlank` → `App::reduce_input` 第 16 分支调用纯函数 `double_click_effects(&Config)`：开关关 → 空 `Vec`（零动作，且不放任何 Effect）；开关开 → `Effect::OpenSettings(SettingsEntry::Widget)`（v1.19.0 起该 Effect 带入口，用于决定首次打开的落地分区；第二开窗口仍复用同一条执行路径）。
-- 三层测试锁定（防「测试全绿但功能没做」）：① 手势层 interaction.rs 7 条（含 `double_click_produces_no_action`、`reset_forgets_a_half_finished_blank_double_click`、`seeking_blocks_blank_double_click`；v1.19.0 / G4b 删掉了 `double_click_on_dismiss_fires_twice`）；② 派发层 `reduce_input_wires_blank_double_click_through_the_toggle` 源码静态断言（读 `app.rs` 自身，断言 `DoubleClickBlank => double_click_effects` 映射存在且读 `general.double_click`）；③ 执行层 QA 补 `open_settings_effect_is_executed_in_apply`（锁 `Effect::OpenSettings` 在 `apply()` 真打开窗口）。
+- 派发与执行：`WidgetInput::DoubleClickBlank` → `App::reduce_input` 的 `DoubleClickBlank` 分支调用纯函数 `double_click_effects(&Config)`：`none` → 空 `Vec`（零动作，且不放任何 Effect）；`open_app` → `Effect::OpenSettings(SettingsEntry::Widget)`（首次落主界面，进程内恢复上次分区）。
+- 三层测试锁定（防「测试全绿但功能没做」）：① 手势层 interaction.rs 7 条（含 `double_click_produces_no_action`、`reset_forgets_a_half_finished_blank_double_click`、`seeking_blocks_blank_double_click`；v1.19.0 / G4b 删掉了 `double_click_on_dismiss_fires_twice`）；② 派发层 `reduce_input_wires_blank_double_click_through_the_toggle` 源码静态断言（读 `app.rs` 自身，断言 `DoubleClickBlank => double_click_effects` 映射存在且读 `general.widget_double_click`）；③ 执行层 QA 补 `open_settings_effect_is_executed_in_apply`（锁 `Effect::OpenSettings` 在 `apply()` 真打开窗口）。
+
+### 10.10 托盘左键单击 / 双击（v2.6.0）
+
+- `GeneralConfig` 新增 `tray_single_click` / `tray_double_click`，与 `widget_double_click` 共用 `ClickAction{none,open_app}`；默认依次为 `none` / `open_app` / `open_app`。
+- 右键抬起仍弹共用 flyout；左键抬起读 `tray_single_click`，`WM_LBUTTONDBLCLK` 读 `tray_double_click`。
+- 只有「单击 = `open_app` 且双击 = `none`」时，单击要等一个 `GetDoubleClickTime()` 时限（托盘窗口 `TIMER_SINGLE_CLICK`），双击到达就取消；其余组合直接执行，避免默认单击产生延迟。
+- 双击后系统补发的左键抬起由 `tray_suppress_left_up` 吞掉，防止第二次触发单击；下一次左键按下清掉该标记。
+- 「打开软件界面」统一走 `Effect::OpenSettings(SettingsEntry::Widget)`：首次落主界面，进程内由 `last_section` 恢复上次关闭窗口时的分区；`last_section` 只在内存，重启即回主界面。
 
 ---
 
@@ -2912,7 +2921,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 
 ### 13.7 v1.19.0 G1：窗口落地与命名
 
-- **首次打开落主界面**：`Effect::OpenSettings` 带入口 `SettingsEntry`（`Widget` = 双击小组件，`Settings` = 托盘 / 右键菜单 / 第二实例）。窗口未开过时按入口取默认分区：`Widget → group-lyrics`（主界面第一项），`Settings → group-general`（设置页第一项）；已开过且用户停在别的分区时仍以 `last_section` 优先（v1.12.0 契约不变）。HTML 首帧 `section.active` 同步改成 `group-lyrics`，避免闪一下设置页。
+- **首次打开落主界面**：`Effect::OpenSettings` 带入口 `SettingsEntry`（`Widget` = 托盘 / 小组件「打开软件界面」，`Settings` = 托盘右键菜单「设置」/ 第二实例）。窗口未开过时按入口取默认分区：`Widget → group-lyrics`（主界面第一项），`Settings → group-general`（设置页第一项）；已开过且用户停在别的分区时仍以 `last_section` 优先（v1.12.0 契约不变）。HTML 首帧 `section.active` 同步改成 `group-lyrics`，避免闪一下设置页。
 - **中英双名**：`app.name` 中文词条改为「曲栏 Barline」，英文保持「Barline」；标题栏与功能页品牌区共用同一条词条，两处天然同步。
 - **导航顺序**：设置页左栏改为 通用 / 外观 / 快捷键 / 关于；「设置」入口与 `SETTINGS_FIRST_SECTION` 都指向 `group-general`。
 - **文案**：「强调色」行标签改「主题色」（英文 Theme color），只改标签，`ui.accent` 字段与色值不变。

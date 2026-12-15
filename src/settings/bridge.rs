@@ -528,18 +528,20 @@ pub fn apply_set(cfg: &mut Config, path: &str, value: &Value) -> bool {
             cfg.general.close_action = action;
             true
         }
-        // v1.10.0（G8-③）；v1.19.0（G4 需求 14）改为三档字符串。
-        //
-        // 与 `autostart` 不同，这里**没有**外部世界要同步：只影响下一次双击的判定，
-        // 而判定处（`App::reduce_input`）每次都读当前 `cfg`，不在 UI 状态机里存镜像，
-        // 所以写完即生效、无需回滚。脏值一律拒绝（**不静默落到默认**）。
-        "general.double_click" => {
+        // 三个点击行为共用同一套白名单：只接受 `none` / `open_app`，
+        // 旧页面若还发 `open_main` / `open_settings`，`parse` 会归并为
+        // `open_app`，但不会接受布尔或脏值。
+        "general.tray_single_click" | "general.tray_double_click" | "general.widget_double_click" => {
             let Some(s) = value.as_str() else { return false };
-            let Some(action) = crate::config::DoubleClickAction::parse(s) else {
-                crate::log_warn!("设置页请求了未知的双击行为：{s}");
+            let Some(action) = crate::config::ClickAction::parse(s) else {
+                crate::log_warn!("设置页请求了未知的点击行为：{s}");
                 return false;
             };
-            cfg.general.double_click = action;
+            match path {
+                "general.tray_single_click" => cfg.general.tray_single_click = action,
+                "general.tray_double_click" => cfg.general.tray_double_click = action,
+                _ => cfg.general.widget_double_click = action,
+            }
             true
         }
         // v1.19.0（G4b）：「显示小组件」功能整体删除（配置键 `general.widget_hidden`
@@ -1139,33 +1141,46 @@ mod tests {
         assert!(!apply_set(&mut c, "version", &json!(9)));
     }
 
-    /// **v1.10.0 / G8-③；v1.19.0 / G4 需求 14**：双击行为三档必须走白名单，
-    /// 脏值 / 类型不对一律拒绝且**不改配置**（页面注入脚本发 `"true"` 这种
-    /// 旧布尔进来时不许把配置写成"看起来改了其实没改"）。
+    /// **点击行为白名单**：三条路径都只接受 `none` / `open_app`；
+    /// 旧档位 `open_main` / `open_settings` 会被 `parse` 归并为 `open_app`，
+    /// 布尔、数字、null 等错类型一律拒绝且**不改配置**。
     #[test]
-    fn apply_set_double_click_action() {
-        use crate::config::DoubleClickAction as D;
+    fn apply_set_click_actions() {
+        use crate::config::ClickAction as C;
         let mut c = Config::default();
-        assert_eq!(c.general.double_click, D::OpenMain, "默认打开主界面");
+        assert_eq!(c.general.tray_single_click, C::None);
+        assert_eq!(c.general.tray_double_click, C::OpenApp);
+        assert_eq!(c.general.widget_double_click, C::OpenApp);
 
-        assert!(apply_set(&mut c, "general.double_click", &json!("open_settings")));
-        assert_eq!(c.general.double_click, D::OpenSettings, "改档必须真的写进配置");
+        for path in [
+            "general.tray_single_click",
+            "general.tray_double_click",
+            "general.widget_double_click",
+        ] {
+            assert!(apply_set(&mut c, path, &json!("open_app")));
+            assert!(apply_set(&mut c, path, &json!("none")));
+        }
+        assert_eq!(c.general.tray_single_click, C::None);
+        assert_eq!(c.general.tray_double_click, C::None);
+        assert_eq!(c.general.widget_double_click, C::None);
 
-        assert!(apply_set(&mut c, "general.double_click", &json!("none")));
-        assert_eq!(c.general.double_click, D::None);
-
-        assert!(apply_set(&mut c, "general.double_click", &json!("open_main")));
-        assert_eq!(c.general.double_click, D::OpenMain);
+        // 旧档位只读兼容：写入也归并为 open_app
+        assert!(apply_set(
+            &mut c,
+            "general.widget_double_click",
+            &json!("open_settings")
+        ));
+        assert_eq!(c.general.widget_double_click, C::OpenApp);
 
         // 脏值 / 错类型：拒绝且不改配置
         for bad in [json!("yes"), json!(0), json!(1), json!(true), json!(null)] {
             assert!(
-                !apply_set(&mut c, "general.double_click", &bad),
+                !apply_set(&mut c, "general.widget_double_click", &bad),
                 "非合法档位必须被拒绝：{bad}"
             );
             assert_eq!(
-                c.general.double_click,
-                D::OpenMain,
+                c.general.widget_double_click,
+                C::OpenApp,
                 "被拒绝的写入不得改动配置（{bad}）"
             );
         }
@@ -1178,7 +1193,7 @@ mod tests {
     }
 
     /// 本轮（G3）：`general.close_action` 只接受 `hide` / `quit`，
-    /// 脏值与错类型一律拒绝且不改配置（同 `double_click` 的纵深防御口径）。
+    /// 脏值与错类型一律拒绝且不改配置（同 `general.widget_double_click` 的纵深防御口径）。
     #[test]
     fn apply_set_close_action() {
         let mut c = Config::default();

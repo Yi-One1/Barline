@@ -1277,82 +1277,92 @@ mod tests {
 
     // ------------------------------------------------ v1.9.0（G7）黑名单分区
 
-    /// **v1.19.0 / G4 需求 14**：设置页「通用」页的双击行为改成**三档分段选择**。
+    /// **托盘 / 小组件点击行为**：三条设置都是两档分段选择，且**不带小字说明**。
     ///
-    /// v1.10.0 的布尔开关 `#double-click-settings` 已删除（真值只有两档，
-    /// 无法表达「无操作」）。这条契约一次锁死：
-    /// ① 控件是 `class="seg" data-seg="double-click"`，且恰好三个 `data-value`；
-    /// ② `setSegValue` / `bindSeg` 与配置路径 `general.double_click` 逐字符一致
-    ///    （写错一处就是「点了不生效」或「重开又跳回去」，页面上看不出来）；
-    /// ③ 中英词条齐（标签 + 三档）；
-    /// ④ 这一行不许带定时器（页面唯一的 `setTimeout` 是 toast）。
+    /// ① 控件分别为 `tray-single-click` / `tray-double-click` /
+    ///    `widget-double-click`，各恰好两个 `data-value`（`none` / `open_app`）；
+    /// ② `setSegValue` / `bindSeg` 与配置路径逐字符一致；
+    /// ③ 中英词条齐全；旧 `double-click` 三档与 `general.dblclick.*` 不残留；
+    /// ④ 三行都不许带定时器（页面唯一的 `setTimeout` 属于 toast）。
     #[test]
-    fn double_click_row_is_three_state_seg() {
-        let at = INDEX_HTML
-            .find("data-seg=\"double-click\"")
-            .expect("设置页缺少 data-seg=\"double-click\"");
-        let row_start = INDEX_HTML[..at].rfind("<div class=\"row\">").unwrap_or(0);
-        let row_end = INDEX_HTML[at..]
-            .find("<div class=\"row\">")
-            .map(|o| at + o)
-            .unwrap_or(INDEX_HTML.len());
-        let row = &INDEX_HTML[row_start..row_end];
+    fn click_behaviour_rows_are_two_state_segs_without_descriptions() {
+        let rows = [
+            ("tray-single-click", "tray_single_click"),
+            ("tray-double-click", "tray_double_click"),
+            ("widget-double-click", "widget_double_click"),
+        ];
+        for (seg, config) in rows {
+            let needle = format!("data-seg=\"{seg}\"");
+            let at = INDEX_HTML
+                .find(&needle)
+                .unwrap_or_else(|| panic!("设置页缺少 {needle}"));
+            let row_start = INDEX_HTML[..at].rfind("<div class=\"row\">").unwrap_or(0);
+            let next_row = INDEX_HTML[at..].find("<div class=\"row\">").map(|o| at + o);
+            let next_group = INDEX_HTML[at..]
+                .find("<div class=\"group\">")
+                .map(|o| at + o);
+            let row_end = next_row
+                .into_iter()
+                .chain(next_group)
+                .min()
+                .unwrap_or(INDEX_HTML.len());
+            let row = &INDEX_HTML[row_start..row_end];
 
-        // ① 三档按钮值，顺序 = 无操作 / 主界面 / 设置（与 i18n 词条一一对应）
-        for v in ["none", "open_main", "open_settings"] {
+            for v in ["none", "open_app"] {
+                assert!(
+                    row.contains(&format!("data-value=\"{v}\"")),
+                    "{seg} 缺少 data-value=\"{v}\""
+                );
+            }
+            assert_eq!(row.matches("data-value=").count(), 2, "{seg} 只允许两档");
+            assert!(row.contains("class=\"seg\""), "{seg} 必须用分段选择");
             assert!(
-                row.contains(&format!("data-value=\"{v}\"")),
-                "双击三档缺少 data-value=\"{v}\""
+                !row.contains("class=\"desc\""),
+                "{seg} 按需求不得增加小字说明"
+            );
+            assert!(
+                !row.contains("setTimeout") && !row.contains("setInterval"),
+                "{seg} 不得引入定时器"
+            );
+
+            assert!(
+                INDEX_HTML.contains(&format!(
+                    "setSegValue(\"{seg}\", c.general.{config})"
+                )),
+                "render() 必须按配置回填 {seg}"
+            );
+            assert!(
+                INDEX_HTML.contains(&format!(
+                    "bindSeg(\"{seg}\", \"general.{config}\", \"str\")"
+                )),
+                "{seg} 必须用 bindSeg(..., \"str\") 绑定"
             );
         }
-        assert_eq!(
-            row.matches("data-value=").count(),
-            3,
-            "双击只允许三档，多一档就是没人维护的死值"
-        );
-        assert!(row.contains("class=\"seg\""), "双击必须用分段选择，不用开关");
 
-        // ② 回填 / 绑定 / 配置路径三处一致
-        assert!(
-            INDEX_HTML.contains("setSegValue(\"double-click\", c.general.double_click)"),
-            "render() 必须按配置回填双击档位"
-        );
-        assert!(
-            INDEX_HTML.contains("bindSeg(\"double-click\", \"general.double_click\", \"str\")"),
-            "必须用 bindSeg(..., \"str\") 绑定，否则发出去的档位名对不上"
-        );
-        // 旧的布尔开关不许残留（含 id / 配置路径 / 绑定）
+        for key in [
+            "\"general.tray_single_click\"",
+            "\"general.tray_double_click\"",
+            "\"general.widget_double_click\"",
+            "\"general.click.none\"",
+            "\"general.click.open_app\"",
+        ] {
+            assert!(INDEX_HTML.contains(key), "缺点击行为词条 {key}");
+        }
+        assert!(INDEX_HTML.contains("Left-click tray icon"), "缺英文托盘单击标签");
+        assert!(INDEX_HTML.contains("Double-click tray icon"), "缺英文托盘双击标签");
+        assert!(INDEX_HTML.contains("Double-click the widget"), "缺英文小组件双击标签");
+        assert!(INDEX_HTML.contains("Open app"), "缺英文「打开软件界面」词条");
+
         for dead in [
-            "double-click-settings",
-            "general.double_click_open_settings",
+            "data-seg=\"double-click\"",
+            "general.dblclick",
+            "general.double_click",
         ] {
             assert!(
                 !INDEX_HTML.contains(dead),
-                "{dead} 已随三档改造删除，不许残留在页面里"
+                "{dead} 已随本次改造删除，不许残留在页面里"
             );
         }
-
-        // ③ 中英词条
-        for key in [
-            "\"general.dblclick\"",
-            "\"general.dblclick.none\"",
-            "\"general.dblclick.main\"",
-            "\"general.dblclick.settings\"",
-            "\"general.dblclick.desc\"",
-        ] {
-            assert!(INDEX_HTML.contains(key), "缺双击词条 {key}");
-        }
-        assert!(
-            INDEX_HTML.contains("Double-click the widget"),
-            "缺英文标签词条"
-        );
-        assert!(INDEX_HTML.contains("Open main page"), "缺英文「打开主界面」词条");
-
-        // ④ 无定时器
-        assert!(
-            !row.contains("setTimeout") && !row.contains("setInterval"),
-            "这一行不得引入定时器（页面唯一的 setTimeout 属于 toast）"
-        );
     }
 
     /// **v1.19.0 / G4 需求 12 + 13**：通用页「启动时最小化」在位，

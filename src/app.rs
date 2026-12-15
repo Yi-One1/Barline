@@ -5,7 +5,7 @@
 //!
 //! ## 处理范围（v1.8.1 / G6 清理后）
 //!
-//! `reduce()` 覆盖 `AppEvent` **全部 16 个变体**，没有兜底臂（见 `event.rs` 顶部的
+//! `reduce()` 覆盖 `AppEvent` **全部 15 个变体**，没有兜底臂（见 `event.rs` 顶部的
 //! 说明）：新增变体时编译器会直接报「未覆盖的模式」，不会静默吞成一条 debug 日志。
 //!
 //! 「Explorer 重启 / 显示配置变化 / 第二实例」这三类过去靠事件变体驱动的路径，
@@ -27,7 +27,7 @@ use std::time::Instant;
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+    GetDoubleClickTime, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetWindowLongPtrW, KillTimer, MessageBoxW, PostMessageW, PostQuitMessage,
@@ -37,8 +37,7 @@ use windows::Win32::Foundation::POINT;
 
 use crate::config::{CloseAction, Config};
 use crate::event::{
-    AppEvent, Effect, LyricRequest, MediaCommand, SettingsEntry, TrayCommand, UpdateEvent,
-    WidgetInput,
+    AppEvent, Effect, LyricRequest, MediaCommand, SettingsEntry, UpdateEvent, WidgetInput,
 };
 use crate::i18n::{self, Lang};
 use crate::lyric::service::LyricService;
@@ -252,6 +251,8 @@ pub struct App {
     widget: Option<TaskbarHost>,
     /// 托盘图标（T14）。`None` 表示创建失败（不影响小组件）
     tray: Option<crate::ui::tray::Tray>,
+    /// 托盘双击后紧跟的那条左键抬起要吞掉，避免把单击动作再排一次。
+    tray_suppress_left_up: bool,
     /// 全局快捷键（T15）
     hotkeys: crate::hotkey::Hotkeys,
     /// 设置页（T13）
@@ -577,6 +578,7 @@ impl App {
             msg_hwnd,
             widget,
             tray: None,
+            tray_suppress_left_up: false,
             hotkeys: crate::hotkey::Hotkeys::default(),
             settings: crate::settings::SettingsService::new(),
             hinstance,
@@ -1307,12 +1309,15 @@ impl App {
 
     /// 托盘图标的回调消息（`WM_BARLINE_TRAY`）。
     ///
-    /// 右键抬起 → 弹菜单；左键双击 → 打开设置（PRD P0-12）。
+    /// 右键抬起 → 弹菜单；左键单击 / 双击 → 按「通用」里的两个托盘设置执行。
+    /// 默认单击无操作、双击打开软件界面。
     pub fn on_tray_message(&mut self, lparam: LPARAM) -> Option<LRESULT> {
         if crate::ui::tray::mouse_event_of(lparam) == 0 {
             return Some(LRESULT(0));
         }
         if crate::ui::tray::is_right_up(lparam) {
+            // 右键优先：取消尚未触发的单击，避免菜单弹出后又冒出窗口。
+            self.cancel_tray_single_click_timer();
             // v1.20.0（G5）：托盘右键与小组件共用**同一套自绘菜单**（逐项一致），
             // 唯一差别是弹出锚点——这里取托盘图标上的光标位置。
             let mut pt = POINT::default();
@@ -1321,11 +1326,66 @@ impl App {
             crate::log_info!("托盘回调：右键抬起，弹菜单 @ ({},{})", pt.x, pt.y);
             self.show_menu_at((pt.x, pt.y), menu::MenuOrigin::Tray);
         } else if crate::ui::tray::is_double_click(lparam) {
-            crate::log_info!("托盘图标双击 → 打开设置");
-            let effects = self.reduce(AppEvent::TrayCommand(TrayCommand::OpenSettings));
+            // 双击后系统还会补一条左键抬起；先置位，避免它又触发单击动作。
+            self.tray_suppress_left_up = true;
+            self.cancel_tray_single_click_timer();
+            crate::log_info!("托盘图标双击 → 打开软件界面");
+            let effects = tray_double_click_effects(&self.config);
             self.apply(effects);
+        } else if crate::ui::tray::is_left_down(lparam) {
+            // 新的一轮点击开始，上一轮双击留下的“吞抬起”标记失效。
+            self.tray_suppress_left_up = false;
+        } else if crate::ui::tray::is_left_up(lparam) {
+            if self.tray_suppress_left_up {
+                self.tray_suppress_left_up = false;
+            } else if self.config.general.tray_single_click != crate::config::ClickAction::None {
+                // 只有「单击打开 + 双击无操作」需要等系统双击时限，才能区分
+                // 用户到底是要单击还是双击；其余组合直接执行，避免单击延迟。
+                if tray_single_click_should_defer(&self.config) {
+                    self.start_tray_single_click_timer();
+                } else {
+                    crate::log_info!("托盘图标单击 → 打开软件界面");
+                    let effects = tray_single_click_effects(&self.config);
+                    self.apply(effects);
+                }
+            }
         }
         Some(LRESULT(0))
+    }
+
+    /// 托盘单击定时器到点：确认不是双击后执行单击动作。
+    pub fn on_tray_single_click_timeout(&mut self) {
+        self.cancel_tray_single_click_timer();
+        let effects = tray_single_click_effects(&self.config);
+        self.apply(effects);
+    }
+
+    /// 在托盘窗口上挂一次性单击判定定时器（系统双击时限）。
+    fn start_tray_single_click_timer(&self) {
+        let Some(t) = self.tray.as_ref() else {
+            return;
+        };
+        // SAFETY: 纯查询，返回系统当前双击时限（毫秒）。
+        let ms = unsafe { GetDoubleClickTime() }.max(1);
+        // SAFETY: tray.hwnd() 在 Tray 生命周期内有效；定时器由 tray_proc 消费。
+        unsafe {
+            let _ = SetTimer(
+                Some(t.hwnd()),
+                crate::ui::tray::TIMER_SINGLE_CLICK,
+                ms,
+                None,
+            );
+        }
+    }
+
+    /// 取消托盘单击判定定时器（幂等）。
+    fn cancel_tray_single_click_timer(&self) {
+        if let Some(t) = self.tray.as_ref() {
+            // SAFETY: 与 SetTimer 配对；窗口销毁时系统也会自动清理。
+            unsafe {
+                let _ = KillTimer(Some(t.hwnd()), crate::ui::tray::TIMER_SINGLE_CLICK);
+            }
+        }
     }
 
     /// 第二个实例请求唤起：打开（或前置）设置页。
@@ -1803,13 +1863,6 @@ impl App {
             // 但托盘已无「恢复当前应用」入口，UI 侧不再保存这份状态。
             AppEvent::IgnoredSession(_) => Vec::new(),
             AppEvent::Hotkey(action) => self.reduce_hotkey(action),
-            AppEvent::TrayCommand(cmd) => match cmd {
-                // v1.20.0（G5）：只剩托盘左键双击。菜单项（主界面 / 设置 / 退出）
-                // 现在都从共用菜单的 `WM_BARLINE_MENU_DONE` 走 `apply_menu_command`。
-                TrayCommand::OpenSettings => {
-                    vec![Effect::OpenSettingsAt(SettingsEntry::Settings)]
-                }
-            },
             // ---------------- 歌词（T2 → T0） ----------------
             AppEvent::LyricLoading { track_id } => {
                 // 代次不符 = 用户已经切走了，丢弃（避免旧歌词覆盖新歌）
@@ -2988,17 +3041,14 @@ impl App {
                 self.commit_config()
             }
             WidgetInput::DoubleClickBlank => {
-                // v1.10.0 / G8-③；v1.19.0 / G4 需求 14：双击行为三档可选。
-                // 选「无操作」时**零动作**（不发 Redraw、不写配置、不建窗口）。
+                // 双击小组件的开关只在 App 侧读一次；选「无操作」时零动作。
                 let effects = double_click_effects(&self.config);
                 if effects.is_empty() {
-                    crate::log_debug!(
-                        "双击空白区：general.double_click=none，零动作"
-                    );
+                    crate::log_debug!("双击空白区：general.widget_double_click=none，零动作");
                 } else {
                     crate::log_info!(
-                        "双击空白区 → 打开窗口（general.double_click={}）",
-                        self.config.general.double_click.as_str()
+                        "双击空白区 → 打开软件界面（general.widget_double_click={}）",
+                        self.config.general.widget_double_click.as_str()
                     );
                 }
                 effects
@@ -4024,30 +4074,44 @@ fn displayed_session_hit(index: &MediaIndex, playing: &NowPlaying) -> bool {
     !s.aumid.is_empty() && index.is_filtered(&s.process_name, &s.aumid)
 }
 
-/// **G8-③ / v1.19.0 G4 需求 14：双击小组件要做的事**（纯函数，可单测）。
-///
-/// 三档由 [`crate::config::GeneralConfig::double_click`] 决定：
-/// - `None` → 返回空 `Vec` = **零动作**（连 `Redraw` 都不给：v1.9.3 及以前的双击
-///   空白是完全无声的，选「无操作」就得逐字节回到那个状态）；
-/// - `OpenMain` → 打开窗口并落在**主界面第一项**（`SettingsEntry::Widget`）；
-/// - `OpenSettings` → 打开窗口并落在**设置页第一项**（`SettingsEntry::Settings`）。
-///
-/// 两种打开都复用**唯一**的「打开设置」副作用 `Effect::OpenSettings(...)`：
-/// 它的执行点（`App::apply`）已经包含两件必须共享的语义——
-/// ① 设置窗口已开着时只前置 + 抢前台（不建第二个窗口）；
-/// ② 首次打开的落点按入口决定（`last_section` 优先，其次才是入口默认）。
-/// 另立一个 "OpenSettingsFromDoubleClick" 会把这两条复制一份，早晚分叉。
-///
-/// 抽成纯函数是为了可单测：`App` 需要真实 Win32 句柄、无法在单测里构造，
-/// 而「无操作就是零动作」这条恰恰是用户能立刻感知的契约
-/// （`double_click_action_truth_table` 直接盯它）。
-fn double_click_effects(config: &Config) -> Vec<Effect> {
-    use crate::config::DoubleClickAction as D;
-    match config.general.double_click {
-        D::None => Vec::new(),
-        D::OpenMain => vec![Effect::OpenSettings(SettingsEntry::Widget)],
-        D::OpenSettings => vec![Effect::OpenSettings(SettingsEntry::Settings)],
+/// 「打开软件界面」统一落到 [`SettingsEntry::Widget`]：首次打开落主界面，
+/// 进程内已打开过则沿用 `last_section`（关窗前的页面）。重启后 `last_section`
+/// 为空，因此自然回到主界面。
+fn click_effects(action: crate::config::ClickAction) -> Vec<Effect> {
+    use crate::config::ClickAction as C;
+    match action {
+        C::None => Vec::new(),
+        C::OpenApp => vec![Effect::OpenSettings(SettingsEntry::Widget)],
     }
+}
+
+/// **双击小组件要做的事**（纯函数，可单测）。
+///
+/// 由 [`crate::config::GeneralConfig::widget_double_click`] 决定：
+/// `None` → 空 `Vec`（零动作）；`OpenApp` → 打开软件界面并恢复上次页面。
+fn double_click_effects(config: &Config) -> Vec<Effect> {
+    click_effects(config.general.widget_double_click)
+}
+
+/// 托盘左键单击要做的事。
+fn tray_single_click_effects(config: &Config) -> Vec<Effect> {
+    click_effects(config.general.tray_single_click)
+}
+
+/// 托盘左键双击要做的事。
+fn tray_double_click_effects(config: &Config) -> Vec<Effect> {
+    click_effects(config.general.tray_double_click)
+}
+
+/// 托盘单击是否需要等一个系统双击时限。
+///
+/// 只有「单击 = 打开软件界面」且「双击 = 无操作」时才有歧义：立即执行会让
+/// 双击也打开。其余组合要么单击无动作，要么双击也是同一个打开动作，直接执行
+/// 不会产生可见错误，还能避免单击延迟。
+fn tray_single_click_should_defer(config: &Config) -> bool {
+    use crate::config::ClickAction as C;
+    config.general.tray_single_click == C::OpenApp
+        && config.general.tray_double_click == C::None
 }
 
 /// 交互态（悬停目标 / 按下目标）变化是否**必须**补一帧重绘。
@@ -4503,7 +4567,11 @@ mod tests {
         let start = src
             .find("pub fn on_tray_message(&mut self, lparam: LPARAM)")
             .expect("必须有托盘回调入口");
-        let body: String = src[start..].chars().take(700).collect();
+        let end = src[start..]
+            .find("/// 第二个实例请求唤起")
+            .map(|i| start + i)
+            .unwrap_or(src.len());
+        let body = &src[start..end];
         assert!(
             body.contains("show_menu_at") && body.contains("MenuOrigin::Tray"),
             "托盘右键必须弹共用的自绘菜单"
@@ -4511,6 +4579,20 @@ mod tests {
         assert!(
             !body.contains("t.show_menu("),
             "不许回到系统原生 TrackPopupMenuEx 链路"
+        );
+        assert!(
+            body.contains("tray_single_click_effects(&self.config)")
+                && body.contains("tray_double_click_effects(&self.config)"),
+            "托盘单击 / 双击必须读取各自的配置项"
+        );
+        assert!(
+            body.contains("tray_single_click_should_defer(&self.config)")
+                && body.contains("start_tray_single_click_timer"),
+            "单击打开 + 双击无操作时必须延迟判定，避免双击误触"
+        );
+        assert!(
+            !body.contains("TrayCommand::OpenSettings"),
+            "托盘双击不得再强制打开设置页"
         );
 
         let apply = src
@@ -4683,15 +4765,12 @@ mod tests {
         assert!(!displayed_session_hit(&empty, &playing));
     }
 
-    /// **G8-③（v1.10.0）/ v1.19.0 G4**：空白 / 信息区 / 歌词区双击 → 打开窗口（默认主界面）。
+    /// **左键双击小组件**默认打开软件界面，首次落主界面。
     ///
-    /// 断言的是"**恰好**一个 `Effect::OpenSettings(Widget)`"：多一个 `Redraw` 之类的
-    /// 副作用都算偏离（双击空白在 v1.9.3 是完全无声的，新功能不该顺带引入
-    /// 额外的重绘 / 配置写盘）。
-    ///
-    /// 入口必须是 `Widget`——它决定首次打开的落点是**主界面**（需求 1 / 需求 14 默认值）。
+    /// 断言"恰好"一个 `Effect::OpenSettings(Widget)`：多一个 `Redraw` 之类的
+    /// 副作用都算偏离。
     #[test]
-    fn blank_double_click_opens_main_page_by_default() {
+    fn widget_double_click_opens_app_by_default() {
         let cfg = Config::default();
         let effects = double_click_effects(&cfg);
         assert!(
@@ -4699,41 +4778,64 @@ mod tests {
                 effects.as_slice(),
                 [Effect::OpenSettings(SettingsEntry::Widget)]
             ),
-            "默认配置下空白双击必须恰好产生 OpenSettings(Widget)：{effects:?}"
+            "默认配置下小组件双击必须恰好产生 OpenSettings(Widget)：{effects:?}"
         );
     }
 
-    /// **v1.19.0 / G4 需求 14**：三档真值表。
+    /// **点击行为真值表**：托盘双击与小组件双击都只有两档。
     ///
-    /// - `None` → 零动作（与 v1.9.3 逐字节一致）；
-    /// - `OpenMain` → `SettingsEntry::Widget`（首次落主界面）；
-    /// - `OpenSettings` → `SettingsEntry::Settings`（首次落设置页第一项）。
-    ///
-    /// 鉴别力：把 `double_click_effects` 里任一分支写反（例如 OpenSettings 也返回
-    /// `Widget`），本用例立刻红；把它改成恒空，`..._by_default` 变红。
+    /// `None` → 零动作；`OpenApp` → `SettingsEntry::Widget`（首次落主界面，
+    /// 进程内恢复 `last_section`）。
     #[test]
-    fn double_click_action_truth_table() {
-        use crate::config::DoubleClickAction as D;
-        for (action, want) in [
-            (D::None, None),
-            (D::OpenMain, Some(SettingsEntry::Widget)),
-            (D::OpenSettings, Some(SettingsEntry::Settings)),
-        ] {
+    fn click_action_truth_table_for_tray_and_widget() {
+        use crate::config::ClickAction as C;
+        for action in [C::None, C::OpenApp] {
             let mut cfg = Config::default();
-            cfg.general.double_click = action;
+            cfg.general.widget_double_click = action;
+            cfg.general.tray_double_click = action;
             let effects = double_click_effects(&cfg);
-            match want {
-                None => assert!(
-                    effects.is_empty(),
-                    "double_click=none 必须是零动作：{effects:?}"
-                ),
-                Some(entry) => assert!(
-                    matches!(effects.as_slice(), [Effect::OpenSettings(e)] if *e == entry),
-                    "double_click={} 必须产生 OpenSettings({entry:?})：{effects:?}",
-                    action.as_str()
-                ),
+            let tray = tray_double_click_effects(&cfg);
+            if action == C::None {
+                assert!(effects.is_empty(), "小组件双击 none 必须零动作：{effects:?}");
+                assert!(tray.is_empty(), "托盘双击 none 必须零动作：{tray:?}");
+            } else {
+                for (name, effects) in [("小组件", effects), ("托盘", tray)] {
+                    assert!(
+                        matches!(
+                            effects.as_slice(),
+                            [Effect::OpenSettings(SettingsEntry::Widget)]
+                        ),
+                        "{name}双击 open_app 必须产生 OpenSettings(Widget)：{effects:?}"
+                    );
+                }
             }
         }
+    }
+
+    /// 托盘单击默认无操作；只有「单击打开 + 双击无操作」才需要延迟判定。
+    #[test]
+    fn tray_single_click_defaults_off_and_defers_only_when_needed() {
+        use crate::config::ClickAction as C;
+        let mut cfg = Config::default();
+        assert_eq!(cfg.general.tray_single_click, C::None);
+        assert!(!tray_single_click_should_defer(&cfg));
+
+        cfg.general.tray_single_click = C::OpenApp;
+        cfg.general.tray_double_click = C::OpenApp;
+        assert!(
+            !tray_single_click_should_defer(&cfg),
+            "双击也会打开时无须延迟单击"
+        );
+
+        cfg.general.tray_double_click = C::None;
+        assert!(
+            tray_single_click_should_defer(&cfg),
+            "双击无操作时必须等双击时限，避免双击误触单击"
+        );
+        assert!(matches!(
+            tray_single_click_effects(&cfg).as_slice(),
+            [Effect::OpenSettings(SettingsEntry::Widget)]
+        ));
     }
 
     /// **G8-③ 接线静态断言**：`reduce_input` 的 `DoubleClickBlank` 臂**必须**
