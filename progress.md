@@ -52,7 +52,7 @@
 - 本地 `dist\` 文件名：`曲栏Barline-v2.5.1-x64-setup.exe` / `曲栏Barline-v2.5.1-x64-portable.zip`；上传 GitHub 后中文前缀被过滤为上面的资产名。
 - GitHub Release 资产 digest 已核对，与本地 SHA-256 一致（小写形式）。
 - setup 的 FileVersion / ProductVersion 均为 `2.5.1`；zip 根目录仍是三文件，`README.txt` 首行为 v2.5.1。
-- 发布材料：`dist\RELEASE-NOTES-v2.5.1.md`；清理材料：`dist\CLEANUP-MANIFEST-v2.5.1.txt`；v2.5.0 的安装包与一次性旧名包已移入 `dist\历史版本\`。
+- 发布材料：`dist\RELEASE-NOTES-v2.5.1.md`；清理材料：`dist\CLEANUP-MANIFEST-v2.5.1.txt` / `dist\CLEANUP-REPORT-v2.5.1.txt`；v2.5.0 的安装包与一次性旧名包已移入 `dist\历史版本\`。
 - **已发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.5.1>（2026-12-15，非 Draft、非 Pre-release；两个资产已上传）。
 
 ### 1.5 历史版本
@@ -132,7 +132,7 @@
 - [x] 用户验收：2026-12-15 回复「没问题」（代码契约、包版本、静默安装行为均通过）。
 - [x] 仓库体检：123 个跟踪文件，未发现本机绝对路径、账号或密钥；截图与文档无个人敏感信息。
 - [x] 验收后收尾：复制到 `dist\`、推送 `main`（`037a203..cc59471`）、tag `v2.5.1`（指向 `cc59471`）、Release 上传两个资产并核对 digest。
-- [ ] 清理文件：清单已生成 `dist\CLEANUP-MANIFEST-v2.5.1.txt`（2,623,702 字节），等待用户确认后删除。
+- [x] 清理文件：按确认清单删除 34 项，共 2,623,702 字节；报告 `dist\CLEANUP-REPORT-v2.5.1.txt`，`target\release\`、当前包与 `dist\` 全部保留。
 
 ### 3.2 上一版收尾（v2.5.0，已完成）
 
