@@ -1,7 +1,7 @@
-﻿; 曲栏 Barline 安装脚本（v2.5.0 / 卸载询问保留配置与数据）
+﻿; 曲栏 Barline 安装脚本（v2.5.1 / 卸载询问保留配置与数据）
 ;
 ; 由 scripts/build.ps1 -Task package 调用：
-;   makensis /DVERSION=2.5.0 /DARCH=x64 barline.nsi
+;   makensis /DVERSION=2.5.1 /DARCH=x64 barline.nsi
 ;
 ; 设计约束：
 ;   * per-user 安装到 %LOCALAPPDATA%\Programs\Barline，不需要管理员权限。
@@ -9,7 +9,7 @@
 ;     「安装版 / 便携版」，自动更新只对安装版生效。
 ;   * 安装最后一步可选「创建桌面快捷方式」，默认勾选，名字为「曲栏Barline」。
 ;   * 静默安装（/S）成功后由 .onInstSuccess 拉起新版本，旧进程此时已退出。
-;   * 安装前 taskkill 旧进程，避免覆盖正在运行的 exe 失败。
+;   * 安装前用 nsExec 静默结束旧进程，避免 taskkill 弹出控制台窗口。
 
 Unicode true
 RequestExecutionLevel user
@@ -20,7 +20,7 @@ SetCompressor /SOLID lzma
 !include "LogicLib.nsh"
 
 !ifndef VERSION
-    !define VERSION "2.5.0"
+    !define VERSION "2.5.1"
 !endif
 !ifndef ARCH
     !define ARCH "x64"
@@ -67,7 +67,9 @@ Page custom DesktopShortcutPage DesktopShortcutLeave
 Function .onInit
     SetShellVarContext current
     ; 覆盖安装前先结束旧进程；没在运行也继续。
-    ExecWait '"$SYSDIR\taskkill.exe" /F /IM barline.exe'
+    ; 必须用 nsExec：ExecWait 调 taskkill 会闪一个控制台窗口，破坏静默更新。
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM barline.exe'
+    Pop $0
 FunctionEnd
 
 Function .onInstSuccess
@@ -129,7 +131,9 @@ Section "Install"
 SectionEnd
 
 Section "Uninstall"
-    ExecWait '"$SYSDIR\taskkill.exe" /F /IM barline.exe'
+    ; 卸载同样走 nsExec，避免 taskkill 控制台窗口。
+    nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM barline.exe'
+    Pop $0
 
     ; v1.19.0（需求 9）：数据目录默认就是 `$INSTDIR\data`（缓存 / 日志 / WebView2）。
     ; v2.0.0（G2）：`config.json` 也搬到 `$INSTDIR`，所以两样一起问一次。

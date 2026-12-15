@@ -2,6 +2,18 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)。完整历史版本与发布资产见 [GitHub Releases](https://github.com/Yi-One1/Barline/releases)。
 
+## [v2.5.1] - 2026-12-15
+
+### 修复
+
+- 自动更新静默安装时不再弹出控制台窗口：NSIS 安装与卸载里的 `taskkill` 从 `ExecWait` 改为 `nsExec::Exec`，由插件隐藏控制台；Rust 启动 setup 仍使用 `CREATE_NO_WINDOW`。
+
+### 验证
+
+- `-Task test`：884 passed / 0 failed / 1 ignored。
+- `-Task clippy`：0 警告。
+- `-Task package`：NSIS 编译通过，setup FileVersion / ProductVersion 为 2.5.1。
+
 ## [v2.5.0] - 2026-12-15
 
 ### 变更

@@ -435,6 +435,14 @@ mod tests {
         assert!(nsi.contains("VIAddVersionKey \"FileVersion\" \"${VERSION}\""));
         assert!(nsi.contains("VIAddVersionKey \"ProductVersion\" \"${VERSION}\""));
         assert!(nsi.contains("/IM barline.exe"));
+        assert!(
+            nsi.contains(r#"nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM barline.exe'"#),
+            "taskkill 必须走 nsExec，避免静默更新时弹出控制台窗口"
+        );
+        assert!(
+            !nsi.contains(r#"ExecWait '"$SYSDIR\taskkill.exe" /F /IM barline.exe'"#),
+            "ExecWait 调 taskkill 会闪控制台窗口"
+        );
         assert!(nsi.contains("IfSilent 0 +2"));
         assert!(nsi.contains("Exec '\"$INSTDIR\\barline.exe\"'"));
         // v1.17.0：最后一步可选创建桌面快捷方式，默认勾选，名字为中英文名。
