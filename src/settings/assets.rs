@@ -427,9 +427,11 @@ mod tests {
         assert!(nsi.contains("Software\\Barline"));
         assert!(nsi.contains("InstallDir"));
         assert!(nsi.contains("RequestExecutionLevel user"));
-        assert!(nsi.contains("Barline-v${VERSION}-setup.exe"));
-        // 发布包文件名必须带中英文名
-        assert!(nsi.contains("曲栏Barline-v${VERSION}-setup.exe"));
+        assert!(nsi.contains("!ifndef ARCH"));
+        assert!(nsi.contains("!define ARCH \"x64\""));
+        assert!(nsi.contains("Barline-v${VERSION}-${ARCH}-setup.exe"));
+        // 发布包文件名必须带中英文名与架构
+        assert!(nsi.contains("曲栏Barline-v${VERSION}-${ARCH}-setup.exe"));
         assert!(nsi.contains("VIAddVersionKey \"FileVersion\" \"${VERSION}\""));
         assert!(nsi.contains("VIAddVersionKey \"ProductVersion\" \"${VERSION}\""));
         assert!(nsi.contains("/IM barline.exe"));
@@ -465,6 +467,34 @@ mod tests {
         // NSIS 3 需要 UTF-8 BOM 才能正确读中文。
         let raw = include_bytes!("../../installer/barline.nsi");
         assert!(raw.starts_with(&[0xEF, 0xBB, 0xBF]), "barline.nsi 缺少 UTF-8 BOM");
+    }
+
+    /// v2.5.0：打包链输出带架构的 setup 与根目录三文件的便携 zip。
+    #[test]
+    fn package_names_and_portable_zip_contract() {
+        let nsi = include_str!("../../installer/barline.nsi");
+        assert!(nsi.contains("曲栏Barline-v${VERSION}-${ARCH}-setup.exe"));
+        assert!(!nsi.contains("曲栏Barline-v${VERSION}-setup.exe"));
+
+        let build = include_str!("../../scripts/build.ps1");
+        assert!(build.contains("$arch = 'x64'"));
+        assert!(build.contains("\"/DARCH=$arch\""));
+        assert!(build.contains("曲栏Barline-v${version}-${arch}-setup.exe"));
+        assert!(build.contains("曲栏Barline-v${version}-${arch}-portable.zip"));
+        assert!(!build.contains("曲栏Barline-v${version}-setup.exe"));
+        assert!(build.contains("portable-README.txt"));
+        assert!(build.contains("Compress-Archive"));
+        assert!(build.contains("Expand-Archive"));
+        assert!(build.contains("@('barline.exe', 'LICENSE.txt', 'README.txt')"));
+        assert!(build.contains("target\\portable"));
+
+        let readme = include_str!("../../installer/portable-README.txt");
+        assert!(readme.contains("{{VERSION}}"));
+        assert!(readme.contains("barline.exe"));
+        assert!(readme.contains("LICENSE.txt"));
+        assert!(readme.contains("SmartScreen"));
+        assert!(readme.contains("config.json"));
+        assert!(readme.contains("自动替换"));
     }
 
     /// 取 `[package]` 段的 `version`（不碰依赖里的 `version = ...`）。

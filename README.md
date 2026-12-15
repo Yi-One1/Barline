@@ -15,10 +15,10 @@
 
 ## 下载
 
-最新版本：[v2.4.0](https://github.com/Yi-One1/Barline/releases/tag/v2.4.0) · [全部版本](https://github.com/Yi-One1/Barline/releases)
+最新版本：[v2.5.0](https://github.com/Yi-One1/Barline/releases/tag/v2.5.0) · [全部版本](https://github.com/Yi-One1/Barline/releases)
 
-- **安装版（推荐）**：`Barline-v2.4.0-setup.exe`。按用户安装，无需管理员；带开始菜单、卸载项和可选桌面快捷方式，支持在「设置 → 关于」里检查更新并一键升级。
-- **便携版**：`Barline-v2.4.0-portable.exe`。双击即用，不写安装/卸载注册表项；开机自启默认开启，会在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入一项，可在设置中关闭。发现新版本只打开发布页，不自动替换。
+- **安装版（推荐）**：`Barline-v2.5.0-x64-setup.exe`。按用户安装，无需管理员；带开始菜单、卸载项和可选桌面快捷方式，支持在「设置 → 关于」里检查更新并一键升级。
+- **便携版**：`Barline-v2.5.0-x64-portable.zip`。解压后双击 `barline.exe` 即用，不写安装/卸载注册表项；压缩包根目录含 `barline.exe`、`README.txt`、`LICENSE.txt`。开机自启默认开启，会在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入一项，可在设置中关闭。发现新版本只打开发布页，不自动替换。
 - v2.3.0 起不再附 `Barline_v<版本>_setup.exe` 旧版兼容别名；停留在 v2.0.0 及更早的安装版需手动下载一次，之后可继续自动更新。
 
 ## 界面
@@ -84,7 +84,7 @@
 
 - 安装版为 per-user 安装，不需要管理员权限；安装最后一步可创建桌面快捷方式。
 - 便携版不写注册表；配置、数据、日志、歌词下载和更新包默认都在 exe 同级，C 盘不产生日志与更新包堆积。
-- v2.0.0 起配置格式为 v3，v2.4.0 / v2.3.x / v2.2.x / v2.1.0 可直接覆盖升级，无需迁移。
+- v2.0.0 起配置格式为 v3，v2.5.0 / v2.4.x / v2.3.x / v2.2.x / v2.1.0 可直接覆盖升级，无需迁移。
 - 从 v1.x 升级会自动迁移配置和歌词目录；**不建议降级到 v1.23.0 或更早**，旧版本读不懂 v3 的歌词目录格式。
 - 自动更新仅对安装版生效；更新包经 GitHub Release digest 校验后才执行。
 
@@ -126,8 +126,9 @@ pwsh -NoProfile -File scripts\build.ps1 -Task package    # release + NSIS 安装
 产物：
 
 - `target\release\barline.exe`：单文件便携程序。
-- `target\nsis\曲栏Barline-v<版本>-setup.exe`：安装包。
-- 面向用户的发布包在 `dist\`（已忽略）：`曲栏Barline-v<版本>-setup.exe` / `-portable.exe`；上传 GitHub 后中文前缀会被过滤为 `Barline-v<版本>-setup.exe` / `-portable.exe`。
+- `target\nsis\曲栏Barline-v<版本>-x64-setup.exe`：安装包。
+- `target\nsis\曲栏Barline-v<版本>-x64-portable.zip`：便携版 zip，根目录为 `barline.exe` / `README.txt` / `LICENSE.txt`。
+- 面向用户的发布包在 `dist\`（已忽略）：`曲栏Barline-v<版本>-x64-setup.exe` / `曲栏Barline-v<版本>-x64-portable.zip`；上传 GitHub 后中文前缀会被过滤为 `Barline-v<版本>-x64-setup.exe` / `Barline-v<版本>-x64-portable.zip`。
 
 ## 目录结构
 

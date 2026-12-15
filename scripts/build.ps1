@@ -175,6 +175,7 @@ if ($Task -eq 'package') {
         Select-Object -First 1
     if (-not $versionLine) { throw '无法从 Cargo.toml 解析版本号' }
     $version = $versionLine.Matches[0].Groups[1].Value
+    $arch = 'x64'
 
     Write-Step "cargo build --profile release"
     & cargo build --profile release
@@ -196,18 +197,47 @@ if ($Task -eq 'package') {
 
     Push-Location (Split-Path $nsi)
     try {
-        & $makensis '/V2' "/DVERSION=$version" (Split-Path $nsi -Leaf)
+        & $makensis '/V2' "/DVERSION=$version" "/DARCH=$arch" (Split-Path $nsi -Leaf)
         if ($LASTEXITCODE -ne 0) { throw "makensis 失败，退出码 $LASTEXITCODE" }
     } finally {
         Pop-Location
     }
 
-    $setup = Join-Path $outDir "曲栏Barline-v${version}-setup.exe"
+    $setup = Join-Path $outDir "曲栏Barline-v${version}-${arch}-setup.exe"
     if (-not (Test-Path $setup)) { throw "安装包未生成：$setup" }
     # 不再生成本地 .sha256：发布校验统一用 GitHub Release 资产自带的 digest
     # （sha256:<hex>），少一个文件就少一处会过期的副本。
     $sizeMb = [math]::Round((Get-Item $setup).Length / 1MB, 2)
     Write-Ok "安装包：$setup（$sizeMb MB）"
+
+    # 便携版 zip：根目录只放 barline.exe / README.txt / LICENSE.txt，不套文件夹。
+    $portableStage = Join-Path $root 'target\portable'
+    if (Test-Path $portableStage) { Remove-Item -LiteralPath $portableStage -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $portableStage | Out-Null
+    Copy-Item -LiteralPath $exe -Destination (Join-Path $portableStage 'barline.exe') -Force
+    Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination (Join-Path $portableStage 'LICENSE.txt') -Force
+    $readmeTemplate = Join-Path $root 'installer\portable-README.txt'
+    if (-not (Test-Path $readmeTemplate)) { throw "缺少便携版 README 模板：$readmeTemplate" }
+    $readmeText = (Get-Content -LiteralPath $readmeTemplate -Raw).Replace('{{VERSION}}', $version)
+    Set-Content -LiteralPath (Join-Path $portableStage 'README.txt') -Value $readmeText -Encoding utf8
+
+    $portableZip = Join-Path $outDir "曲栏Barline-v${version}-${arch}-portable.zip"
+    Compress-Archive -Path (Join-Path $portableStage '*') -DestinationPath $portableZip -CompressionLevel Optimal -Force
+
+    $checkDir = Join-Path $root 'target\portable-check'
+    if (Test-Path $checkDir) { Remove-Item -LiteralPath $checkDir -Recurse -Force }
+    Expand-Archive -LiteralPath $portableZip -DestinationPath $checkDir -Force
+    $zipFiles = @(Get-ChildItem -LiteralPath $checkDir -File | Select-Object -ExpandProperty Name | Sort-Object)
+    $expectedFiles = @('barline.exe', 'LICENSE.txt', 'README.txt') | Sort-Object
+    if (Compare-Object -ReferenceObject $expectedFiles -DifferenceObject $zipFiles) {
+        throw "便携版 zip 内容不符：$($zipFiles -join ', ')"
+    }
+    if (@(Get-ChildItem -LiteralPath $checkDir -Directory).Count -ne 0) {
+        throw '便携版 zip 根目录不应包含文件夹'
+    }
+    Remove-Item -LiteralPath $checkDir -Recurse -Force
+    $zipMb = [math]::Round((Get-Item $portableZip).Length / 1MB, 2)
+    Write-Ok "便携版：$portableZip（$zipMb MB）"
     return
 }
 

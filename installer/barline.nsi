@@ -1,7 +1,7 @@
-﻿; 曲栏 Barline 安装脚本（v2.4.0 / 卸载询问保留配置与数据）
+﻿; 曲栏 Barline 安装脚本（v2.5.0 / 卸载询问保留配置与数据）
 ;
 ; 由 scripts/build.ps1 -Task package 调用：
-;   makensis /DVERSION=2.4.0 barline.nsi
+;   makensis /DVERSION=2.5.0 /DARCH=x64 barline.nsi
 ;
 ; 设计约束：
 ;   * per-user 安装到 %LOCALAPPDATA%\Programs\Barline，不需要管理员权限。
@@ -20,7 +20,10 @@ SetCompressor /SOLID lzma
 !include "LogicLib.nsh"
 
 !ifndef VERSION
-    !define VERSION "2.4.0"
+    !define VERSION "2.5.0"
+!endif
+!ifndef ARCH
+    !define ARCH "x64"
 !endif
 
 !define PRODUCT "曲栏 Barline"
@@ -34,7 +37,7 @@ Var DesktopShortcutState
 
 Name "${PRODUCT}"
 BrandingText "${PRODUCT}"
-OutFile "..\target\nsis\曲栏Barline-v${VERSION}-setup.exe"
+OutFile "..\target\nsis\曲栏Barline-v${VERSION}-${ARCH}-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Barline"
 InstallDirRegKey HKCU "${INSTALL_KEY}" "InstallDir"
 
