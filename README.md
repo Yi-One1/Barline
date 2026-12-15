@@ -15,10 +15,10 @@
 
 ## 下载
 
-最新版本：[v2.5.1](https://github.com/Yi-One1/Barline/releases/tag/v2.5.1) · [全部版本](https://github.com/Yi-One1/Barline/releases)
+最新版本：[v2.6.0](https://github.com/Yi-One1/Barline/releases/tag/v2.6.0) · [全部版本](https://github.com/Yi-One1/Barline/releases)
 
-- **安装版（推荐）**：`Barline-v2.5.1-x64-setup.exe`。按用户安装，无需管理员；带开始菜单、卸载项和可选桌面快捷方式，支持在「设置 → 关于」里检查更新并一键升级。
-- **便携版**：`Barline-v2.5.1-x64-portable.zip`。解压后双击 `barline.exe` 即用，不写安装/卸载注册表项；压缩包根目录含 `barline.exe`、`README.txt`、`LICENSE.txt`。开机自启默认开启，会在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入一项，可在设置中关闭。发现新版本只打开发布页，不自动替换。
+- **安装版（推荐）**：`Barline-v2.6.0-x64-setup.exe`。按用户安装，无需管理员；带开始菜单、卸载项和可选桌面快捷方式，支持在「设置 → 关于」里检查更新并一键升级。
+- **便携版**：`Barline-v2.6.0-x64-portable.zip`。解压后双击 `barline.exe` 即用，不写安装/卸载注册表项；压缩包根目录含 `barline.exe`、`README.txt`、`LICENSE.txt`。开机自启默认开启，会在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入一项，可在设置中关闭。发现新版本只打开发布页，不自动替换。
 - v2.5.0 起发布包改用带架构的新资产名，自动更新只认 `Barline-v<版本>-x64-setup.exe`。v2.5.0 发布时曾额外提供一次旧名 `Barline-v2.5.0-setup.exe` 过渡，之后不再发布旧名文件。
 
 ## 界面
@@ -27,7 +27,7 @@
   <img src="assets/screenshots/settings.png" alt="曲栏 Barline 设置页" width="760">
 </p>
 
-<p align="center"><sub>截图为 v1.19.0；当前版本已移除「长歌词滚动」设置，新增「缓存占用」合并行与窗口拖边缩放，页头、字体与按钮几何也已更新。</sub></p>
+<p align="center"><sub>截图为 v1.19.0；当前版本已移除「长歌词滚动」设置，新增「缓存占用」合并行、窗口拖边缩放、托盘单击 / 双击设置，页头、字体与按钮几何也已更新。</sub></p>
 
 界面字体统一为 Windows 11 Fluent 方案：同一个 `Segoe UI Variable` 可变字体，按字号使用 Small / Text / Display 三档完整族名（WebView2/Chromium 必须这样写，裸名会回退）；Win10 自动回退 `Segoe UI`。路径、进程名这类等宽文本使用 `Cascadia Mono` → `Consolas`。图标使用 `Segoe Fluent Icons` → `Segoe MDL2 Assets` 两级回退。
 
@@ -84,7 +84,7 @@
 
 - 安装版为 per-user 安装，不需要管理员权限；安装最后一步可创建桌面快捷方式。
 - 便携版不写注册表；配置、数据、日志、歌词下载和更新包默认都在 exe 同级，C 盘不产生日志与更新包堆积。
-- v2.0.0 起配置格式为 v3，v2.5.1 / v2.5.0 / v2.4.x / v2.3.x / v2.2.x / v2.1.0 可直接覆盖升级，无需迁移。
+- v2.0.0 起配置格式为 v3，v2.6.x / v2.5.x / v2.4.x / v2.3.x / v2.2.x / v2.1.0 可直接覆盖升级，无需迁移。
 - 从 v1.x 升级会自动迁移配置和歌词目录；**不建议降级到 v1.23.0 或更早**，旧版本读不懂 v3 的歌词目录格式。
 - 自动更新仅对安装版生效；更新包经 GitHub Release digest 校验后才执行。
 
@@ -137,7 +137,7 @@ Barline/
 ├─ assets/              图标、资源脚本、设置页 HTML、截图
 ├─ docs/                PRD、架构、数据存储、设计系统与验收记录
 ├─ installer/           NSIS 安装脚本
-├─ scripts/             构建、测试与验收脚本
+├─ scripts/             构建脚本（MSVC 环境注入 + 打包）
 ├─ src/                 Rust 源码：任务栏宿主、播控、歌词、设置桥
 ├─ build.rs             构建期生成图标与资源
 ├─ Cargo.toml           Rust 包与版本号
@@ -164,7 +164,7 @@ Barline/
 
 **自动更新没反应？**
 
-只有安装版支持自动更新；便携版请到 Releases 手动下载。v2.5.1 修复静默更新时 `taskkill` 弹出控制台窗口的问题；更新器只认带 `x64` 的安装包。v2.5.0 发布时曾额外提供一次旧名 `Barline-v2.5.0-setup.exe` 兼容，之后不再提供。
+只有安装版支持自动更新；便携版请到 Releases 手动下载。更新器只认带 `x64` 的安装包 `Barline-v<版本>-x64-setup.exe`。v2.6.0 新增托盘左键单击 / 双击与双击小组件的三档独立设置；v2.5.1 修复静默更新时 `taskkill` 弹出控制台窗口的问题。
 
 ## 反馈与贡献
 

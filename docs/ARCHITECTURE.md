@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档 | `docs/ARCHITECTURE.md` |
-| 版本 | 文档基线 v1.0；2026-12-15 同步至产品 **v2.5.1**（v2.0–v2.2 见历史；v2.3.x 统一 Fluent 字体与组件几何；v2.3.2 修正光标语义与恢复默认按钮；v2.4.0 窗口缩放、缓存占用合并、移除长歌词滚动开关、三键悬停；v2.5.0 发布文件名带 x64、便携版改 zip、更新器只认新资产名；v2.5.1 静默更新隐藏 taskkill 控制台） |
+| 版本 | 文档基线 v1.0；2026-12-15 同步至产品 **v2.6.0**（v2.0–v2.2 见历史；v2.3.x 统一 Fluent 字体与组件几何；v2.3.2 修正光标语义与恢复默认按钮；v2.4.0 窗口缩放、缓存占用合并、移除长歌词滚动开关、三键悬停；v2.5.0 发布文件名带 x64、便携版改 zip、更新器只认新资产名；v2.5.1 静默更新隐藏 taskkill 控制台；v2.6.0 托盘单击 / 双击设置、作者统一为「毅One」、设置页打开消除白闪并精简 WebView2 启动） |
 | 作者 | 毅One |
 | 上游输入 | `docs/PRD.md`（543 行 / 30 条需求 / P0 16 条） |
 | 下游产出 | `docs/TASKS.md`（20 个任务 / 5 个里程碑） |
@@ -3090,6 +3090,14 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **删长歌词滚动**：`lyrics.scroll` 字段与页面开关一起删除，`marquee_frame` 不再收 `enabled`；旧配置里的 `scroll` 由 serde 忽略、新配置不再写出，行为固定开启。
 - **步进默认**：`volume.step` 默认 `0.02` → `0.05`，仅新装 / 恢复默认；已有配置保留原值（不做迁移）。
 - **三键悬停放大**：`Interaction::button_hover: [f32; 3]` 由 16ms 帧推进（进 120ms / 出 160ms，线性），`ButtonVisual::hover_t` 只放大绘制（1.0 → 1.08），28×28 命中区不变；按下优先（94%），帧指纹按 1/64 量化，动画结束即停表。
+
+### 13.26 v2.6.0：设置页打开链路与白闪消除
+
+- **显示时机**：窗口创建后立刻 `ShowWindow(SW_SHOW)`，不等待 WebView2 / 页面导航完成——实测延迟到导航完成会让窗口出现从约 100ms 推到约 860ms。
+- **首帧底色**：窗口类处理 `WM_ERASEBKGND`，用 `CreateSolidBrush` + `FillRect` 涂页面底色（浅 `#F3F3F3` / 深 `#202020`，常量在 `webview::page_background`）；主题用静态 `ATOMIC DARK` 记录，`set_dark_mode()` 同时刷新 DWM 与已存活的 WebView2（`ICoreWebView2Controller2::SetDefaultBackgroundColor`）。这样首帧到来前不会闪系统白，深色主题下也不会白一下再变黑。
+- **WebView2 启动参数**：`BROWSER_ARGS` 关闭 `msWebOOUI` / `msPdfOOUI` / `msSmartScreenProtection`、后台联网、组件更新、域可靠性与首次运行流程，经 `CoreWebView2EnvironmentOptions::set_additional_browser_arguments` 传入；设置页只渲染本地静态 HTML，这些能力用不到。实测打开时整棵树私有内存 282MB → 257MB。
+- **时序日志**：`create()` 记录环境就绪 / controller 就绪 / 总计耗时；`NavigationCompleted` 只写日志（`ok` 与导航 id），不作为 Ready 事件来源，`SettingsWebViewReady` 仍由 controller 就绪触发，与 2.5.1 时序一致。
+- **不做隐藏复用**：`TrySuspend` + 隐藏窗口实测仍常驻约 244MB 私有内存，只换来二次打开 <300ms，维持「关窗即销毁 controller + 窗口」。
 
 ---
 

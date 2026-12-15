@@ -2,20 +2,7 @@
 **/*.rs.bk
 *.pdb
 
-# Python 缓存（验收脚本运行产生，不入库）
-__pycache__/
-*.pyc
-
-# M2/M3 验收脚本运行期产生的临时物（demo 音轨 / 封面 / 页面、隔离的 Edge profile）
-scripts/barline_demo.*
-scripts/barline_bg_*.html
-scripts/m3_demo_*.html
-scripts/barline_edge_profile/
-scripts/_px.bmp
-scripts/_band*.bmp
-scripts/_fade*.bmp
-
-# 发布包目录（历史包 + 当前安装包 / 便携版 / SHA-256，可由构建复现，不入库）
+# 发布包目录（历史包 + 当前安装包 / 便携版，可由构建复现，不入库）
 /dist/
 
 # 项目级 AI 规则（本地文件，不入库）

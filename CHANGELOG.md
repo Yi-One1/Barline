@@ -2,7 +2,7 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)。完整历史版本与发布资产见 [GitHub Releases](https://github.com/Yi-One1/Barline/releases)。
 
-## [未发布]
+## [v2.6.0] - 2026-12-15
 
 ### 新增
 
@@ -14,12 +14,21 @@
 - 原「双击小组件」三档（无操作 / 打开主界面 / 打开设置）改为两档；旧配置中的 `open_main` / `open_settings` 自动迁移为 `open_app`，旧布尔字段继续兼容读取。
 - 关于页、Cargo 元数据、当前架构文档、Windows 文件属性与安装器的作者统一为「毅One」；GitHub 账号与仓库 URL 仍为 `Yi-One1`。
 
-### 内部（开发中，尚未对用户生效）
+### 修复
 
-- 设置页维持 WebView2 + `assets/ui/index.html`，界面与交互与 2.5.1 完全一致。此前「纯手绘 Direct2D 原生设置窗」的尝试因与旧页面偏差过多，已整体回退（`28e2ef3`）；只保留删除 `scripts/` 下 11 个 Python 开发脚本的清理。
 - 打开设置页不再先闪一帧系统白：窗口客户区在 WebView2 首帧前用页面底色擦除（浅色 `#F3F3F3` / 深色 `#202020`），WebView2 默认背景色同色，切换主题时同步。
+
+### 内部
+
+- 设置页维持 WebView2 + `assets/ui/index.html`，界面与交互与 2.5.1 完全一致；此前「纯手绘 Direct2D 原生设置窗」的尝试因与旧页面偏差过多，已整体回退（`28e2ef3`）。
 - WebView2 增加精简启动参数（关闭 `msWebOOUI` / `msPdfOOUI` / SmartScreen、后台联网、组件更新与首次运行流程），并把环境 / controller / 页面导航耗时写进日志。
-- 实测（release）：小组件常驻 9MB 私有内存；设置页打开时 WebView2 整棵树约 257MB 私有（基线 282MB）；关窗后浏览器 / GPU / 渲染进程退出，宿主保留约 34MB（与基线一致），多次开关不增长。
+- 删除 `scripts/` 下 11 个 Python 开发脚本及其在 `.gitignore` 里的痕迹；仓库语言收敛为 Rust + HTML/CSS/JS + PowerShell + NSIS。
+- 实测（release）：小组件常驻 9MB 私有内存；设置页打开时 WebView2 整棵树约 257MB 私有（2.5.1 为 282MB）；关窗后浏览器 / GPU / 渲染进程退出，宿主保留约 34MB（与 2.5.1 一致），多次开关不增长。
+
+### 验证
+
+- `-Task test`：890 passed / 0 failed / 1 ignored。
+- `-Task clippy`：0 警告。
 
 ## [v2.5.1] - 2026-12-15
 

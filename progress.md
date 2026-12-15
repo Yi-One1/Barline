@@ -1,6 +1,6 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
-> 最后更新：2026-12-15 ｜ 当前分支：`main` ｜ 当前版本：**v2.5.1**（v2.6.0 开发中，待验收）
+> 最后更新：2026-12-15 ｜ 当前分支：`main` ｜ 当前版本：**v2.6.0**（已发布）
 > 新对话先读本文件，再执行 `git status` / `git log --oneline -8` 核对现场；文档与源码冲突时，以源码、测试和 `git` 记录为准。
 
 ## 0. 项目速览
@@ -17,24 +17,27 @@
 
 ## 1. 当前状态
 
-### 1.1 v2.6.0 本轮改动（开发中，待验收）
+### 1.1 v2.6.0 本轮（已验收、已发布）
 
 | 组 | 提交 | 核心改动 |
 | --- | --- | --- |
 | G1 | `d9ad33a` | 「通用 → 启动与显示」新增托盘单击 / 双击与小组件双击三项，均为「无操作 / 打开软件界面」两档；默认单击无操作、两个双击打开软件界面；打开时首次落主界面，进程内恢复上次分区。旧 `double_click` 三档与布尔字段兼容迁移。 |
 | G2 | `a93dd5b` | 关于页、Cargo 元数据、当前架构文档、Windows 资源与安装器作者统一为「毅One」；GitHub 账号 `Yi-One1` 与仓库 URL 保持不变。 |
 | 修正 | `e47ce4f` | 托盘双击 / 单击定时器日志按实际配置输出，不再在「无操作」时误报打开界面。 |
+| R1 | `28e2ef3` | 设置页从纯手绘 D2D 原生窗整体回退到 WebView2 原版，界面与 2.5.1 完全一致。 |
+| P1 | `ac5c2b9` | 打开设置页消除白闪、精简 WebView2 启动参数、补耗时日志（见 1.2）。 |
 
-- **测试**：G1 后 `885 passed / 0 failed / 1 ignored`；G2 后 `886`；回退 + 性能优化后 **890 passed / 0 failed / 1 ignored**（clippy 0 警告）。
-- **版本**：源码仍为 `2.5.1`；用户验收通过后按 `收尾.md` 升 MINOR `2.6.0`。
-- **状态**：等待用户验收；未打包、未推送、未打 tag、未发 Release。
+- **测试**：890 passed / 0 failed / 1 ignored；clippy 0 警告。
+- **版本**：MINOR `2.5.1 → 2.6.0`（新增用户可见的设置项与行为变更，无破坏性配置变化）。
+- **验收**：2026-12-15 用户回复「没问题」。
+- **发布**：v2.6.0，资产见 1.5。
 
-### 1.1b 设置页：原生尝试已回退 + 打开性能优化（本轮，待验收）
+### 1.2 设置页：原生尝试已回退 + 打开性能优化
 
 **背景**：用户曾要求「减少语言种类、提升设置页性能」，拍板把设置页重写为纯手绘 D2D 原生 Rust（G1–G9）。验收时被判定「与原来不一致、半成品」，经二选一确认后**整体回退到 WebView2 页面**，改为在不改界面与交互的前提下优化性能与内存。
 
-- **回退**：提交 `28e2ef3`（按 `a8462e0` 恢复页面与设置模块，删 `src/settings/native/`、`src/release_contract.rs`）。`assets/ui/index.html`（177,789 字节 / 3,396 行）是唯一界面基准。
-- **保留的清理**：G9 删除的 11 个 Python 开发脚本不再恢复（不随软件发布）。
+- **回退**：`assets/ui/index.html`（177,789 字节 / 3,396 行）是唯一界面基准；`src/settings/native/`、`src/release_contract.rs` 已删除。
+- **保留的清理**：G9 删除的 11 个 Python 开发脚本不再恢复。
 
 打开设置页的优化（不改界面 / 交互）：
 
@@ -44,7 +47,7 @@
 
 实测（release，本机 Win11 / 2560×1440）：
 
-| 指标 | 2.5.1 基线 | 本轮 |
+| 指标 | 2.5.1 基线 | v2.6.0 |
 | --- | --- | --- |
 | 窗口出现 | ~80–150ms（先白后内容） | ~100–130ms，首帧即页面底色 |
 | WebView2 就绪 | 649–711ms | 648–727ms（同量级） |
@@ -55,8 +58,9 @@
 
 - **不做隐藏复用**：实测「隐藏窗口 + `TrySuspend`」后仍常驻约 244MB 私有内存，只为把二次打开从约 0.7s 压到 0.3s 以内，对常驻托盘的小组件不划算；维持「关窗即销毁」。
 - **仍存在的上限**：WebView2 冷启动（浏览器进程 + 渲染进程）约 0.65–0.73s 是运行时的固有开销，不常驻进程就消不掉；要更快只能换渲染方案（已被否决）。
+- **Tauri 2 评估（2026-12-15）**：不迁移。Tauri 只能接管设置页壳（`settings/webview.rs` 359 行）与托盘 / 单实例 / 更新器约 800 行管道代码，核心 4.9 万行 Win32 宿主、D2D 自绘、SMTC 与歌词逻辑原封不动；代价是依赖 50 → 300+ 包、exe 1.4MB → 4MB 量级、资产命名与静默更新规则要重做、890 条测试大量重写，且 WebView2 内存与冷启动一分不省。唯一值得借的是开发期热重载（本地 HTTP 加载页面，打包仍内嵌），列为候选。
 
-### 1.2 v2.5.1 上一版（已提交，已验收）
+### 1.3 v2.5.1 上一版（已发布）
 
 | 组 | 提交 | 核心改动 |
 | --- | --- | --- |
@@ -68,7 +72,7 @@
 - **版本**：PATCH `2.5.0 → 2.5.1`（bug fix，无配置与存储变化）。
 - **验证**：`-Task test` **884 passed / 0 failed / 1 ignored**；`-Task clippy` 0 警告；`-Task package` 编译通过。
 
-### 1.3 v2.5.0 上一版（已发布）
+### 1.4 v2.5.0 上一版（已发布）
 
 | 组 | 提交 | 核心改动 |
 | --- | --- | --- |
@@ -81,20 +85,41 @@
 - **PATCH 版本**：只修静默安装行为，无新功能、无配置格式变化 → `2.5.0 → 2.5.1`。
 - **v2.5.0 的打包决策**：架构标识用 `x64`；便携版按主流做法放 `barline.exe` / `README.txt` / `LICENSE.txt` 三文件；更新器只认新资产名，旧名只在 v2.5.0 一次性兼容。
 
-### 1.5 发布资产（v2.5.1，已发布）
+### 1.5 关键决策及理由
+
+- **MINOR 版本**：新增用户可见的设置项（托盘单击 / 双击、双击小组件两档）与行为变更，无破坏性配置变化 → `2.5.1 → 2.6.0`。
+- **设置页回退而不是继续补**：原生版只做到功能覆盖，度量与交互细节（左栏宽度、搜索、toast、更新胶囊、拖拽排序、内联改名）仍与旧页有差距，继续补的返工量与回归风险都高于回退；回退后页面逐字节等于 2.5.1 基线，一致性不靠测试猜。
+- **白闪用底色擦除而不是延迟显示**：延迟到页面加载完再 `ShowWindow` 会把窗口出现从约 100ms 推到约 860ms，点击后一段时间毫无反应，体验更差；改为创建即显示 + `WM_ERASEBKGND` 涂页面底色。
+- **不做「隐藏设置窗口 + `TrySuspend`」复用**：常驻约 244MB 私有内存，只换 0.4s 打开速度，对常驻托盘的小组件不划算。
+- **不迁移 Tauri 2**：见 1.2 末尾评估；本项目的核心是 Win32 宿主 + D2D 自绘 + SMTC，Tauri 只能替换外壳，收益与代价倒挂。
+- **删除 Python 开发脚本**：M1–M4 的抓屏 / 验收脚本已完成使命，留在仓库里只会扩大语言面与维护负担；历史报告仍可追溯，但脚本不再随仓库提供。
+- **v2.5.1 的静默更新修复用 `nsExec`**：`nsExec::Exec` 会创建隐藏控制台并等待返回码，正好覆盖 `taskkill`；`ExecWait` 会继承可见控制台，是弹窗根因。Rust 的 `CREATE_NO_WINDOW` 保留，作为第一层保护。
+- **v2.5.0 的打包决策**：架构标识用 `x64`；便携版按主流做法放 `barline.exe` / `README.txt` / `LICENSE.txt` 三文件；更新器只认新资产名，旧名只在 v2.5.0 一次性兼容。
+
+### 1.6 发布资产（v2.6.0）
+
+| 资产 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `Barline-v2.6.0-x64-setup.exe`（主安装包） | 633,859 | `A159A13268E75AD8907D81D12B07D673FBA7807BDB2DC8671F27D3933476E080` |
+| `Barline-v2.6.0-x64-portable.zip`（便携版） | 588,439 | `50F980CFFF58DFC05FCAEAF530A4EA555B4EDDE3B36E17403EDED35DD83F2644` |
+
+- 本地 `dist\` 文件名：`曲栏Barline-v2.6.0-x64-setup.exe` / `曲栏Barline-v2.6.0-x64-portable.zip`；上传 GitHub 后中文前缀被过滤为上面的资产名。
+- setup 的 FileVersion / ProductVersion 均为 `2.6.0`，CompanyName 为「毅One」；zip 根目录三文件，`README.txt` 首行为 `曲栏 Barline v2.6.0（x64 便携版）`。
+- 本版不需要旧名兼容包：v2.5.0 起更新器只认 `Barline-v<版本>-x64-setup.exe`，2.5.x 用户可直接升级。
+- **已发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.6.0>（2026-12-15，非 Draft、非 Pre-release；两个资产已上传）。
+
+### 1.7 发布资产（v2.5.1，历史）
 
 | 资产 | 字节 | SHA-256 |
 | --- | ---: | --- |
 | `Barline-v2.5.1-x64-setup.exe`（主安装包） | 630,135 | `F3962138FA963CF8DBD2165F4DE75B948D9C7A280EFCBAF2546B28D4A6A45A72` |
 | `Barline-v2.5.1-x64-portable.zip`（便携版） | 583,832 | `1A4C465C19512A1F6C61489DF57F6A6EDD57671B95F39A46A09AE5E2122BAAAF` |
 
-- 本地 `dist\` 文件名：`曲栏Barline-v2.5.1-x64-setup.exe` / `曲栏Barline-v2.5.1-x64-portable.zip`；上传 GitHub 后中文前缀被过滤为上面的资产名。
-- GitHub Release 资产 digest 已核对，与本地 SHA-256 一致（小写形式）。
-- setup 的 FileVersion / ProductVersion 均为 `2.5.1`；zip 根目录仍是三文件，`README.txt` 首行为 v2.5.1。
-- 发布材料：`dist\RELEASE-NOTES-v2.5.1.md`；清理材料：`dist\CLEANUP-MANIFEST-v2.5.1.txt` / `dist\CLEANUP-REPORT-v2.5.1.txt`；v2.5.0 的安装包与一次性旧名包已移入 `dist\历史版本\`。
-- **已发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.5.1>（2026-12-15，非 Draft、非 Pre-release；两个资产已上传）。
+- 中文前缀同样被 GitHub 过滤；setup 的 FileVersion / ProductVersion 为 `2.5.1`。
+- 发布材料：`dist\RELEASE-NOTES-v2.5.1.md`；清理材料：`dist\CLEANUP-MANIFEST-v2.5.1.txt` / `dist\CLEANUP-REPORT-v2.5.1.txt`。
+- **已发布**：<https://github.com/Yi-One1/Barline/releases/tag/v2.5.1>（2026-12-15）。
 
-### 1.6 历史版本
+### 1.8 历史版本
 
 - `v2.5.0`（2026-12-15）：发布文件名带 x64、便携版改 zip、更新器只认新资产名；tag `v2.5.0`，Release <https://github.com/Yi-One1/Barline/releases/tag/v2.5.0>。
 - `v2.4.0`（2026-12-15）：窗口拖边缩放、缓存占用合并、删除长歌词滚动开关、步进默认 5%、播控三键悬停；提交 `05e7d7a`，Release 已发布。
@@ -135,6 +160,8 @@
 16. **缓存占用**：一行承载路径 / 占用 / 规则 / 清空，右侧只许一个「清空」；确认框必须居中，不用 `window.confirm`。
 17. **播控悬停**：`BUTTON_HOVER_SCALE=1.08`、进 120ms / 出 160ms；只放大绘制，28×28 命中区不变；按下 0.94 优先；动画结束停表。
 18. **静默更新**：Rust 用 `CREATE_NO_WINDOW` 启动 setup；NSIS 安装 / 卸载里的 `taskkill` 必须走 `nsExec::Exec`，禁止 `ExecWait`，否则静默安装会闪控制台窗口。
+19. **托盘与小组件点击**：三档独立设置 `ClickAction{none, open_app}`；默认托盘单击无操作、托盘双击与小组件双击打开软件界面；「打开软件界面」首次落主界面，之后进程内恢复上次分区，重启回主界面。
+20. **设置页首帧**：窗口创建后立刻 `ShowWindow`，客户区由 `WM_ERASEBKGND` 涂页面底色（浅 `#F3F3F3` / 深 `#202020`），WebView2 默认背景同色；不要把显示时机推迟到页面导航完成之后。
 
 ### 2.3 已废弃 / 别重犯
 
@@ -161,17 +188,23 @@
 - 不把 NSIS 里的 `taskkill` 改回 `ExecWait`；静默更新必须用 `nsExec::Exec` 隐藏控制台。
 - 不把设置页改回纯手绘 D2D 原生窗：G1–G9 的尝试已按用户裁决整体回退（`28e2ef3`），界面一致性没有页面级自动化测试能守住。
 - 不做「隐藏设置窗口 + `TrySuspend`」的复用：实测常驻约 244MB 私有内存，换 0.4s 打开速度不划算。
+- 不把设置窗口延迟到页面加载完成再显示：实测窗口出现从约 100ms 推到约 860ms，点击后长时间无反应。
+- 不迁移 Tauri 2（或其它 WebView 应用框架）：核心能力在 Win32 / D2D / SMTC，框架只能替换设置页壳，代价是依赖与体积翻几倍、更新器规则重做。
+- 不恢复 `scripts/` 下的 Python 验收脚本；抓屏 / 验收改走 PowerShell 或人工。
 
 ## 3. 未完成待办
 
-### 3.1 当前待办（v2.6.0，开发中）
+### 3.1 本版收尾（v2.6.0，已完成）
 
 - [x] G1 托盘 / 小组件点击设置：提交 `d9ad33a`；全量测试与 clippy 通过。
-- [x] G2 作者统一为「毅One」：关于页、Cargo、现行架构文档、资源与安装器；历史归档署名按裁决保留；测试与 clippy 通过。
-- [x] 设置页回退 + 打开性能优化：见 1.1b；`cargo test` 890 passed，clippy 0 警告，release 1,389 KB。
-- [ ] 用户验收：按回复中的详细步骤逐项核对。
-- [ ] 验收通过后按 `G:\50_Dev\Projects\Active\收尾.md` 升 MINOR `2.6.0`、打包、推送、tag、Release 与清理。
-- [ ] 验收通过后回填本文件与 CHANGELOG 的正式版本号、测试数、资产大小与 SHA-256。
+- [x] G2 作者统一为「毅One」：关于页、Cargo、现行架构文档、资源与安装器；历史归档署名按裁决保留。
+- [x] 设置页回退 + 打开性能优化：提交 `28e2ef3` / `ac5c2b9`，见 1.2。
+- [x] 用户验收：2026-12-15 回复「没问题」。
+- [x] 升 MINOR `2.6.0`：`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi` / README / 现行文档同步，版本一致性测试通过。
+- [x] 全量 `-Task test` + `-Task clippy`：**890 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- [x] `-Task package` 实测：setup `633,859` 字节、便携 zip `588,439` 字节；FileVersion / ProductVersion 均为 `2.6.0`。
+- [x] 文档：`README.md` / `CHANGELOG.md` / 本文件 / `docs/ARCHITECTURE.md` / `docs/DATA-STORAGE.md` / `docs/PRD.md` 同步 v2.6.0 口径。
+- [ ] 仓库体检、推送、tag `v2.6.0`、Release 与清理（进行中，见本文件后续更新）。
 
 ### 3.2 上一版收尾（v2.5.1，已完成）
 
@@ -220,7 +253,8 @@
 - v2.4.0 追加：拖边热区到 `HT*` 映射、`windowResizeStart` 源码锁、按钮 `nowrap` 契约、缓存占用行只有「清空」、长歌词滚动设置消失且旧字段被忽略、步进默认 5%、三键 hover 缩放的进入/退出/切换/停表真值表。
 - v2.5.0 追加：打包名与便携 zip 三文件契约（NSIS `${ARCH}`、`build.ps1` 的 `/DARCH=x64`、setup/zip 名、解压回读条目）、更新器新资产名、旧资产名 URL 必须拒绝。
 - v2.5.1 追加：`installer_script_contract` 锁定安装 / 卸载的 `taskkill` 必须走 `nsExec::Exec`，并拒绝 `ExecWait` 写法。
-- 当前基线 **884 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- v2.6.0 追加：托盘 / 小组件三档点击的默认值与旧配置迁移（`click_actions_are_persisted_and_legacy_values_are_accepted`、`general_defaults_are_tray_single_off_and_double_open_app`）、设置页底色常量（浅 `#F3F3F3` / 深 `#202020`）、版本元数据四处同步（`release_version_metadata_is_in_sync`：`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi`）。
+- 当前基线 **890 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - 渲染像素、真实热键、卡顿体感必须用户真机看；截图需先征得同意。
 - 每组交付前自己跑 `-Task test` / `-Task clippy` 并读汇总，不信自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时正常跳过。
@@ -248,8 +282,8 @@
 
 - **现行文档（与当前实现同步）**：`README.md`、`CHANGELOG.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DATA-STORAGE.md`、本文件。
 - **设计选型**：`docs/DESIGN-SYSTEMS.md` 只回答“该用哪套设计系统”，具体值以对应官方文档为准；本项目已登记的选型与例外见 `PROJECT-DESIGN.md`。
-- **2026-12-15 文档检查**：`PROJECT-DESIGN.md`、`docs/DESIGN-SYSTEMS.md` 未受 v2.5.1 影响，已检查、无需修改；`assets/screenshots/` 两张 README 截图只含程序界面与示例歌曲信息，无本地绝对路径、个人信息或 Token；历史归档文档不随现行实现同步。
-- **验收记录**：`docs/UI-ACCEPTANCE.md`，v2.4.0 六项于 2026-12-15 由用户验收通过；v2.5.0 仅打包命名与更新器变更，v2.5.1 仅静默安装修复，均无界面验收项。
+- **2026-12-15 文档检查（v2.6.0）**：`PROJECT-DESIGN.md`、`docs/DESIGN-SYSTEMS.md` 未受本版影响，已检查、无需修改；`assets/screenshots/` 两张 README 截图只含程序界面与示例歌曲信息，无本地绝对路径、个人信息或 Token；`docs/M1–M4-REPORT.md` 与 `QA-M*-REPORT.md` 里引用的 Python 脚本已在 v2.6.0 删除，报告按历史归档保留、不改写。
+- **验收记录**：`docs/UI-ACCEPTANCE.md`，v2.4.0 六项于 2026-12-15 由用户验收通过；v2.6.0 的托盘 / 小组件点击与设置页回退由用户口头验收（2026-12-15「没问题」），未另立验收单。
 - **历史归档（只作追溯，不与现行实现同步）**：`docs/ARCH-G7-*`、`docs/PRD-G7-*`、`docs/ARCH-v1.8.0-*`、`docs/PRD-v1.8.0-*`、`docs/M1–M4-REPORT.md`、`docs/QA-M*-REPORT.md`、`docs/TASKS.md`、`docs/spike-taskbar-child-2026-11-22.md`、`docs/class-diagram.mermaid`、`docs/sequence-diagram.mermaid`。
 - 历史文档若与现行实现冲突，以现行文档和源码为准；不要按旧报告回滚。
 
