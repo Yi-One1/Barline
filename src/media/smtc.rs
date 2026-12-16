@@ -2380,6 +2380,46 @@ pub struct MediaAppEntry {
     pub source: &'static str,
 }
 
+/// 收集阶段的纯函数（D2）：保留每个非空 AUMID；空 AUMID 的会话没有任何
+/// 可匹配的身份，**不丢弃**，多个合并成一条空串条目 → finish 阶段得到
+/// `playable=false` 的灰态行（前端按钮置灰，不能加入名单）。
+fn collapse_unknown_aumids(raw: Vec<String>) -> Vec<String> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut has_unknown = false;
+    for aumid in raw {
+        if aumid.is_empty() {
+            if has_unknown {
+                continue;
+            }
+            has_unknown = true;
+        }
+        out.push(aumid);
+    }
+    out
+}
+
+/// finish 阶段的单行装配（纯函数，无 COM）：`identity()` 三级回退 →
+/// process / resolved / source。空 AUMID 会得到 `playable=false` 的灰态行。
+fn media_app_entry(aumid: &str, index: &MediaIndex) -> MediaAppEntry {
+    let resolved_info = player_map::resolve(aumid);
+    let id = index.identity(resolved_info.process_name, aumid);
+    let source = match id.source {
+        blacklist::IdentitySource::Cache => "cache",
+        blacklist::IdentitySource::Table => "table",
+        _ => "aumid",
+    };
+    MediaAppEntry {
+        playable: !id.key.is_empty(),
+        resolved: matches!(
+            id.source,
+            blacklist::IdentitySource::Cache | blacklist::IdentitySource::Table
+        ),
+        process: id.key,
+        display_name: resolved_info.display_name.to_string(),
+        source,
+    }
+}
+
 /// 枚举一次（**必须跑在媒体线程**：`Manager` 是 MTA 对象，反查含 `OpenProcess`）。
 ///
 /// 三步（ARCH-G7 §5.1）：① collect（`GetSessions` → 逐会话 AUMID）
@@ -2395,17 +2435,19 @@ pub struct MediaAppEntry {
 /// G8-①：这里枚举的是**全部**会话，而不是只看 `GetCurrentSession()`——
 /// 与「黑名单应用是当前会话时改显示其它正常会话」的多会话口径一致；
 /// 设置页「检测到的应用」因此能列出所有候选，用户从列表加入最稳。
+///
+/// D2：空 AUMID 的会话不丢弃，合并成一条灰态行（`playable=false`）。
 fn enumerate_apps(mgr: &Manager, index: &MediaIndex) -> MediaAppsSnapshot {
     let start = Instant::now();
     let _sp = Span::with_threshold("smtc.enumerate", perf::SMTC_SLOW_MS);
 
-    // ---- ① collect：SMTC 会话 → (aumid, display_name, 表是否命中) ----
+    // ---- ① collect：SMTC 会话 → aumid 列表（空 AUMID 合并成一条灰态行） ----
     let sessions: Vec<String> = match mgr.GetSessions() {
         Ok(view) => {
             // windows-rs 0.62：IVectorView 的取元素方法是 GetAt(i)，
             // 大小属性方法名是 Size()（ARCH 文档里的 GetCount 是笔误口径）
             let count = view.Size().unwrap_or(0);
-            let mut out = Vec::new();
+            let mut raw = Vec::new();
             for i in 0..count {
                 match view.GetAt(i) {
                     Ok(s) => {
@@ -2413,14 +2455,15 @@ fn enumerate_apps(mgr: &Manager, index: &MediaIndex) -> MediaAppsSnapshot {
                             .SourceAppUserModelId()
                             .map(|h| h.to_string())
                             .unwrap_or_default();
-                        if !aumid.is_empty() {
-                            out.push(aumid);
+                        if aumid.is_empty() {
+                            crate::log_debug!("枚举：会话 #{i} 没有 AUMID，显示为灰态行");
                         }
+                        raw.push(aumid);
                     }
                     Err(e) => crate::log_debug!("枚举：GetAt({i}) 失败：{e}"),
                 }
             }
-            out
+            collapse_unknown_aumids(raw)
         }
         Err(e) => {
             // COM 异常 / manager 失效：发**空快照**（不是不发），UI 空态文案
@@ -2487,25 +2530,7 @@ fn enumerate_apps(mgr: &Manager, index: &MediaIndex) -> MediaAppsSnapshot {
     // 硬规定：枚举、判定、UI 显示三处只能通过 `MediaIndex::identity()`（R6）。
     let apps: Vec<MediaAppEntry> = entries
         .drain(..)
-        .map(|(aumid, _table_hit)| {
-            let resolved_info = player_map::resolve(&aumid);
-            let id = index.identity(resolved_info.process_name, &aumid);
-            let source = match id.source {
-                blacklist::IdentitySource::Cache => "cache",
-                blacklist::IdentitySource::Table => "table",
-                _ => "aumid",
-            };
-            MediaAppEntry {
-                playable: !id.key.is_empty(),
-                resolved: matches!(
-                    id.source,
-                    blacklist::IdentitySource::Cache | blacklist::IdentitySource::Table
-                ),
-                process: id.key,
-                display_name: resolved_info.display_name.to_string(),
-                source,
-            }
-        })
+        .map(|(aumid, _table_hit)| media_app_entry(&aumid, index))
         .collect();
 
     // 出口复核总预算：超了照发结果 + over_budget，只记日志（ARCH-G7 §5.2 检查点 4）
@@ -3418,6 +3443,47 @@ mod g7_blacklist_regression {
         assert_eq!(limits::ENUM_TOTAL_BUDGET_MS, 200);
         assert_eq!(limits::ENUM_MAX_LOOKUPS, 16);
         assert_eq!(limits::ENUM_MAX_AUDIO_SESSIONS, 64);
+    }
+
+    /// D2：空 AUMID 的会话不再被静默丢弃——收集阶段保留一条（多条合并成
+    /// 一行），finish 阶段给出 `playable=false` 的灰态行（前端按钮置灰）。
+    #[test]
+    fn unknown_aumid_sessions_collapse_into_one_unplayable_row() {
+        let raw = vec![
+            "CloudMusic.exe".to_string(),
+            String::new(),
+            "QQMusic.exe".to_string(),
+            String::new(),
+        ];
+        assert_eq!(
+            collapse_unknown_aumids(raw),
+            vec![
+                "CloudMusic.exe".to_string(),
+                String::new(),
+                "QQMusic.exe".to_string()
+            ],
+            "空 AUMID 只占一行并保持出现顺序"
+        );
+        assert_eq!(
+            collapse_unknown_aumids(vec![String::new(), String::new()]),
+            vec![String::new()],
+            "全是无身份会话时也只合并成一行"
+        );
+
+        let idx = MediaIndex::new(&crate::config::MediaConfig::default());
+        let unknown = media_app_entry("", &idx);
+        assert!(!unknown.playable, "空 AUMID 不可加入名单");
+        assert!(!unknown.resolved);
+        assert!(unknown.process.is_empty());
+        assert_eq!(unknown.display_name, "未知播放器");
+        assert_eq!(unknown.source, "aumid");
+
+        let known = media_app_entry("CloudMusic.exe", &idx);
+        assert!(known.playable, "正常会话仍可加入");
+        assert!(known.resolved);
+        assert_eq!(known.process, "cloudmusic.exe");
+        assert_eq!(known.display_name, "网易云音乐");
+        assert_eq!(known.source, "table");
     }
 }
 

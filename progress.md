@@ -1,6 +1,6 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
-> 最后更新：2026-12-15 ｜ 当前分支：`main` ｜ 当前版本：**v2.6.0**（已发布）
+> 最后更新：2026-12-16 ｜ 当前分支：`main` ｜ 当前版本：**v2.6.0**（已发布）；`main` 顶部含未发布的 D2 收尾（待验收）
 > 新对话先读本文件，再执行 `git status` / `git log --oneline -8` 核对现场；文档与源码冲突时，以源码、测试和 `git` 记录为准。
 
 ## 0. 项目速览
@@ -31,6 +31,19 @@
 - **版本**：MINOR `2.5.1 → 2.6.0`（新增用户可见的设置项与行为变更，无破坏性配置变化）。
 - **验收**：2026-12-15 用户回复「没问题」。
 - **发布**：v2.6.0，资产见 1.5。
+
+### 1.1a 待验收 · D2 无 AUMID 会话灰态行（未发布）
+
+用户 2026-12-16 拍板：候选 1 按方案 A 处理，候选 2（表外播放器显示进程名）保持「未知播放器」不改。
+
+- **问题**：`enumerate_apps` 收集阶段把 `SourceAppUserModelId()` 为空的会话直接丢弃；手动输入进程名已在 v1.22.0 删除，这类会话在设置页既看不到、也没有任何加入名单的入口。
+- **处理（方案 A）**：不再静默丢弃——空 AUMID 的会话保留并合并成一条条目，finish 阶段由 `identity()` 得到 `process=""` → `playable=false` 的灰态行；前端沿用现成渲染：整行压暗、主文本「未知播放器」、副文本「无法解析进程名」、「加入」按钮置灰、悬停「无法识别进程名，不能加入名单」。多个无身份会话合并为一行。
+- **边界**：这类会话没有任何可用于匹配的身份，仍然不能被加入黑名单/白名单（黑名单模式下照常显示，白名单非空时按名单外不显示）；灰态行只用于告知。不改判定、缓存、主循环与前端代码。
+- **改动**：`src/media/smtc.rs`（`collapse_unknown_aumids()` + `media_app_entry()` 纯函数 + 枚举收集处不再跳过空 AUMID，空 AUMID 记一条 debug 日志）。
+- **测试**：新增 `unknown_aumid_sessions_collapse_into_one_unplayable_row`（合并一行、顺序不变、空行 `playable=false` / `process=""` / `display_name="未知播放器"`，正常会话不受影响）。
+- **验证**：`-Task test` **891 passed / 0 failed / 1 ignored**；`-Task clippy` 0 警告。
+- **文档**：`docs/PRD.md` §7.4、`CHANGELOG.md` [未发布]、本文件同步。
+- **真机验收步骤**：① 有正在播放的应用时打开 设置 → 媒体筛选 →「检测到的应用」点「刷新」→ 正常应用照常列出、可加入名单；② 若本机存在报不出 AUMID 的媒体会话（日志出现 `枚举：会话 #N 没有 AUMID，显示为灰态行`），列表里出现一行灰掉的「未知播放器 / 无法解析进程名」，按钮不可点；③ 切换黑名单 / 白名单、开关总开关，原有行为不变。
 
 ### 1.2 设置页：原生尝试已回退 + 打开性能优化
 
@@ -192,6 +205,8 @@
 - 不把设置窗口延迟到页面加载完成再显示：实测窗口出现从约 100ms 推到约 860ms，点击后长时间无反应。
 - 不迁移 Tauri 2（或其它 WebView 应用框架）：核心能力在 Win32 / D2D / SMTC，框架只能替换设置页壳，代价是依赖与体积翻几倍、更新器规则重做。
 - 不恢复 `scripts/` 下的 Python 验收脚本；抓屏 / 验收改走 PowerShell 或人工。
+- 不在枚举阶段静默丢弃空 AUMID 的媒体会话：显示为 `playable=false` 的灰态行（多个合并一行）；不为它猜身份，也不恢复手动输入进程名。
+- 不把表外播放器的显示名改成进程名：保持「未知播放器」（2026-12-16 裁决），静态表未命中时仍显示「未知播放器」。
 
 ## 3. 未完成待办
 
@@ -235,11 +250,11 @@
 ### 3.4 后续候选（按需立项，均不阻塞）
 
 1. **签名更新清单**：`latest.json` + Ed25519/minisign 签名，客户端内置公钥验签；比 GitHub digest 多一层独立信任根。
-2. **G7 遗留 P3 · D2**：完全没有 AUMID 的会话仍在枚举阶段被丢弃；是否显示灰态行属产品口径，待定。
+2. **G7 遗留 P3 · D2**（已处理，待验收，见 1.1a）：完全没有 AUMID 的会话不再在枚举阶段被丢弃，改为显示一行灰态行（不可加入名单）。
 3. **卡顿续查**：`tick.probe` 每秒 `SHAppBarMessage` 偶发 24ms，缺真机证据不盲改。
 4. **持续「报时长不报位置」播放器守卫**：连续 N 次 `(0,D)` 视为不报位置；当前日志 0 命中。
 5. **配置导出 / 导入**：`config.json` 是唯一需要备份的文件，可做 MINOR 新功能。
-6. **表外播放器显示进程名**：目前显示「未知播放器」；可改成显示 `xxx.exe`，待用户决定。
+6. **表外播放器显示进程名**：已裁决（2026-12-16）**保持「未知播放器」，不改**。
 
 ### 3.5 已裁决不再议
 
@@ -257,7 +272,8 @@
 - v2.5.0 追加：打包名与便携 zip 三文件契约（NSIS `${ARCH}`、`build.ps1` 的 `/DARCH=x64`、setup/zip 名、解压回读条目）、更新器新资产名、旧资产名 URL 必须拒绝。
 - v2.5.1 追加：`installer_script_contract` 锁定安装 / 卸载的 `taskkill` 必须走 `nsExec::Exec`，并拒绝 `ExecWait` 写法。
 - v2.6.0 追加：托盘 / 小组件三档点击的默认值与旧配置迁移（`click_actions_are_persisted_and_legacy_values_are_accepted`、`general_defaults_are_tray_single_off_and_double_open_app`）、设置页底色常量（浅 `#F3F3F3` / 深 `#202020`）、版本元数据四处同步（`release_version_metadata_is_in_sync`：`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi`）。
-- 当前基线 **890 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- 待验收（D2）追加：`unknown_aumid_sessions_collapse_into_one_unplayable_row`（空 AUMID 会话合并一行、顺序保留、`playable=false` / `process=""` / `display_name="未知播放器"`，正常会话仍可加入）。
+- 当前基线 **891 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - 渲染像素、真实热键、卡顿体感必须用户真机看；截图需先征得同意。
 - 每组交付前自己跑 `-Task test` / `-Task clippy` 并读汇总，不信自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时正常跳过。
