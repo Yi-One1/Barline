@@ -62,7 +62,12 @@
 
 ### 1.3 发布资产（v2.6.1）
 
-（发布完成后回填字节数、SHA-256、digest 与发布时间。）
+- 发布：2026-12-16，`https://github.com/Yi-One1/Barline/releases/tag/v2.6.1`（Latest；title「曲栏 Barline v2.6.1」；tag `v2.6.1` 指向 `218e1f7`，类型与历史版本一致为 annotated）。
+- GitHub 最终资产名（中文前缀被 GitHub 过滤，属正常）：
+  - `Barline-v2.6.1-x64-setup.exe`：634,257 字节；SHA-256 `1F12A47F39F61BBE460DFF4E7CFEDCB410DFD06645208E8728E74593D63CCEB7`（本地 `曲栏Barline-v2.6.1-x64-setup.exe`）
+  - `Barline-v2.6.1-x64-portable.zip`：588,811 字节；SHA-256 `46FA18480480E390BA5B1C9B2339C38F445BE288FD54C94C7FCA4EA5BD82EAE9`（本地 `曲栏Barline-v2.6.1-x64-portable.zip`；zip 根目录三文件 `barline.exe`、`LICENSE.txt`、`README.txt`）
+- 已验证安装包 `FileVersion` / `ProductVersion` = `2.6.1`，GitHub Release 两个资产的 size 与 digest 均与本地一致。
+- 本地 `dist\` 根目录只留 v2.6.1 两个包；v2.6.0 两个包及 3 个材料文件（`CLEANUP-MANIFEST-v2.6.0.txt`、`CLEANUP-REPORT-v2.6.0.txt`、`RELEASE-NOTES-v2.6.0.md`）已移入 `dist\历史版本\`，历史包全部保留。
 
 ### 1.4 历史发布资产
 
@@ -143,11 +148,11 @@ v2.6.0 / v2.5.1 的资产与 SHA-256 记录见 GitHub Releases 对应页面与 C
 - [x] 升 PATCH `2.6.1`：`Cargo.toml` / `Cargo.lock` / `assets/barline.rc` / `installer/barline.nsi` 四处同步，版本一致性测试通过。
 - [x] 全量 `-Task test` + `-Task clippy`：**892 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - [x] 文档同步：`progress.md` / `README.md` / `CHANGELOG.md` / `docs/PRD.md` / `docs/ARCHITECTURE.md` / `docs/DATA-STORAGE.md` / `docs/UI-ACCEPTANCE.md` / `PROJECT-DESIGN.md`。
-- [ ] 仓库体检（敏感信息 / 链接 / 隐私）与推送 `main`。
-- [ ] `-Task package` 出包、旧版本移入 `dist\历史版本\`、当前版本留在 `dist\`。
-- [ ] tag `v2.6.1` → push tag → 发布 GitHub Release（标题「曲栏 Barline v2.6.1」）并上传两个资产，核对 digest。
-- [ ] 清理文件：列出清单与删除建议，等用户确认后删除。
-- [ ] 发布信息回填 1.3 与本清单。
+- [x] 仓库体检与推送 `main`：敏感扫描仅命中测试夹具 `C:\Users\me\AppData\Local\Barline`（安全）；19 个 Markdown 本地相对链接全部有效；`.workbuddy/`、`AGENTS.md`、`dist/`、`target/` 均未入库；release commit `218e1f7` 已推送。
+- [x] `-Task package` 出包、v2.6.0 材料移入 `dist\历史版本\`、v2.6.1 两个包留在 `dist\`。
+- [x] annotated tag `v2.6.1`（指向 `218e1f7`）→ push tag → 发布 GitHub Release「曲栏 Barline v2.6.1」并上传两个资产，digest 与本地一致。
+- [ ] 清理文件：清单已给用户，等确认后删除（不删构建缓存、`dist\` 当前版与历史版本）。
+- [ ] 发布信息回填：已回填 1.3 与本清单。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
