@@ -511,11 +511,21 @@ select:disabled { cursor: default; }
 .path:hover { text-decoration: underline; }
 .value { font-size: 14px; color: var(--text-2); }
 
-/* v1.1.12：不透明度滑条（Fluent 观感，强调色填充） */
-input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex: 0 0 auto; }
-/* v1.19.0 G2：不透明度数值挪到滑轨右侧（定宽右对齐，拖动时滑轨不会被数字宽度带着跳） */
-#idle-alpha-val, #hover-alpha-val {
-  min-width: 40px; text-align: right; font-variant-numeric: tabular-nums;
+/* v1.1.12：不透明度滑条（Fluent 观感，强调色填充）
+   2026-12-16 统一滑块标准：滑轨 120×20；与右侧数值间距 6px（4 网格唯一登记例外）；
+   数值列 44px 右对齐（控件块 120+6+44=170px）。颜色行透明度滑块同规格，不单独压窄。 */
+input.slider {
+  width: 120px; height: 20px; margin: 0;
+  accent-color: var(--accent); cursor: pointer; flex: 0 0 auto;
+}
+input.slider:disabled { cursor: default; }
+/* v1.19.0 G2：不透明度数值挪到滑轨右侧；2026-12-16 统一为 44px 定宽、14/20 常规文字色、
+   tabular-nums，不用等宽字体，拖动时滑轨不会被数字宽度带着跳 */
+.row .right.slider-ctl { gap: 6px; min-width: 170px; }
+.slider-val {
+  width: 44px; flex: 0 0 44px; text-align: right; white-space: nowrap;
+  font-family: var(--font); font-size: 14px; line-height: 20px; color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
 /* ToggleSwitch：Win11 规格 40×23，滑块 15px，开态用强调色 */
@@ -910,9 +920,9 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
         </div>
         <div class="row">
           <div class="label" data-i18n="appearance.bg.idle.alpha">常规不透明度</div>
-          <div class="right">
+          <div class="right slider-ctl">
             <input type="range" id="bg-idle-alpha" class="slider" min="1" max="100" step="1">
-            <span class="value mono" id="idle-alpha-val">50%</span>
+            <span class="slider-val" id="idle-alpha-val">50%</span>
           </div>
         </div>
         <div class="row">
@@ -924,9 +934,9 @@ input.slider { width: 168px; accent-color: var(--accent); cursor: pointer; flex:
         </div>
         <div class="row">
           <div class="label" data-i18n="appearance.bg.hover.alpha">悬停不透明度</div>
-          <div class="right">
+          <div class="right slider-ctl">
             <input type="range" id="bg-hover-alpha" class="slider" min="1" max="100" step="1">
-            <span class="value mono" id="hover-alpha-val">70%</span>
+            <span class="slider-val" id="hover-alpha-val">70%</span>
           </div>
         </div>
         <div class="row">

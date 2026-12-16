@@ -2915,7 +2915,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **主题色变量统一**：`assets/ui/index.html` 用 `--raw-orange/pink/green/blue/purple` 五套原始色，派生强调色色块；`applyUiTheme` 把当前强调色写到 `data-accent-dot`，「自定义」磁贴预览圆点随强调色切换。
 - **卡片分组**：16 张卡片统一包进 `.group`，配 `.group-head`（标题 + 右侧操作区）；重复说明收敛为一行，完整细节挂组标题 `title` 提示。
 - **左栏图标**：隐藏 SVG sprite 内 10 个 `<symbol id="ico-*">`（16 设计盒、`currentColor`、1.5 描边），左栏用 `<use href="#ico-*">` 引用，杜绝字符图标回归。
-- **Win11 控件规格**：`:focus-visible` 2px 强调色 + 2px 偏移；`prefers-reduced-motion` 降级；开关 40×23（滑块 15、行程 17）；滑条 168px、行右侧控件区最小 168px、下拉 28px、常规按钮 32px / 紧凑 24px；容器 12px、控件 6px、预览内嵌 4px。
+- **Win11 控件规格**：`:focus-visible` 2px 强调色 + 2px 偏移；`prefers-reduced-motion` 降级；开关 40×23（滑块 15、行程 17）；滑条 120×20、与数值间距 6px、数值列 44px、控件块 170px（2026-12-16 三项目统一滑块标准；旧 168px / 40px 口径已废）、行右侧控件区最小 168px（滑块行 ≥170px）、下拉 28px、常规按钮 32px / 紧凑 24px；容器 12px、控件 6px、预览内嵌 4px。
 - **少选项控件**：选项 ≤3 的下拉改为 `.seg` 分段控件（`role="radio"` + `aria-checked` + 方向键 + 单个 tabIndex）；单选项（调节范围）改为静态值文本。
 - **契约测试**：`src/settings/assets.rs` 锁住图标 sprite、组标题数量、Win11 规格、分段控件与 `.bat` 字节级约束（CRLF / 无 BOM / 全 ASCII）。
 
@@ -2932,7 +2932,7 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
 - **自定义主题选中态**：五套 `--nav-sel` 由淡主题色 tint 改为 `#FFFFFF`，配合既有 `--shadow` 读作「白底卡片」；深色 / 浅色两档不变。
 - **恢复默认常显**：`.section-reset` 从「透明底 + 仅 hover 出边框」改为常显描边小按钮（24px 高、`--ctl` 底、`--ctl-border` 描边，与 `.btn.compact` 同规格）；`atDefaults` 时 `opacity: .45` + `cursor: default`，按钮仍在原位、只是不可点。（v2.3.2 起改为复用 `.btn` 32px 常规按钮、无图标，见 §13.24）
 - **左栏底部**：`.rail-foot` 的 padding 改为 `var(--s2) var(--s2) var(--s3)`——功能页「设置」按钮靠这 8px 水平内边距自然收成 154px 并**水平居中**（186 左栏 → 两侧各 16px），同时与窗口下边界留 12px。`.settings-entry` 本体保持 `width: 100%`，因为设置页顶部「返回」共用同一个类，不能为了收窄「设置」而把「返回」一起改窄。
-- **不透明度数值**：从左侧标签下的 `.desc` 移到滑轨右侧（`min-width: 40px` 右对齐、等宽数字），拖动时 `"50%"` 实时刷新；滑轨位置不随数字宽度跳动。
+- **不透明度数值**：从左侧标签下的 `.desc` 移到滑轨右侧（2026-12-16 起定宽 44px 右对齐、14/20 常规文字色、`tabular-nums`，不再用等宽字体与旧 `min-width: 40px`），拖动时 `"50%"` 实时刷新；滑轨位置不随数字宽度跳动。
 - **快捷键卡**：删除底部「全部恢复默认」按钮与 `hotkeys.reset` 配置路径（白名单同步收紧，写入会被拒），整节恢复统一走右上角 `resetSection`；逐行 `hotkeys.reset.<action>` 保留。
 
 ### 13.9 v1.19.0 G3：快捷键禁用联动

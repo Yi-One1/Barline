@@ -2873,12 +2873,12 @@ mod tests {
             "开关滑块行程必须与 40×23 尺寸匹配"
         );
         assert!(
-            INDEX_HTML.contains("input.slider { width: 168px"),
-            "滑条宽度必须是 168px"
+            INDEX_HTML.contains("input.slider {\n  width: 120px; height: 20px; margin: 0;"),
+            "滑条必须是 120×20 且清掉默认外边距"
         );
         assert!(
-            INDEX_HTML.contains("min-width: 168px"),
-            "行右侧控件区最小宽度必须是 168px"
+            INDEX_HTML.contains(".row .right { display: flex; align-items: center; justify-content: flex-end; gap: var(--s2); flex: 0 0 auto; min-width: 168px; }"),
+            "常规行右侧控件区最小宽度必须是 168px"
         );
         assert!(
             INDEX_HTML.contains("select { height: 28px"),
@@ -2888,6 +2888,78 @@ mod tests {
             INDEX_HTML.contains("height: 32px; padding: 0 12px"),
             "常规按钮高度必须是 32px"
         );
+    }
+
+    /// 2026-12-16 统一滑块标准（三项目一致）：滑轨 120×20，与数值间距 6px，
+    /// 数值列 44px 右对齐、14/20 常规文字色、tabular-nums（不用等宽字体），
+    /// 控件块 170px、行右侧控件区最小宽 ≥170px；颜色行透明度滑块同规格。
+    #[test]
+    fn sliders_follow_unified_win11_standard() {
+        let slider_at = INDEX_HTML.find("input.slider {").expect("缺 input.slider 规则");
+        let slider: String = INDEX_HTML[slider_at..].chars().take(320).collect();
+        let slider = slider.as_str();
+        assert!(
+            slider.contains("width: 120px; height: 20px; margin: 0;"),
+            "滑条必须是 120×20 且清掉默认外边距"
+        );
+        assert!(slider.contains("accent-color: var(--accent)"), "滑条填充用强调色");
+        assert!(slider.contains("cursor: pointer"), "滑块悬停必须是手型");
+        assert!(
+            INDEX_HTML.contains("input.slider:disabled { cursor: default; }"),
+            "滑块禁用态必须回落系统箭头"
+        );
+
+        let ctl_at = INDEX_HTML.find(".row .right.slider-ctl {").expect("缺 slider-ctl 规则");
+        let ctl: String = INDEX_HTML[ctl_at..].chars().take(120).collect();
+        let ctl = ctl.as_str();
+        assert!(ctl.contains("gap: 6px"), "滑轨与数值间距必须是 6px（4 网格唯一登记例外）");
+        assert!(ctl.contains("min-width: 170px"), "滑块行右侧控件区最小宽必须是 170px");
+
+        let val_at = INDEX_HTML.find(".slider-val {").expect("缺 slider-val 规则");
+        let val: String = INDEX_HTML[val_at..].chars().take(300).collect();
+        let val = val.as_str();
+        for needle in [
+            "width: 44px",
+            "text-align: right",
+            "font-family: var(--font)",
+            "font-size: 14px",
+            "line-height: 20px",
+            "color: var(--text)",
+            "font-variant-numeric: tabular-nums",
+        ] {
+            assert!(val.contains(needle), "滑块数值列缺少 {needle}");
+        }
+        assert!(!val.contains("--font-mono"), "滑块数值不是代码，不许用等宽字体");
+
+        for (slider_id, val_id) in [
+            ("bg-idle-alpha", "idle-alpha-val"),
+            ("bg-hover-alpha", "hover-alpha-val"),
+        ] {
+            let block = format!(
+                "<div class=\"right slider-ctl\">\n            <input type=\"range\" id=\"{slider_id}\" class=\"slider\" min=\"1\" max=\"100\" step=\"1\">\n            <span class=\"slider-val\" id=\"{val_id}\">"
+            );
+            assert!(
+                INDEX_HTML.contains(&block),
+                "{slider_id} / {val_id} 必须使用 .right.slider-ctl + .slider-val（不再挂 .mono）"
+            );
+            // 拖动只改本地显示：input 事件只刷新百分比文字，绝不发 set；落盘仍由 change（bind）触发
+            let at = INDEX_HTML
+                .find(&format!("document.getElementById(\"{slider_id}\").addEventListener(\"input\""))
+                .expect("缺滑条 input 监听");
+            let body: String = INDEX_HTML[at..].chars().take(170).collect();
+            assert!(
+                body.contains("textContent = e.target.value + \"%\""),
+                "{slider_id} 拖动时必须实时刷新百分比"
+            );
+            assert!(
+                !body.contains("set("),
+                "{slider_id} 拖动时只改本地显示，不许每动一格就发命令"
+            );
+            assert!(
+                INDEX_HTML.contains(&format!("bind(\"{slider_id}\", \"appearance.")),
+                "{slider_id} 必须经 bind（change 事件）才落盘"
+            );
+        }
     }
 
     /// G4 返工：歌词 / 媒体筛选的布局契约，防止独占按钮行与孤零零的操作列回来。

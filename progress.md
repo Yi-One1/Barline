@@ -1,6 +1,6 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
-> 最后更新：2026-12-16 ｜ 当前分支：`main` ｜ 当前版本：**v2.6.0**（已发布）；`main` 顶部含未发布的 D2 收尾（待验收）
+> 最后更新：2026-12-16 ｜ 当前分支：`main` ｜ 当前版本：**v2.6.0**（已发布）；`main` 顶部含未发布的 D2 与滑块标准对齐（待验收）
 > 新对话先读本文件，再执行 `git status` / `git log --oneline -8` 核对现场；文档与源码冲突时，以源码、测试和 `git` 记录为准。
 
 ## 0. 项目速览
@@ -44,6 +44,19 @@
 - **验证**：`-Task test` **891 passed / 0 failed / 1 ignored**；`-Task clippy` 0 警告。
 - **文档**：`docs/PRD.md` §7.4、`CHANGELOG.md` [未发布]、本文件同步。
 - **真机验收步骤**：① 有正在播放的应用时打开 设置 → 媒体筛选 →「检测到的应用」点「刷新」→ 正常应用照常列出、可加入名单；② 若本机存在报不出 AUMID 的媒体会话（日志出现 `枚举：会话 #N 没有 AUMID，显示为灰态行`），列表里出现一行灰掉的「未知播放器 / 无法解析进程名」，按钮不可点；③ 切换黑名单 / 白名单、开关总开关，原有行为不变。
+
+### 1.1b 待验收 · 滑块对齐统一标准（未发布）
+
+用户 2026-12-16 要求按 win11-desktop-ui-standards 刚更新的滑块标准改造本软件滑块。
+
+- **新标准（三项目统一，2026-12-16）**：原生 `<input type="range">` + `accent-color`；滑轨固定 120×20px（不随数值伸缩）；滑轨与右侧数值间距 6px（4 网格唯一登记例外）；数值列定宽 44px、右对齐、`tabular-nums`、Text 14/20、常规文字色，带单位，不用等宽字体；控件块定宽 170px（120+6+44），行右侧控件区最小宽 ≥170px；颜色行透明度滑块同规格；滑块悬停手型、禁用箭头。
+- **旧实现差异**：滑条 168px、未定高度、行右侧 gap 8px / min-width 168px、数值 `min-width: 40px` 且挂 `.mono` 类、次文字色。
+- **改动**：`assets/ui/index.html` 仅改外观页两条不透明度滑条（`bg-idle-alpha` / `bg-hover-alpha`）：`input.slider` 改为 `width: 120px; height: 20px; margin: 0` 并补 `:disabled { cursor: default }`；行右侧加 `.slider-ctl`（`gap: 6px; min-width: 170px`）；数值改用 `.slider-val`（44px 定宽右对齐、14/20 常规文字色、tabular-nums、Text 族名，不再挂 `.mono`）。拖动逻辑不变：`input` 只刷新百分比文字，`change`（`bind`）才发 `set`。
+- **测试**：`src/settings/assets.rs` 更新 `windows_11_control_specs_are_locked`，新增 `sliders_follow_unified_win11_standard`（CSS 数值、两个滑条 DOM 结构、数值字体/颜色、拖动不发命令）。
+- **实测（headless Edge，真样式表，2026-12-16）**：`slider 120×20`、数值列 `44×20`、间距 `6px`、控件块 `170px`、`line-height 20px`、`font-size 14px`、常规文字色、右对齐、`tabular-nums`、Text 族名、无横向溢出。
+- **验证**：`-Task test` **892 passed / 0 failed / 1 ignored**；`-Task clippy` 0 警告。
+- **文档**：`PROJECT-DESIGN.md`（核对日期 + 滑块条目）、`docs/ARCHITECTURE.md` §13.6/§13.8、`CHANGELOG.md` [未发布]、本文件同步。
+- **真机验收步骤**：① 打开 设置 → 外观 →「小组件背景」，确认两条滑条比原来短一些（约 120px），右侧百分比固定 44px 列、右对齐不跳动；② 拖动「常规不透明度」「悬停不透明度」滑条，百分比实时变化，松手才落盘且小组件背景即时生效；③ 悬停滑条与数值为手型光标；④ 与其它行（分段、下拉、开关）垂直居中对齐，无文字换行或横向溢出。
 
 ### 1.2 设置页：原生尝试已回退 + 打开性能优化
 
@@ -273,7 +286,8 @@
 - v2.5.1 追加：`installer_script_contract` 锁定安装 / 卸载的 `taskkill` 必须走 `nsExec::Exec`，并拒绝 `ExecWait` 写法。
 - v2.6.0 追加：托盘 / 小组件三档点击的默认值与旧配置迁移（`click_actions_are_persisted_and_legacy_values_are_accepted`、`general_defaults_are_tray_single_off_and_double_open_app`）、设置页底色常量（浅 `#F3F3F3` / 深 `#202020`）、版本元数据四处同步（`release_version_metadata_is_in_sync`：`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi`）。
 - 待验收（D2）追加：`unknown_aumid_sessions_collapse_into_one_unplayable_row`（空 AUMID 会话合并一行、顺序保留、`playable=false` / `process=""` / `display_name="未知播放器"`，正常会话仍可加入）。
-- 当前基线 **891 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- 待验收（滑块标准）追加：`sliders_follow_unified_win11_standard`（滑轨 120×20、间距 6px、数值列 44px 右对齐 14/20 常规文字色 tabular-nums、控件块 170px、两条透明度滑条同规格、拖动不发命令）。
+- 当前基线 **892 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - 渲染像素、真实热键、卡顿体感必须用户真机看；截图需先征得同意。
 - 每组交付前自己跑 `-Task test` / `-Task clippy` 并读汇总，不信自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时正常跳过。
