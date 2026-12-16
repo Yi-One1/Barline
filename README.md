@@ -15,10 +15,10 @@
 
 ## 下载
 
-最新版本：[v2.6.0](https://github.com/Yi-One1/Barline/releases/tag/v2.6.0) · [全部版本](https://github.com/Yi-One1/Barline/releases)
+最新版本：[v2.6.1](https://github.com/Yi-One1/Barline/releases/tag/v2.6.1) · [全部版本](https://github.com/Yi-One1/Barline/releases)
 
-- **安装版（推荐）**：`Barline-v2.6.0-x64-setup.exe`。按用户安装，无需管理员；带开始菜单、卸载项和可选桌面快捷方式，支持在「设置 → 关于」里检查更新并一键升级。
-- **便携版**：`Barline-v2.6.0-x64-portable.zip`。解压后双击 `barline.exe` 即用，不写安装/卸载注册表项；压缩包根目录含 `barline.exe`、`README.txt`、`LICENSE.txt`。开机自启默认开启，会在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入一项，可在设置中关闭。发现新版本只打开发布页，不自动替换。
+- **安装版（推荐）**：`Barline-v2.6.1-x64-setup.exe`。按用户安装，无需管理员；带开始菜单、卸载项和可选桌面快捷方式，支持在「设置 → 关于」里检查更新并一键升级。
+- **便携版**：`Barline-v2.6.1-x64-portable.zip`。解压后双击 `barline.exe` 即用，不写安装/卸载注册表项；压缩包根目录含 `barline.exe`、`README.txt`、`LICENSE.txt`。开机自启默认开启，会在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入一项，可在设置中关闭。发现新版本只打开发布页，不自动替换。
 - v2.5.0 起发布包改用带架构的新资产名，自动更新只认 `Barline-v<版本>-x64-setup.exe`。v2.5.0 发布时曾额外提供一次旧名 `Barline-v2.5.0-setup.exe` 过渡，之后不再发布旧名文件。
 
 ## 界面
@@ -164,7 +164,7 @@ Barline/
 
 **自动更新没反应？**
 
-只有安装版支持自动更新；便携版请到 Releases 手动下载。更新器只认带 `x64` 的安装包 `Barline-v<版本>-x64-setup.exe`。v2.6.0 新增托盘左键单击 / 双击与双击小组件的三档独立设置；v2.5.1 修复静默更新时 `taskkill` 弹出控制台窗口的问题。
+只有安装版支持自动更新；便携版请到 Releases 手动下载。更新器只认带 `x64` 的安装包 `Barline-v<版本>-x64-setup.exe`。v2.6.1 让「检测到的应用」不再静默丢弃无 AUMID 的媒体会话并统一了设置页滑块尺寸；v2.6.0 新增托盘左键单击 / 双击与双击小组件的三档独立设置；v2.5.1 修复静默更新时 `taskkill` 弹出控制台窗口的问题。
 
 ## 反馈与贡献
 

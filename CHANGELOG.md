@@ -2,7 +2,7 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)。完整历史版本与发布资产见 [GitHub Releases](https://github.com/Yi-One1/Barline/releases)。
 
-## [未发布]
+## [v2.6.1] - 2026-12-16
 
 ### 变更
 
@@ -11,6 +11,11 @@
 ### 修复
 
 - 设置页「媒体筛选 → 检测到的应用」不再静默丢弃没有 AUMID 的媒体会话：改为显示一行灰态的「未知播放器」（副文本「无法解析进程名」，「加入」按钮置灰不可点，悬停提示无法识别）；多个此类会话合并为一行。表外播放器继续显示「未知播放器」，不改显示进程名。
+
+### 验证
+
+- `-Task test`：892 passed / 0 failed / 1 ignored。
+- `-Task clippy`：0 警告。
 
 ## [v2.6.0] - 2026-12-15
 
