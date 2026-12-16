@@ -68,6 +68,7 @@
   - `Barline-v2.6.1-x64-portable.zip`：588,811 字节；SHA-256 `46FA18480480E390BA5B1C9B2339C38F445BE288FD54C94C7FCA4EA5BD82EAE9`（本地 `曲栏Barline-v2.6.1-x64-portable.zip`；zip 根目录三文件 `barline.exe`、`LICENSE.txt`、`README.txt`）
 - 已验证安装包 `FileVersion` / `ProductVersion` = `2.6.1`，GitHub Release 两个资产的 size 与 digest 均与本地一致。
 - 本地 `dist\` 根目录只留 v2.6.1 两个包；v2.6.0 两个包及 3 个材料文件（`CLEANUP-MANIFEST-v2.6.0.txt`、`CLEANUP-REPORT-v2.6.0.txt`、`RELEASE-NOTES-v2.6.0.md`）已移入 `dist\历史版本\`，历史包全部保留。
+- 清理：2026-12-16 用户确认「0 删除」，未删除任何文件；`target\` 约 5.2 GB 构建缓存与 `dist\历史版本\` 约 92 MB 均保留。
 
 ### 1.4 历史发布资产
 
@@ -151,8 +152,8 @@ v2.6.0 / v2.5.1 的资产与 SHA-256 记录见 GitHub Releases 对应页面与 C
 - [x] 仓库体检与推送 `main`：敏感扫描仅命中测试夹具 `C:\Users\me\AppData\Local\Barline`（安全）；19 个 Markdown 本地相对链接全部有效；`.workbuddy/`、`AGENTS.md`、`dist/`、`target/` 均未入库；release commit `218e1f7` 已推送。
 - [x] `-Task package` 出包、v2.6.0 材料移入 `dist\历史版本\`、v2.6.1 两个包留在 `dist\`。
 - [x] annotated tag `v2.6.1`（指向 `218e1f7`）→ push tag → 发布 GitHub Release「曲栏 Barline v2.6.1」并上传两个资产，digest 与本地一致。
-- [ ] 清理文件：清单已给用户，等确认后删除（不删构建缓存、`dist\` 当前版与历史版本）。
-- [ ] 发布信息回填：已回填 1.3 与本清单。
+- [x] 清理文件：清单已给用户，2026-12-16 用户确认「0 删除」；未删除任何文件，`target\` 构建缓存、`dist\` 当前版与 `dist\历史版本\` 全部保留（项目内无 `.log`/`.tmp`/`.bak` 等垃圾文件）。
+- [x] 发布信息与清理结果已回填 1.3 与本清单。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
