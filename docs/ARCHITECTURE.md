@@ -496,7 +496,7 @@ debug     = 1            # 行号级调试信息，不进 release
 | `platform/wake.rs` | `WakeHwnd(HWND)` + `unsafe impl Send/Sync`、`EventSink::send()` | 70 |
 | `platform/single_instance.rs` | `CreateMutexW(Local\Barline.SingleInstance)`、`ERROR_ALREADY_EXISTS` → 找已有窗口 → `PostMessageW(WM_BARLINE_SHOW_SETTINGS)` → 退出 | 100 |
 | `media/smtc.rs` | MTA 线程主循环：manager 获取、4 个事件订阅、500ms 轮询、命令执行、元数据 diff | 460 |
-| `media/wasapi.rs` | 全活动渲染设备音频会话枚举（检测列表）、默认设备唯一在出声应用（兜底）、`GetProcessId` → 进程名、peak 门控、系统/应用音量设置 | 340 |
+| `media/wasapi.rs` | 全活动渲染设备音频会话枚举（检测列表）、默认设备全部在出声应用（兜底 / 暂停抑制）、`GetProcessId` → 进程名、peak 门控、系统/应用音量设置 | 340 |
 | `media/cover.rs` | `IRandomAccessStreamReference::OpenReadAsync().join()` → `DataReader` → `Vec<u8>` → WIC 缩放解码 → BGRA + 主色 | 240 |
 | `media/launch.rs` | AUMID/进程名 → 枚举顶层窗口（`EnumWindows` + `GetWindowThreadProcessId`）→ `ShowWindow(SW_RESTORE)` + `SetForegroundWindow`；失败 → Bing | 200 |
 | `media/shellapps.rs` | `shell:AppsFolder` 枚举开始菜单应用（本地化名 / AppID / exe 路径）、解析 `{已知文件夹}\相对路径`、开始菜单快捷方式 AppID → 目标 exe；5 分钟缓存 | 430 |
@@ -1905,30 +1905,43 @@ sequenceDiagram
 > 增加复杂度与风险），改用 **2 秒轮询**（无 SMTC 会话 / 忽略态 / 显示会话暂停时启用）。
 > PRD P1-08 要求"2 秒内出现"，轮询周期正好 2s，满足。
 >
-> **实现（2026-12-28）**：`wasapi::unique_active_app()` 枚举默认渲染设备上
+> **实现（2026-12-28；一致性修复后更新）**：`wasapi::audible_apps()` 枚举默认渲染设备上
 > `AudioSessionState == Active` 且音频峰值 ≥ `AUDIBLE_PEAK`（0.003）的会话（有的播放器暂停时
 > 仍保持 Active 但峰值 0，不算在出声），先经 `appname::host_identity_for` 把助手 / 嵌入式
-> 运行时进程归到宿主（如 `steamwebhelper.exe` → `steam.exe`），再按映像名去重；只有一个
-> 应用在响才返回（多个不同应用同时出声拒绝猜测）。媒体线程在**没有 SMTC 会话时、忽略态
-> （当前 SMTC 会话被筛选挡下）以及显示会话暂停时**都每 2s（`limits::MEDIA_FALLBACK_POLL_MS`）探测一次；命中后
-> 兜底画面保持，不因其它被过滤的 SMTC 会话身份翻转而发 `SessionCleared`；忽略态只有在
-> SMTC 会话恢复为正常会话或兜底本身结束时才让位。候选必须通过 `MediaIndex::is_filtered(process, "")`，
-> 且**不能是有正常 SMTC 会话的应用**（`PollState::smtc_images` 由 1s 全会话复核刷新，小写映像名；
-> 如正在播放的汽水音乐有完整 SMTC 快照，不能被当成没有歌名 / 封面 / 播控的兜底条）；
+> 运行时进程归到宿主（如 `steamwebhelper.exe` → `steam.exe`），再按映像名去重，返回**全部**
+> 在出声应用（不再要求「唯一在出声」——多个兜底应用同时在响是合法状态，如腾讯视频和 Steam
+> 同时播）。`fallback_candidates(apps, index, smtc_images)` 再统一做小写映像名去重（保留第一个
+> 代表）、`MediaIndex::is_filtered(process, "")` 过滤、并排除有正常 SMTC 会话的应用
+> （`PollState::smtc_images` 由 1s 全会话复核刷新；如正在播放的汽水音乐有完整 SMTC 快照，
+> 不能被当成没有歌名 / 封面 / 播控的兜底条）。媒体线程在**没有 SMTC 会话时、忽略态
+> （当前 SMTC 会话被筛选挡下）以及显示会话暂停时**都每 2s（`limits::MEDIA_FALLBACK_POLL_MS`）
+> 探测一次；`PollState::known_audible` 保存上一次探测时已经在出声的兜底候选映像名（基线），
+> 规则与 SMTC 的 `known_playing` 一致：
+> - 当前兜底应用仍在出声：只有不在旧基线里的**新开始出声**应用（且未被 `fallback_hold`
+>   抑制）才切换；已在出声的其它兜底应用不抢焦点（显示锁定）；
+> - 当前兜底应用停止出声（不可显示）：从其余可显示候选里选第一个切过去（同 SMTC 显示会话
+>   消失时从其余在播会话里挑一个），没有才结束兜底并清空 / 回图标态；
+> - 没有兜底显示时：取第一个可显示候选（暂停 SMTC 垫着时排除 `fallback_hold` 里的应用）。
+>
 > 命中则广播 `NowPlaying{ state: Fallback, track: None, session.source: Wasapi, process_id: 音频会话 pid }`
-> （应用名来自 `appname::display_name_for_process`），消失或被名单排除则清空；正常 SMTC
-> 快照成功发布时才清掉兜底。忽略态的 `GetCurrentSession()` 失败分支同样依赖这次探测。
+> （应用名来自 `appname::display_name_for_process`）；兜底画面保持，不因其它被过滤的 SMTC
+> 会话身份翻转而发 `SessionCleared`；忽略态只有在 SMTC 会话恢复为正常会话或兜底本身结束时
+> 才让位；正常 SMTC 快照成功发布时才清掉兜底。忽略态的 `GetCurrentSession()` 失败分支同样
+> 依赖这次探测。兜底应用与 SMTC 播放器的决策规则完全一致，只有系统接口决定的能力差异：
+> 兜底应用没有元数据 / 播控 / 暂停状态，轮询是 2s（SMTC 为 1s），两个同时在响时完整 SMTC
+> 播放器优先（用户已确认）。
 >
 > **正在播放优先（2026-12-28 问题 1 修复；验收修复后更新）**：显示着暂停 / 停止的正常 SMTC 会话时，`tick`
-> 仍调用 `poll_fallback(..., return_to_smtc = true)`：唯一在出声、名单放行且**没有正常 SMTC 会话**
+> 仍调用 `poll_fallback(..., return_to_smtc = true)`：在出声、名单放行且**没有正常 SMTC 会话**
 > 的兜底应用压过暂停的 SMTC 会话；`fallback` 存在且 SMTC 未恢复播放时，发布点提前 return，暂停的 SMTC 快照
-> 不得覆盖兜底。兜底接管前先 `remember_leaving()` 记住暂停会话的歌词钟；兜底结束且
+> 不得覆盖兜底。兜底接管 / 切换前先 `remember_leaving()` 记住旧快照的歌词钟；兜底结束且
 > `return_to_smtc = true` 时不发 `SessionCleared`，由同一轮 `tick` 重新发布暂停快照。B 方案
-> 同样适用于兜底：暂停时刻 `begin_pause_hold` 用 `wasapi::audible_apps()` + `summarize_audible()`
-> 记录**全部**已经在出声且名单放行的应用映像名到 `fallback_hold`（集合，不是单个 Option——
+> 同样适用于兜底：暂停时刻 `begin_pause_hold` 用 `active_audio_probe()`（全部在出声应用）
+> 经 `fallback_candidates` 过滤后记录全部应用映像名到 `fallback_hold`（集合，不是单个 Option——
 > 暂停瞬间被暂停播放器的尾音 + 另一个仍在播的播放器可能同时在出声，`unique_active_app` 会返回 None），
-> 继续响不抢焦点；每次 2s 探测按当前全部在出声映像名做 `retain`，停止出声的应用移除，
-> 之后再出声才算新事件；SMTC 恢复播放 / 切换会话 / 进入忽略态 / 清空显示时都清掉 `fallback_hold`。
+> 继续响不抢焦点；每次 2s 探测按当前兜底候选映像名做 `retain`，停止出声的应用移除，
+> 之后再出声才算新事件；抑制集合在暂停期间持续有效（显示别的兜底应用也不清除），
+> SMTC 恢复播放 / 切换会话 / 进入忽略态 / 清空显示时才清掉 `fallback_hold`。
 >
 > **显示锁定与暂停粘性（2026-12-28 问题 2 修复；验收修复后更新）**：正常会话读通属性后把句柄钉进
 > `display_session`（`tick` 的 `Ok(props)` 分支），`acquire_session` 之后始终读它，不再每轮
