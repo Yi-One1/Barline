@@ -27,6 +27,7 @@
 //! 只要 SMTC 还在、AUMID 反查不到进程时就走这条路（未知播放器），
 //! 并且结果缓存 30 秒（含失败结果），滚轮连发不会反复枚举窗口。
 
+use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -59,12 +60,14 @@ const PKEY_APP_USER_MODEL_ID: PROPERTYKEY = PROPERTYKEY {
 /// 播放器窗口晚几秒才建的情况可接受（下一次滚轮就重新尝试）。
 const CACHE_TTL: Duration = Duration::from_secs(30);
 
-/// (AUMID 小写, 反查结果 `(pid, 映像名)` 或 None=未找到, 记录时刻)
-type CacheEntry = Option<(String, Option<(u32, String)>, Instant)>;
+/// 多条目缓存：不同 AUMID（网易云、汽水、LX Music…）同时存在时，单槽缓存会逐条互相
+/// 顶掉，导致每一轮 tick 都重新枚举窗口 / 全进程扫描（日志每 20ms 刷屏）。
+/// 上限 32 条；过期条目按 TTL 清理。
+type CacheMap = HashMap<String, (Option<(u32, String)>, Instant)>;
 
-fn cache() -> &'static Mutex<CacheEntry> {
-    static CACHE: OnceLock<Mutex<CacheEntry>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(None))
+fn cache() -> &'static Mutex<CacheMap> {
+    static CACHE: OnceLock<Mutex<CacheMap>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 /// AUMID → 进程映像名（小写、含 `.exe`）。未知返回 `None`。
@@ -85,9 +88,9 @@ pub(crate) fn process_entry_for_aumid(aumid: &str) -> Option<(u32, String)> {
         return None;
     }
     if let Ok(guard) = cache().lock() {
-        if let Some((cached_key, cached_found, at)) = guard.as_ref() {
-            if cached_key == &key && at.elapsed() < CACHE_TTL {
-                return cached_found.clone();
+        if let Some((found, at)) = guard.get(&key) {
+            if at.elapsed() < CACHE_TTL {
+                return found.clone();
             }
         }
     }
@@ -112,7 +115,11 @@ pub(crate) fn process_entry_for_aumid(aumid: &str) -> Option<(u32, String)> {
     }
 
     if let Ok(mut guard) = cache().lock() {
-        *guard = Some((key, found.clone(), Instant::now()));
+        guard.retain(|_, (_, at)| at.elapsed() < CACHE_TTL);
+        if guard.len() >= 32 {
+            guard.clear();
+        }
+        guard.insert(key, (found.clone(), Instant::now()));
     }
     found
 }
