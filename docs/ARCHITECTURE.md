@@ -1917,6 +1917,19 @@ sequenceDiagram
 > （应用名来自 `appname::display_name_for_process`），消失或被名单排除则清空；正常 SMTC
 > 快照成功发布时才清掉兜底。忽略态的 `GetCurrentSession()` 失败分支同样依赖这次探测。
 >
+> **显示锁定与暂停粘性（2026-12-28 问题 2 修复）**：正常会话读通属性后把句柄钉进
+> `display_session`（`tick` 的 `Ok(props)` 分支），`acquire_session` 之后始终读它，不再每轮
+> 盲从 `GetCurrentSession()`。`scan_decision(candidates, displayed, suppressed_playing)`：
+> 当前显示会话仍在（正常）时，在播则 Keep；暂停时只有**未被抑制**的新在播普通会话才
+> Switch，否则 Keep（暂停不是换台信号）。暂停时刻 `tick` 用 `suppressed_at_pause` 记录其它
+> 已在播会话到 `suppressed_playing`，`rescan_sessions` 用 `prune_suppressed` 维护（停播移除，
+> 之后重播算新事件）。主循环枚举闸 `scan_gate(filtered, displayed_paused)`：**正在播放的
+> 正常路径 (false,false) 仍不枚举**；暂停或过滤时按 1s 闸复核。正常播放时
+> `follow_new_playing` 检查系统当前会话是否切到另一个正常在播会话，暂停时
+> `follow_new_playing_while_paused` 即时跟进未被抑制的新在播会话。`ScanDecision::Release` /
+> `apply_release` 已删除（显示锁定后不再需要回到 GetCurrentSession 路径）；无正常会话时
+> `clear_display_snapshot` 统一清空并记住歌词钟。
+>
 > **WebView2 归并（2026-12-28，v2.7.0）**：`msedgewebview2.exe` 是嵌入的 WebView2 运行时，
 > 不是 Edge 浏览器也不是独立应用。检测列表里按运行时容器处理：音频会话侧经
 > `host_identity_for` 归并到宿主进程，媒体会话侧直接跳过不单列；不再从同名进程里任选一个
@@ -2796,7 +2809,7 @@ GET https://lrclib.net/api/get?track_name=<t>&artist_name=<a>&album_name=<al>&du
 | # | 规则 | 违反的后果 |
 |---|---|---|
 | 1 | `timeline_at` 只能是 `position_ms` 的**采样时刻**：写位置必同写时刻，不写位置不许刷时刻 | 「陈旧位置 @ 新鲜时刻」→ 同一 tick 里别的字段一变就广播出去，整段已播时间被吃掉且不可恢复 |
-| 2 | 任何丢弃 `self.last` 的地方（发布换曲 / `session cleared` / `switch_display_session` / `apply_release` / `enter_ignored`）必须先 `remember_leaving()` | 漏一处 = 这条路线上「这首歌的钟」仍会归零（跨应用返回、切歌再切回都是这条） |
+| 2 | 任何丢弃 `self.last` 的地方（发布换曲 / `session cleared` / `switch_display_session` / `clear_display_snapshot` / `enter_ignored`）必须先 `remember_leaving()` | 漏一处 = 这条路线上「这首歌的钟」仍会归零（跨应用返回、切歌再切回都是这条） |
 | 3 | `Reset` 前先查 `LyricClockMemory`（键 `(aumid, track_id)`，TTL 30min、CAP 16、只在离开时写），查不到才是真新歌归零 | 每次身份变化都从第一句重唱（用户报的「越用越滞后」就是这么来的） |
 | 4 | `Carry` 的锚点用 `PlaybackInfoChanged` 的**事件到达时刻**，不是检测轮 `now` | 锚点落在检测窗口上界、系统性偏晚；主循环停摆（休眠/卡死）后更会永久超前 |
 

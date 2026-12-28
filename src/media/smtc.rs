@@ -131,7 +131,7 @@ pub enum SessionChoice {
     Hide,
 }
 
-/// 一次会话枚举结果的**状态动作**（G8-①）。
+/// 一次会话枚举结果的**状态动作**（G8-①；v2.7.x 起统一为「显示锁定」模型）。
 ///
 /// 把「候选画像」翻译成媒体线程要做的动作，刻意不含 COM 句柄：
 /// [`PollState::decide_scan`] 是纯逻辑，整个多会话状态机因此可确定性单测。
@@ -141,10 +141,8 @@ pub enum ScanDecision {
     Switch(usize),
     /// 仍在显示同一个正常会话：只刷新句柄，缓存一律不动。
     Keep(usize),
-    /// 一个正常会话都没有 → 保持隐藏（沿用现状空态）。
+    /// 一个正常会话都没有 → 隐藏（或进入忽略态 / 兜底接管）。
     Hide,
-    /// 黑名单会话已全部消失 → 回到常规 `GetCurrentSession()` 路径，停止枚举。
-    Release,
 }
 
 /// **会话挑选的纯函数**（G8-① / 验收约束 6，可确定性单测、不依赖 COM）。
@@ -175,18 +173,41 @@ pub fn choose_session(candidates: &[SessionCandidate]) -> SessionChoice {
     }
 }
 
-/// 是否该发起一次低频会话枚举（G8-① / 验收约束 4、6 的测试化）。
+/// 暂停那一刻的「已在播放」集合：除当前显示会话外，其它正在播放且未被过滤的
+/// SMTC 会话（AUMID）。它们继续响也不算「新开始播放」，不抢焦点（B 方案）。
+fn suppressed_at_pause(
+    displayed_aumid: &str,
+    candidates: &[SessionCandidate],
+) -> std::collections::HashSet<String> {
+    candidates
+        .iter()
+        .filter(|c| c.playing && !c.ignored && c.aumid != displayed_aumid)
+        .map(|c| c.aumid.clone())
+        .collect()
+}
+
+/// 刷新暂停期间的抑制集合：停止播放 / 被过滤的移除——之后再响才算「新开始播放」。
+fn prune_suppressed(
+    suppressed: &mut std::collections::HashSet<String>,
+    candidates: &[SessionCandidate],
+) {
+    suppressed.retain(|aumid| {
+        candidates
+            .iter()
+            .any(|c| c.aumid == *aumid && c.playing && !c.ignored)
+    });
+}
+
+/// 是否轮到一次低频全会话枚举（1s 闸：`IGNORE_RECHECK_MS`）。
 ///
-/// **性能红线**：常规播放路径（`blacklist_hit == false`）永远返回 `false`，
-/// 所以 `GetSessions()` 绝不会进入每 50ms 的常规 tick；只有命中黑名单时才按
-/// [`IGNORE_RECHECK_MS`] 节流。`last_scan = None`（从未枚举）时首次命中立即放行，
-/// 避免用户等 1s 才看到另一个正在播放的播放器。
+/// `need_scan = false` 时永远返回 `false`（正在播放的正常路径由 [`scan_gate`] 把关，
+/// 不进入枚举）；`true`（过滤态 / 显示会话暂停态）时首次立即放行、之后每 1s 一次。
 pub fn session_scan_due(
-    blacklist_hit: bool,
+    need_scan: bool,
     last_scan: Option<Instant>,
     now: Instant,
 ) -> bool {
-    if !blacklist_hit {
+    if !need_scan {
         return false;
     }
     match last_scan {
@@ -197,94 +218,66 @@ pub fn session_scan_due(
     }
 }
 
-/// 平局时「粘住上次显示的那个正常会话」的下标（G8-⑥ / v1.14.0）。
+/// 一次会话枚举 → 媒体线程的状态动作（**纯函数**，零 COM / 零 IO）。
 ///
-/// **为什么必须有**：`choose_session` 的规则③在「全都暂停」时取 `GetSessions()`
-/// 系统顺序里第一个正常会话，而它**无法区分**「用户刚按下暂停」和「这首歌早就播完
-/// 了、只是会话还挂着」。暂停当前播放器的那一刻恰好落进规则③，于是小组件漂移到
-/// 一个从未播放的应用上（真机日志：汽水暂停后 0.5s 切到 `index=1` 的网易云，
-/// `playing=false`），连播控也跟着错位——按播放键恢复不了刚才暂停的那首歌。
+/// `displayed_aumid` = 小组件当前锁定显示的那个会话（`None` = 还没有显示会话）；
+/// `suppressed_playing` = 用户按下暂停那一刻**已经在播放**的其他会话 AUMID
+/// （「暂停前就在播」不算「新开始播放」，不抢焦点——问题 2 的 B 方案）。
 ///
-/// 判据只认「同一 AUMID **且未被过滤**」：
-/// - `!c.ignored` 前置不可省——否则等于给黑名单开后门（被拉黑的会话绝不许借粘性复活）；
-/// - 上次显示的会话已消失 → 返回 `None`，由 `choose_session` 兜底，
-///   于是「关掉汽水」仍然会正常跟随离开，不会粘在幽灵上。
-pub fn sticky_index(
-    candidates: &[SessionCandidate],
-    displayed_aumid: Option<&str>,
-) -> Option<usize> {
-    let shown = displayed_aumid.filter(|s| !s.is_empty())?;
-    candidates
-        .iter()
-        .position(|c| !c.ignored && c.aumid == shown)
-}
-
-/// 一次会话枚举 → 媒体线程的状态动作（G8-①，**纯函数**，零 COM / 零 IO）。
-///
-/// `displayed_aumid` = 小组件当前锁定显示的那个会话（`None` = 常规路径）。
-///
-/// **优先级次序**（G8-⑥ 修正，本身就是这个 bug 的本质——原来缺了第 3 条）：
-/// 1. 黑名单会话已全部消失 → [`ScanDecision::Release`]：回到常规路径，枚举停止；
-/// 2. 存在正常会话正在播放 → 走 [`choose_session`] 的规则②（合法切换必须保留：
-///    用户真在网易云点了播放，就该切过去）；
-/// 3. **没有正常会话在播 + 上次显示的那个仍在候选里 → [`ScanDecision::Keep`]**：
-///    平局不漂移，`Keep` 只刷新 COM 句柄，不清缓存、不重播、不动歌词钟；
-/// 4. 否则 → 走 [`choose_session`] 剩下的规则（系统顺序第一个正常会话 /
-///    全被过滤则 [`ScanDecision::Hide`]）。规则③退化为**冷启动兜底**：
-///    只在上次显示的会话已经消失时才会用到。
+/// **优先级次序**（显示锁定模型）：
+/// 1. 当前显示仍是正常会话：
+///    - 它自己在播 → [`Keep`](Self::Keep)（正在播放的不被抢走）；
+///    - 它暂停 / 停止 → 只有「正在播放且不在 `suppressed_playing` 里」的普通会话
+///      （= 暂停之后**新开始播放**的）才 [`Switch`](Self::Switch)；否则
+///      [`Keep`](Self::Keep) 粘住当前会话——暂停不是换台信号；
+/// 2. 没有可粘的显示会话（首次选择 / 当前会话消失 / 当前会话被过滤）：
+///    走 [`choose_session`]（优先正在播放的普通会话 → 系统顺序第一个普通会话 → 隐藏）。
 pub fn scan_decision(
     candidates: &[SessionCandidate],
     displayed_aumid: Option<&str>,
+    suppressed_playing: &std::collections::HashSet<String>,
 ) -> ScanDecision {
-    if !candidates.iter().any(|c| c.ignored) {
-        return ScanDecision::Release;
-    }
-    // 优先级的**中段**：没有正常会话在播时，不许离开上次显示的那个。
-    // 有正常会话在播时一律放行给 `choose_session`（规则②），
-    // 否则「用户真的切到另一个播放器」会被粘性永久拒绝。
-    let has_playing_normal = candidates.iter().any(|c| !c.ignored && c.playing);
-    if !has_playing_normal {
-        if let Some(i) = sticky_index(candidates, displayed_aumid) {
+    if let Some(shown) = displayed_aumid.filter(|s| !s.is_empty()) {
+        if let Some(i) = candidates
+            .iter()
+            .position(|c| !c.ignored && c.aumid == shown)
+        {
+            if !candidates[i].playing {
+                if let Some(new_i) = candidates.iter().position(|c| {
+                    !c.ignored && c.playing && !suppressed_playing.contains(&c.aumid)
+                }) {
+                    return ScanDecision::Switch(new_i);
+                }
+            }
             return ScanDecision::Keep(i);
         }
     }
     match choose_session(candidates) {
-        SessionChoice::Hide => ScanDecision::Hide,
         SessionChoice::Show(i) => {
-            let shown = displayed_aumid.filter(|s| !s.is_empty());
-            let same = candidates
-                .get(i)
-                .is_some_and(|c| Some(c.aumid.as_str()) == shown);
+            let same = displayed_aumid
+                .filter(|s| !s.is_empty())
+                .is_some_and(|a| candidates.get(i).is_some_and(|c| c.aumid == a));
             if same {
                 ScanDecision::Keep(i)
             } else {
                 ScanDecision::Switch(i)
             }
         }
+        SessionChoice::Hide => ScanDecision::Hide,
     }
 }
 
-/// P2-1：回到常规路径（[`ScanDecision::Release`]）时，是否必须广播
-/// `AppEvent::IgnoredSession(None)` 清掉 UI 侧 `App.ignored` 的残留。
+/// **主循环的枚举闸**（性能红线的测试化）。
 ///
-/// 纯数据判定：`decision` 必须是 Release，`had_ignored` 表示媒体线程上一次
-/// 广播过 `IgnoredSession(Some)`（托盘此刻还显示「恢复某应用」）。G7 基线靠
-/// `tick_ignored()` 的「忽略→正常」分支自愈，G8-① 的 Release 绕过了那条路径，
-/// 若不在这里清，就会出现「A 已退出、B 正常显示，托盘却还写着恢复 A」。
-/// 只有两者同时成立才发事件——不重复打扰 UI。
-pub fn release_needs_ignored_clear(decision: ScanDecision, had_ignored: bool) -> bool {
-    matches!(decision, ScanDecision::Release) && had_ignored
-}
-
-/// P2-2：**主循环的性能闸**（G8-① / 验收约束 4 的测试化）。
-///
-/// `filtered` = 缓存身份命中过滤判据（拉黑 ∪ 白名单外）；`has_displayed_session` = 正锁定显示
-/// `GetSessions()` 挑出的替代会话。只有这两者之一成立才允许进入低频会话枚举；
-/// **`false, false`（常规播放路径）必须返回 `false`** —— 于是 `GetSessions()`
-/// 永不进每 50ms 的常规 tick，零新增跨进程调用。抽成纯函数是为了让这条红线
-/// 被单测锁住，而不是只靠代码走查。
-pub fn scan_gate(filtered: bool, has_displayed_session: bool) -> bool {
-    filtered || has_displayed_session
+/// `filtered` = 当前显示会话命中过滤判据（拉黑 ∪ 白名单外）；`displayed_paused` =
+/// 正锁定显示一个**未在播放**的正常会话（暂停 / 停止）。两者之一成立才允许进入
+/// 低频会话枚举：
+/// - **正在播放的正常路径（`false, false`）必须返回 `false`** —— 常规播放时
+///   `GetSessions()` 永不进入每 50ms 的常规 tick；
+/// - 暂停时允许 1s 一次的复核：用来发现「另一个播放器新开始播放」并保持粘性；
+/// - 命中过滤时照旧 1s 一次的枚举。
+pub fn scan_gate(filtered: bool, displayed_paused: bool) -> bool {
+    filtered || displayed_paused
 }
 
 /// 封面解码记忆。
@@ -1332,6 +1325,12 @@ struct PollState {
     fallback: Option<FallbackShown>,
     /// 上次 WASAPI 兜底探测时刻（2s 闸；`None` = 下次立刻探测）。
     last_fallback_probe: Option<Instant>,
+    /// 用户按下暂停那一刻**已经在播放**的其他 SMTC 会话（AUMID）。
+    ///
+    /// 「暂停前就在播」不算「新开始播放」：暂停后它们继续响也不抢焦点（保留刚暂停
+    /// 的会话，方便继续播放）。它们停止播放后从这里移除——之后**重新开始播放**
+    /// 才算新事件，才会触发切换。只在显示会话暂停期间有值。
+    suppressed_playing: std::collections::HashSet<String>,
 }
 
 impl PollState {
@@ -1356,6 +1355,7 @@ impl PollState {
             memory: LyricClockMemory::default(),
             fallback: None,
             last_fallback_probe: None,
+            suppressed_playing: std::collections::HashSet::new(),
         }
     }
 
@@ -1440,6 +1440,12 @@ impl PollState {
         self.index.is_filtered(&self.parts.process_name, &self.parts.aumid)
     }
 
+    /// 正锁定显示一个**未在播放**的正常 SMTC 会话（暂停 / 停止）。
+    /// 暂停期间主循环允许 1s 一次的全会话复核（发现「新开始播放」的其它会话）。
+    fn displayed_paused(&self) -> bool {
+        self.display_session.is_some() && self.parts.state != PlaybackState::Playing
+    }
+
     /// 命中日志限流（按进程名 60s 窗口）。返回是否真的要打日志。
     fn hit_log_due(&mut self, name: &str, now: Instant) -> bool {
         match &self.last_hit {
@@ -1475,6 +1481,7 @@ impl PollState {
         self.last = None;
         self.cover.done = false;
         self.display_session = None;
+        self.suppressed_playing.clear();
         // ② 复用既有 SessionCleared（UI 侧已会把 playing/lyrics 复位并切成图标态）。
         //    只在「UI 还没被通知过」时发：电平语义，发一次就够。
         if !self.cleared_sent {
@@ -1649,6 +1656,8 @@ impl PollState {
         self.last = None; // 强制下一轮重新广播新会话的快照
         self.last_ignore_probe = now;
         self.display_session = Some(session);
+        // 换了显示对象：上一轮暂停留下的「已抑制在播集合」不再适用（B 方案）
+        self.suppressed_playing.clear();
         // 「当前应用」现在就是这个正在显示的会话 → 清掉托盘/设置页的忽略态，
         // 与 app.rs 的 `state.playing.session` 单一口径对齐（G8-① 约束 5）。
         if self.last_ignored.take().is_some() {
@@ -1656,58 +1665,51 @@ impl PollState {
         }
     }
 
-    /// P2-1：执行 [`ScanDecision::Release`] —— 回到常规 `GetCurrentSession()`
-    /// 路径，并**与 Switch 分支一致**清掉 UI 侧残留的忽略态。
+    /// 没有可显示的正常会话时丢弃当前 SMTC 显示状态（与旧 `tick` 的
+    /// `GetCurrentSession() -> Err` 清理分支同语义）。
     ///
-    /// 抽成独立方法是为了让事件接线可用假 `EventSink` 单测（无 COM）：
-    /// `rescan_sessions()` 的 Release 分支只调用它，不再内联这些副作用。
-    fn apply_release(&mut self, decision: ScanDecision, sink: &EventSink<AppEvent>, now: Instant) {
-        // 黑名单独象已不成立：解绑回常规路径，并让缓存身份不再被误判为命中。
+    /// 丢弃快照前先 `remember_leaving` 记住歌词钟；返回 `true` = 真的清掉了一份
+    /// 已广播快照（并已发送 `SessionCleared`）。
+    fn clear_display_snapshot(&mut self, sink: &EventSink<AppEvent>, now: Instant) -> bool {
         self.display_session = None;
-        // G8-④：丢弃快照前先记住歌词钟（解绑后重新看到同一首歌不该从 0 起）
+        self.suppressed_playing.clear();
+        if self.last_ignored.take().is_some() {
+            sink.send(AppEvent::IgnoredSession(None));
+        }
+        if self.last.is_none() {
+            return false;
+        }
+        crate::log_info!("session cleared");
         self.remember_leaving(None, now);
+        self.last = None;
+        self.cover.done = false;
         self.parts = SessionParts::default();
         self.cadence = Cadence::default();
         self.session_events = None;
-        self.last = None;
-        // 上一次广播过 IgnoredSession(Some) → UI 的 App.ignored 还指向旧应用，
-        // 必须发 None 让托盘/设置页口径切回「正在显示的会话」（约束 5）。
-        if release_needs_ignored_clear(decision, self.last_ignored.take().is_some()) {
-            sink.send(AppEvent::IgnoredSession(None));
-        }
-        crate::log_debug!("G8-①：黑名单会话已消失，回到系统当前会话");
+        self.cleared_sent = true;
+        sink.send(AppEvent::SessionCleared);
+        true
     }
 
-    /// **多会话状态机的纯决策**（G8-①，测试入口）。
+    /// **多会话状态机的纯决策**（测试入口）。
     ///
     /// 输入只有候选画像与 `PollState` 自身的状态，**零 COM、零 IO**。
-    /// 真正的判定次序在 [`scan_decision`]（G8-⑥ 补齐了第 3 条），这里只负责
-    /// 把「当前显示的是谁」从状态里取出来交过去：
-    /// `displayed = display_session.is_some() ? parts.aumid（非空） : None`。
-    ///
-    /// 于是 `Keep` 有**两个来源**，别把它们混成一件事：
-    /// 1. **粘性**：没有正常会话在播、且上次显示的会话仍在候选里 → 平局不漂移
-    ///    （暂停不是换人）；
-    /// 2. **判同**：`choose_session` 选中的正是当前显示的那个 → 不制造每秒重播。
-    ///
-    /// 两者的共同点是「只刷新 COM 句柄、不清缓存」；`Switch` 才会整份作废。
+    /// `displayed = display_session.is_some() ? parts.aumid（非空） : None`，
+    /// 再把暂停期间「暂停前就在播」的抑制集合一起交给 [`scan_decision`]。
     fn decide_scan(&self, candidates: &[SessionCandidate]) -> ScanDecision {
         let displayed = if self.display_session.is_some() {
             Some(self.parts.aumid.as_str()).filter(|s| !s.is_empty())
         } else {
             None
         };
-        scan_decision(candidates, displayed)
+        scan_decision(candidates, displayed, &self.suppressed_playing)
     }
 
-    /// 命中黑名单后的**一次低频会话枚举**（G8-① 核心）。
+    /// **一次低频会话枚举**（1s 闸）。
     ///
     /// 返回 `true` = 已切换到另一个正常会话（调用方本轮应全量读它并发布）；
-    /// `false` = 保持现状。动作一律由 [`PollState::decide_scan`] 给出，
-    /// 「命中即隐藏」不再是一句 `enter_ignored` 就能走到的捷径。
-    ///
-    /// 本方法只由 `tick()` 的两个拦截点或主循环在「命中黑名单 / 正显示替代会话」
-    /// 时调用；`tick_ignored()` 与 `Cadence::consume` 一行未改（G7 语义不污染）。
+    /// `false` = 保持现状 / 已清空。暂停期间也会被主循环按 1s 闸调用：此时
+    /// [`scan_decision`] 会粘住已暂停的显示会话，只有「新开始播放」的普通会话才切走。
     fn rescan_sessions(
         &mut self,
         mgr: &Manager,
@@ -1720,34 +1722,34 @@ impl PollState {
         self.last_session_scan = Some(now);
         let (candidates, sessions) = self.collect_candidates(mgr);
 
+        // 暂停期间的抑制集合随候选更新：停止播放 / 被过滤的移除——之后再响才算「新开始播放」。
+        prune_suppressed(&mut self.suppressed_playing, &candidates);
+
         match self.decide_scan(&candidates) {
-            decision @ ScanDecision::Release => {
-                // P2-1：与 Switch 分支一致清掉残留忽略态，否则「A 退出 / B 接管」
-                // 后托盘仍显示「恢复 A」，用户点它会误把 A 从黑名单移除。
-                self.apply_release(decision, sink, now);
-                false
-            }
             ScanDecision::Hide => {
                 // 确实一个正常会话都没有 → 沿用现状空态（约束 2 后半句）。
-                // 用其中一个被过滤候选的身份填 parts，让 filtered_now() 成立，
-                // 托盘/设置页的「恢复当前应用」仍指向造成隐藏的那个会话。
                 if let Some(c) = candidates.iter().find(|c| c.ignored) {
+                    // 用其中一个被过滤候选的身份填 parts，让 filtered_now() 成立，
+                    // 托盘/设置页的「恢复当前应用」仍指向造成隐藏的那个会话。
                     self.parts.aumid = c.aumid.clone();
                     self.parts.process_name = c.process_name.clone();
                     self.parts.app_name =
                         resolve_identity_with_cache(&c.aumid, &self.index).display_name;
-                }
-                self.display_session = None;
-                // 1s 闸下会反复走到这里：只在「忽略身份真的变了 / 刚进入空态」
-                // 时广播事件，避免已经隐藏时每秒重复发 SessionCleared 打扰 UI。
-                let identity_changed = self
-                    .last_ignored
-                    .as_ref()
-                    .map(|p| p.aumid.as_str())
-                    != Some(self.parts.aumid.as_str());
-                // 兜底正在显示名单内的在播音频应用 → 保持兜底，不进入空态
-                if identity_changed && self.fallback.is_none() {
-                    self.enter_ignored(sink, now);
+                    self.display_session = None;
+                    // 1s 闸下会反复走到这里：只在「忽略身份真的变了 / 刚进入空态」
+                    // 时广播事件，避免已经隐藏时每秒重复发 SessionCleared 打扰 UI。
+                    let identity_changed = self
+                        .last_ignored
+                        .as_ref()
+                        .map(|p| p.aumid.as_str())
+                        != Some(self.parts.aumid.as_str());
+                    // 兜底正在显示名单内的在播音频应用 → 保持兜底，不进入空态
+                    if identity_changed && self.fallback.is_none() {
+                        self.enter_ignored(sink, now);
+                    }
+                } else {
+                    // 连被过滤的会话都没有了（应用退出 / 会话注销）→ 清空显示状态。
+                    self.clear_display_snapshot(sink, now);
                 }
                 false
             }
@@ -1756,6 +1758,10 @@ impl PollState {
                 if let Some(s) = sessions.get(i) {
                     self.display_session = Some(s.clone());
                 }
+                // 已恢复显示正常会话 → 清掉残留的忽略态（托盘「恢复 X」口径）。
+                if self.last_ignored.take().is_some() {
+                    sink.send(AppEvent::IgnoredSession(None));
+                }
                 false
             }
             ScanDecision::Switch(i) => {
@@ -1763,7 +1769,7 @@ impl PollState {
                     return false;
                 };
                 crate::log_info!(
-                    "G8-①：系统当前会话被拉黑，改显示其它正常会话：index={} aumid={} playing={}",
+                    "会话切换：改显示其它正常会话：index={} aumid={} playing={}",
                     i,
                     c.aumid,
                     c.playing
@@ -2018,33 +2024,147 @@ impl PollState {
         }
     }
 
+    /// 显示会话从「正在播放」进入「暂停」的那一刻：记录暂停前已经在播的其它普通
+    /// SMTC 会话到 `suppressed_playing`（它们继续响也不算「新开始播放」，不抢焦点）。
+    fn begin_pause_hold(&mut self, mgr: &Manager, now: Instant) {
+        let (candidates, _) = self.collect_candidates(mgr);
+        self.suppressed_playing = suppressed_at_pause(&self.parts.aumid, &candidates);
+        // 刚枚举过：1s 闸从现在起算，下一轮复核不会重复枚举
+        self.last_session_scan = Some(now);
+    }
+
+    /// 显示会话**正在播放**时，看系统当前会话是否换成了另一个「正常且在播」的会话
+    /// （= 用户在另一个播放器里点了播放）→ 是就切过去。
+    ///
+    /// 若系统当前会话不是新的在播会话（或读不到，可能当前应用刚退出）→ 按 1s 闸
+    /// 做一次全会话复核，确认当前显示的会话仍存在（不存在就换人 / 清空）。
+    /// 返回 `true` = 已经切换（调用方应全量读新会话）。
+    fn follow_new_playing(
+        &mut self,
+        mgr: &Manager,
+        sink: &EventSink<AppEvent>,
+        now: Instant,
+    ) -> bool {
+        let cur = match mgr.GetCurrentSession() {
+            Ok(s) => s,
+            Err(_) => {
+                return self.recheck_playing_display(mgr, sink, now);
+            }
+        };
+        let aumid = cur
+            .SourceAppUserModelId()
+            .map(|h| h.to_string())
+            .unwrap_or_default();
+        if aumid.is_empty() || aumid == self.parts.aumid {
+            return false;
+        }
+        let playing = cur
+            .GetPlaybackInfo()
+            .and_then(|p| p.PlaybackStatus())
+            .map(|st| st == PlaybackStatus::Playing)
+            .unwrap_or(false);
+        if !playing {
+            // 不是「新开始播放」的会话（暂停 / 停止 / 其它）→ 不抢焦点，只做存活复核
+            return self.recheck_playing_display(mgr, sink, now);
+        }
+        let identity = resolve_identity_with_cache(&aumid, &self.index);
+        if self.index.is_filtered(&identity.process_name, &aumid) {
+            return false;
+        }
+        let c = SessionCandidate {
+            aumid,
+            process_name: identity.process_name,
+            playing: true,
+            ignored: false,
+        };
+        crate::log_info!(
+            "新开始播放的会话接管显示：aumid={} process={}",
+            c.aumid,
+            c.process_name
+        );
+        self.switch_display_session(cur, &c, sink, now);
+        true
+    }
+
+    /// 暂停期间的即时跟进：系统当前会话若变成一个**未被抑制的运行中普通会话**
+    /// （= 用户刚在另一个播放器点了播放）→ 立即切过去。
+    /// 若当前会话是被抑制的会话且它已停止播放 → 把它从抑制集合移除（之后再播算新事件）。
+    fn follow_new_playing_while_paused(
+        &mut self,
+        mgr: &Manager,
+        sink: &EventSink<AppEvent>,
+        now: Instant,
+    ) -> bool {
+        let cur = match mgr.GetCurrentSession() {
+            Ok(s) => s,
+            Err(_) => return false,
+        };
+        let aumid = cur
+            .SourceAppUserModelId()
+            .map(|h| h.to_string())
+            .unwrap_or_default();
+        if aumid.is_empty() || aumid == self.parts.aumid {
+            return false;
+        }
+        let playing = cur
+            .GetPlaybackInfo()
+            .and_then(|p| p.PlaybackStatus())
+            .map(|st| st == PlaybackStatus::Playing)
+            .unwrap_or(false);
+        if self.suppressed_playing.contains(&aumid) {
+            if !playing {
+                self.suppressed_playing.remove(&aumid);
+            }
+            return false;
+        }
+        if !playing {
+            return false;
+        }
+        let identity = resolve_identity_with_cache(&aumid, &self.index);
+        if self.index.is_filtered(&identity.process_name, &aumid) {
+            return false;
+        }
+        let c = SessionCandidate {
+            aumid,
+            process_name: identity.process_name,
+            playing: true,
+            ignored: false,
+        };
+        crate::log_info!(
+            "新开始播放的会话接管显示：aumid={} process={}",
+            c.aumid,
+            c.process_name
+        );
+        self.switch_display_session(cur, &c, sink, now);
+        true
+    }
+
+    /// 播放中的存活复核（1s 闸）：只有发现当前显示会话从全部会话里消失才会换人 / 清空。
+    fn recheck_playing_display(
+        &mut self,
+        mgr: &Manager,
+        sink: &EventSink<AppEvent>,
+        now: Instant,
+    ) -> bool {
+        if !session_scan_due(true, self.last_session_scan, now) {
+            return false;
+        }
+        self.rescan_sessions(mgr, sink, now)
+    }
+
     /// 按计划做一轮读取，diff 后决定是否广播。
     ///
-    /// G8-①：本轮读的会话由 [`PollState::acquire_session`] 决定——常规路径仍是
-    /// `GetCurrentSession()`，命中黑名单改选的正常会话则一直锁定到黑名单条件解除。
+    /// **显示锁定模型**：本轮读的会话由 [`PollState::acquire_session`] 决定——
+    /// 一旦锁定显示某个正常会话（`display_session`），就一直读它，不再每轮盲从
+    /// `GetCurrentSession()`；只有另一个普通会话**新开始播放**或当前会话消失时才换人。
     fn tick(&mut self, mgr: &Manager, sink: &EventSink<AppEvent>, now: Instant, mut plan: Plan) {
         self.last_tick = now;
 
         let session = match self.acquire_session(mgr) {
             Ok(s) => s,
             Err(_) => {
-                if self.last.is_some() {
-                    crate::log_info!("session cleared");
-                    // G8-④：会话消失前先把这首歌的歌词钟记下来
-                    // （跨应用切走后切回来才能续上，而不是从第一句重唱）。
-                    self.remember_leaving(None, now);
-                    self.last = None;
-                    self.cover.done = false;
-                    // 会话没了 → 分层缓存、节奏、会话级订阅全部作废，
-                    // 下次会话从全量读开始（G8-①：替代会话句柄一并作废）
-                    self.parts = SessionParts::default();
-                    self.cadence = Cadence::default();
-                    self.session_events = None;
-                    self.display_session = None;
-                    // v1.14.3：UI 侧已进入「无会话」，后续的忽略态转移不必重发。
-                    self.cleared_sent = true;
-                    sink.send(AppEvent::SessionCleared);
-                }
+                // 会话没了 → 丢弃显示快照（先记住歌词钟），由 WASAPI 兜底接管。
+                self.clear_display_snapshot(sink, now);
                 // 没有 SMTC 会话 → 走 WASAPI 兜底（PRD P1-08）：只认唯一在播音频应用。
                 self.poll_fallback(sink, now, active_audio_probe);
                 return;
@@ -2062,6 +2182,8 @@ impl PollState {
         let mut state_jumped = false;
         let mut jumped_at: Option<Instant> = None;
         let mut playback_info = None;
+        let mut entered_pause = false;
+        let mut resumed_playing = false;
         if plan.playback {
             // G8-④：必须在 note_playback() **之前**取「上一次观测时刻」——
             // 它是判定事件时间戳是否陈旧（早于上一次观测 = 更早的跃迁残留）
@@ -2070,7 +2192,10 @@ impl PollState {
             let (info, ms) = timed("smtc.playback", || session.GetPlaybackInfo().ok());
             self.stats.playback += 1;
             self.stats.observe(ms);
+            let was_playing = self.parts.state == PlaybackState::Playing;
             let state = playback_state_of(info.as_ref());
+            entered_pause = was_playing && state == PlaybackState::Paused;
+            resumed_playing = !was_playing && state == PlaybackState::Playing;
             // 状态跃迁 → 时间线与属性都在本轮立即补读，
             // 这样事件里带的是**新状态下**的真实位置，而不是最多 1s 前的旧值。
             if self.cadence.note_playback(now, state) {
@@ -2083,6 +2208,35 @@ impl PollState {
             }
             self.parts.state = state;
             playback_info = info;
+        }
+
+        if resumed_playing {
+            // 恢复播放：上一轮暂停留下的「已抑制在播集合」作废
+            self.suppressed_playing.clear();
+        }
+        if entered_pause {
+            // 暂停这一刻：记下已经在播的其它会话（它们不算「新开始播放」，不抢焦点）
+            self.begin_pause_hold(mgr, now);
+        }
+
+        // 正在播放时：另一个播放器「新开始播放」→ 立即切过去（问题 2 的切换条件）
+        if plan.playback && self.display_session.is_some() && self.parts.state == PlaybackState::Playing {
+            if self.follow_new_playing(mgr, sink, now) {
+                return self.tick(mgr, sink, now, Plan::full());
+            }
+            if self.display_session.is_none() {
+                // 复核发现当前显示会话已消失（或被过滤）：本轮直接交给兜底 / 忽略态
+                return;
+            }
+        }
+        // 暂停时：用户若在另一个播放器点了播放（未被抑制的新开始播放）→ 切过去；
+        // 被抑制的会话停止播放则从抑制集合移除（之后再播算新事件）。
+        if plan.playback
+            && self.display_session.is_some()
+            && self.parts.state == PlaybackState::Paused
+            && self.follow_new_playing_while_paused(mgr, sink, now)
+        {
+            return self.tick(mgr, sink, now, Plan::full());
         }
 
         // ---- 中层：时间线（时长 + 位置）----
@@ -2150,6 +2304,9 @@ impl PollState {
                     // 封面按 track_id 记忆：换歌才解码一次（见 CoverMemo）
                     self.parts.cover = self.cover.get(parts_track_id(&self.parts), &props);
                     self.parts.props_ok = true;
+                    // 显示锁定：正常会话一旦读通属性就钉住其句柄，后续轮次不再盲从
+                    // `GetCurrentSession()`（暂停后系统会话漂移也不换台）。
+                    self.display_session = Some(session.clone());
                     // 属性里带 AUMID → 在这里挂/重挂会话级事件（事件驱动主通道）
                     self.ensure_session_events(&session, sink);
                 }
@@ -2350,14 +2507,14 @@ pub fn run(sink: EventSink<AppEvent>, cmd_rx: Receiver<MediaCommand>, index: Arc
             state.dirty.store(false, Ordering::Relaxed);
         }
         if plan.any() {
-            // G8-①：只有「命中黑名单」或「正在显示替代会话」时才可能低频枚举一次
-            // 会话。常规播放路径两者皆否 → 完全不进这段，零新增跨进程调用、零定时器。
+            // G8-①：只有「命中过滤」或「显示会话暂停」时才可能低频枚举一次
+            // 会话。正在播放的正常路径两者皆否 → 完全不进这段，零新增跨进程调用。
             // 两种情况都复用同一把 `IGNORE_RECHECK_MS` 闸（≤1 次/秒）。
-            // P2-2：性能闸抽成纯函数 `scan_gate`，由 4 格真值表单测锁住
-            // 「常规播放路径（false,false）绝不枚举」这条红线（约束 4）。
-            let blacklist_active =
-                scan_gate(state.filtered_now(), state.display_session.is_some());
-            let switched = blacklist_active
+            // P2-2：性能闸抽成纯函数 `scan_gate`，由真值表单测锁住
+            // 「正在播放的正常路径（false,false）绝不枚举」这条红线（约束 4）。
+            let need_scan =
+                scan_gate(state.filtered_now(), state.displayed_paused());
+            let switched = need_scan
                 && session_scan_due(true, state.last_session_scan, now)
                 && state.rescan_sessions(&mgr, &sink, now);
             if switched {
@@ -3900,6 +4057,10 @@ mod g8_multi_session {
         base + Duration::from_millis(ms)
     }
 
+    fn no_suppressed() -> std::collections::HashSet<String> {
+        std::collections::HashSet::new()
+    }
+
     // ------------------------------------------------ 会话挑选纯函数（约束 6）
 
     /// ① 系统当前会话被拉黑、同时存在「正在播放」的正常会话 → 选中并显示它。
@@ -3912,7 +4073,7 @@ mod g8_multi_session {
         ];
         assert_eq!(choose_session(&candidates), SessionChoice::Show(2));
         assert_eq!(
-            scan_decision(&candidates, None),
+            scan_decision(&candidates, None, &no_suppressed()),
             ScanDecision::Switch(2),
             "状态机必须据此切换到那个正常会话"
         );
@@ -3969,7 +4130,7 @@ mod g8_multi_session {
         assert_eq!(choose_session(&all_blacklisted), SessionChoice::Hide);
         assert_eq!(choose_session(&[]), SessionChoice::Hide);
         assert_eq!(
-            scan_decision(&all_blacklisted, None),
+            scan_decision(&all_blacklisted, None, &no_suppressed()),
             ScanDecision::Hide,
             "确实一个正常会话都没有时才隐藏"
         );
@@ -4024,9 +4185,9 @@ mod g8_multi_session {
         assert!(session_scan_due(true, last, at(t0, 5_000)));
     }
 
-    // ------------------------------------------------ 多会话状态机
+    // ------------------------------------------------ 多会话状态机（显示锁定）
 
-    /// 命中黑名单 + 存在 Playing 的正常会话 → 状态机决定「切换」而非隐藏。
+    /// 命中过滤 + 存在 Playing 的正常会话 → 状态机决定「切换」而非隐藏。
     #[test]
     fn decide_scan_switches_to_normal_session_instead_of_hiding() {
         let candidates = vec![
@@ -4034,7 +4195,10 @@ mod g8_multi_session {
             cand("Spotify.exe", false, false),
             cand("QQMusic.exe", true, false),
         ];
-        assert_eq!(scan_decision(&candidates, None), ScanDecision::Switch(2));
+        assert_eq!(
+            scan_decision(&candidates, None, &no_suppressed()),
+            ScanDecision::Switch(2)
+        );
         let st = PollState::new(
             Arc::new(AtomicBool::new(false)),
             blacklist_index(&["cloudmusic.exe"]),
@@ -4054,12 +4218,12 @@ mod g8_multi_session {
             cand("QQMusic.exe", true, false),
         ];
         assert_eq!(
-            scan_decision(&candidates, Some("QQMusic.exe")),
+            scan_decision(&candidates, Some("QQMusic.exe"), &no_suppressed()),
             ScanDecision::Keep(1)
         );
-        // 换成另一个正常会话 → 必须切（防串歌）
+        // 显示会话已不在候选里（应用退出）→ 换到下一个正常会话（防串歌）
         assert_eq!(
-            scan_decision(&candidates, Some("Spotify.exe")),
+            scan_decision(&candidates, Some("Spotify.exe"), &no_suppressed()),
             ScanDecision::Switch(1)
         );
     }
@@ -4071,39 +4235,49 @@ mod g8_multi_session {
             cand("NeteaseCloudMusic!App", true, true),
             cand("Spotify.exe", false, true),
         ];
-        assert_eq!(scan_decision(&all_blacklisted, None), ScanDecision::Hide);
-        assert_eq!(scan_decision(&[], Some("QQMusic.exe")), ScanDecision::Release);
+        assert_eq!(
+            scan_decision(&all_blacklisted, None, &no_suppressed()),
+            ScanDecision::Hide
+        );
+        assert_eq!(
+            scan_decision(&[], Some("QQMusic.exe"), &no_suppressed()),
+            ScanDecision::Hide,
+            "连显示中的会话都消失了且没有任何候选 → 隐藏"
+        );
 
         let with_normal = vec![
             cand("NeteaseCloudMusic!App", true, true),
             cand("Spotify.exe", false, false),
         ];
-        assert_ne!(scan_decision(&with_normal, None), ScanDecision::Hide);
+        assert_ne!(
+            scan_decision(&with_normal, None, &no_suppressed()),
+            ScanDecision::Hide
+        );
     }
 
-    /// 黑名单会话全部消失 → Release：回到常规 `GetCurrentSession()` 路径，
-    /// 枚举彻底停止（正常播放路径零新增跨进程调用）。
+    /// 被过滤的会话全部消失但当前显示的正常会话仍在 → Keep（不再「Release」回
+    /// `GetCurrentSession()` 路径，显示锁定不受干扰）。
     #[test]
-    fn decide_scan_releases_to_normal_path_when_blacklisted_session_gone() {
+    fn displayed_session_stays_when_filtered_sessions_vanish() {
         let candidates = vec![
             cand("QQMusic.exe", true, false),
             cand("Spotify.exe", false, false),
         ];
-        assert_eq!(scan_decision(&candidates, Some("QQMusic.exe")), ScanDecision::Release);
-        assert_eq!(scan_decision(&candidates, None), ScanDecision::Release);
-        // 与被拉黑会话共存的场景不会误判成 Release
-        let mixed = vec![
-            cand("NeteaseCloudMusic!App", true, true),
-            cand("QQMusic.exe", true, false),
-        ];
-        assert_ne!(scan_decision(&mixed, None), ScanDecision::Release);
+        assert_eq!(
+            scan_decision(&candidates, Some("QQMusic.exe"), &no_suppressed()),
+            ScanDecision::Keep(0)
+        );
+        // 冷启动（还没有显示会话）→ 优先在播的那个正常会话
+        assert_eq!(
+            scan_decision(&candidates, None, &no_suppressed()),
+            ScanDecision::Switch(0)
+        );
     }
 
-    // ------------------------------------------------ G8-⑥ 平局不漂移（v1.14.0）
+    // ------------------------------------------------ 暂停不换台（显示锁定 / 粘性）
 
-    /// 复刻真机现场（2026-11-14 日志）：黑名单里有 `msedge.exe`，所以锁定模式
-    /// 长期生效、每 1s 枚举一次；用户暂停汽水的那一刻，候选画像变成
-    /// `[Edge(ignored), 网易云(暂停, 幽灵会话), 汽水(暂停)]`。
+    /// 复刻真机现场（2026-11-14 日志）：黑名单里有 `msedge.exe`；用户暂停汽水
+    /// 的那一刻，候选画像变成 `[Edge(ignored), 网易云(暂停, 幽灵会话), 汽水(暂停)]`。
     ///
     /// 修复前 → `Switch(1)`：小组件漂到一个从未播放的网易云上，连播控都错位；
     /// 修复后 → `Keep(2)`：停在用户刚暂停的汽水上，按播放能直接恢复。
@@ -4119,14 +4293,9 @@ mod g8_multi_session {
             ],
         );
         assert!(candidates[0].ignored, "前置：Edge 确实命中黑名单");
-        assert_eq!(
-            sticky_index(&candidates, Some("汽水音乐")),
-            Some(2),
-            "前置：上次显示的汽水仍在候选里且未被过滤"
-        );
         // 修复前这里是 Switch(1)（漂到网易云），删掉粘性分支必须变红
         assert_eq!(
-            scan_decision(&candidates, Some("汽水音乐")),
+            scan_decision(&candidates, Some("汽水音乐"), &no_suppressed()),
             ScanDecision::Keep(2),
             "暂停不是换人：必须停在用户刚暂停的那个会话上"
         );
@@ -4146,15 +4315,36 @@ mod g8_multi_session {
             ],
         );
         assert_eq!(
-            scan_decision(&candidates, Some("汽水音乐")),
+            scan_decision(&candidates, Some("汽水音乐"), &no_suppressed()),
             ScanDecision::Switch(1),
-            "有正常会话在播时，粘性必须让路"
+            "有普通会话新开始播放时，粘性必须让路"
+        );
+    }
+
+    /// 问题 2 / B 方案：暂停前**已经在播放**的其它正常会话（在 `suppressed_playing` 里）
+    /// 继续响也不抢焦点——小组件停在刚暂停的会话上，方便直接按播放恢复。
+    #[test]
+    fn scan_decision_keeps_paused_session_when_other_was_already_playing() {
+        let candidates = vec![
+            cand("cloudmusic.exe", false, false), // 用户刚暂停的
+            cand("汽水音乐", true, false),         // 暂停前就一直响着
+            cand("MSEdge", true, true),           // 被过滤的在播会话永远不算
+        ];
+        let mut suppressed = std::collections::HashSet::new();
+        suppressed.insert("汽水音乐".to_string());
+        assert_eq!(
+            scan_decision(&candidates, Some("cloudmusic.exe"), &suppressed),
+            ScanDecision::Keep(0),
+            "暂停前就在播的会话不抢焦点（B 方案）"
+        );
+        // 若它没被抑制（= 暂停后才开始播放）→ 立刻切过去
+        assert_eq!(
+            scan_decision(&candidates, Some("cloudmusic.exe"), &no_suppressed()),
+            ScanDecision::Switch(1)
         );
     }
 
     /// 粘性绝不能给黑名单开后门：上次「显示」的会话若已被拉黑，不许 Keep。
-    /// （锁定模式只在系统当前会话被拉黑时才有 `display_session`，但用户可能在
-    /// 显示期间把该应用加进黑名单，这条边界必须守住 G7 语义。）
     #[test]
     fn scan_decision_does_not_keep_a_displayed_session_that_became_ignored() {
         let index = blacklist_index(&["msedge.exe"]);
@@ -4163,15 +4353,13 @@ mod g8_multi_session {
             &[("MSEdge", true), ("cloudmusic.exe", false)],
         );
         assert!(candidates[0].ignored);
-        let decision = scan_decision(&candidates, Some("MSEdge"));
+        let decision = scan_decision(&candidates, Some("MSEdge"), &no_suppressed());
         assert_ne!(
             decision,
             ScanDecision::Keep(0),
             "被拉黑的会话绝不许借粘性复活"
         );
         assert_eq!(decision, ScanDecision::Switch(1), "应改显示唯一正常的会话");
-        // 纯函数层面也不许为 ignored 候选给出下标
-        assert_eq!(sticky_index(&candidates, Some("MSEdge")), None);
     }
 
     /// 上次显示的会话已消失（用户关掉汽水）→ 不粘幽灵，顺着系统顺序走。
@@ -4183,89 +4371,123 @@ mod g8_multi_session {
             &[("MSEdge", false), ("cloudmusic.exe", false)],
         );
         assert_eq!(
-            sticky_index(&candidates, Some("汽水音乐")),
-            None,
-            "汽水已经不在候选里，没有可粘的对象"
-        );
-        assert_eq!(
-            scan_decision(&candidates, Some("汽水音乐")),
+            scan_decision(&candidates, Some("汽水音乐"), &no_suppressed()),
             ScanDecision::Switch(1),
             "应用关掉后必须正常跟随，不能停在幽灵上"
         );
     }
 
-    /// 优先级真值表：`Release > 合法切换(Playing) > 粘性 > 系统顺序第一个/Hide`。
-    ///
-    /// 本次事故的本质是**次序缺失**，单点断言守不住，所以把四个维度的组合钉死：
-    /// `has_ignored × has_playing_normal × displayed_present × displayed_playing`。
+    /// 优先级真值表：`显示中的在播会话 > 新开始播放(未抑制) > 暂停粘性 > 系统顺序/Hide`。
     #[test]
     fn scan_decision_priority_truth_table() {
-        // ① 没有 ignored 候选 → Release（最高优先级，压过一切）
-        let no_ignored = vec![cand("Spotify.exe", false, false)];
+        let none = no_suppressed();
+
+        // ① 显示中的正常会话在播 → Keep（不被其它会话抢走）
+        let playing = vec![
+            cand("Spotify.exe", true, false),
+            cand("QQMusic.exe", false, false),
+        ];
         assert_eq!(
-            scan_decision(&no_ignored, Some("Spotify.exe")),
-            ScanDecision::Release
+            scan_decision(&playing, Some("Spotify.exe"), &none),
+            ScanDecision::Keep(0)
         );
 
-        // ② 有 ignored + 有正常会话在播 → Switch 到在播的那个，即使上次显示的
-        //    是另一个也照样切（合法切换优先于粘性）
-        let playing_wins = vec![
-            cand("MSEdge", false, true),
+        // ② 显示中暂停 + 另一个正常会话新开始播放（未被抑制）→ Switch
+        let new_play = vec![
             cand("cloudmusic.exe", false, false),
             cand("汽水音乐", true, false),
         ];
         assert_eq!(
-            scan_decision(&playing_wins, Some("cloudmusic.exe")),
-            ScanDecision::Switch(2)
+            scan_decision(&new_play, Some("cloudmusic.exe"), &none),
+            ScanDecision::Switch(1)
         );
 
-        // ③ 有 ignored + 全暂停 + 上次显示的仍在 → Keep（平局不漂移）
-        //    这两种子情形（上次显示的是 playing 还是 paused）都必须 Keep
+        // ③ 另一个在播会话在抑制集合里（暂停前就在播）→ 仍 Keep 暂停中的那个
+        let mut suppressed = std::collections::HashSet::new();
+        suppressed.insert("汽水音乐".to_string());
+        assert_eq!(
+            scan_decision(&new_play, Some("cloudmusic.exe"), &suppressed),
+            ScanDecision::Keep(0)
+        );
+
+        // ④ 全暂停 + 显示中的仍在 → Keep（粘的是显示中的那个，不是系统顺序第一个）
         let all_paused = vec![
-            cand("MSEdge", false, true),
             cand("cloudmusic.exe", false, false),
             cand("汽水音乐", false, false),
         ];
         assert_eq!(
-            scan_decision(&all_paused, Some("汽水音乐")),
-            ScanDecision::Keep(2)
+            scan_decision(&all_paused, Some("汽水音乐"), &none),
+            ScanDecision::Keep(1)
         );
         assert_eq!(
-            scan_decision(&all_paused, Some("cloudmusic.exe")),
-            ScanDecision::Keep(1),
-            "粘的是上次显示的那个，不是系统顺序第一个"
+            scan_decision(&all_paused, Some("cloudmusic.exe"), &none),
+            ScanDecision::Keep(0)
         );
 
-        // ④ 有 ignored + 全暂停 + 上次显示的缺失 → 系统顺序第一个正常会话
+        // ⑤ 全暂停 + 显示中的缺失 → 系统顺序第一个正常会话
         assert_eq!(
-            scan_decision(&all_paused, None),
-            ScanDecision::Switch(1),
+            scan_decision(&all_paused, None, &none),
+            ScanDecision::Switch(0),
             "冷启动没有任何历史 → 仍按系统顺序兜底"
         );
-        assert_eq!(scan_decision(&all_paused, Some("")), ScanDecision::Switch(1));
+        assert_eq!(scan_decision(&all_paused, Some(""), &none), ScanDecision::Switch(0));
 
-        // ⑤ 有 ignored + 无正常候选 → Hide（不管有没有 displayed）
+        // ⑥ 显示中缺失 + 有普通会话在播（即使之前被抑制过）→ 优先在播的那个
+        let mut suppressed2 = std::collections::HashSet::new();
+        suppressed2.insert("汽水音乐".to_string());
+        let missing_displayed = vec![
+            cand("cloudmusic.exe", false, false),
+            cand("汽水音乐", true, false),
+        ];
+        assert_eq!(
+            scan_decision(&missing_displayed, Some("Spotify.exe"), &suppressed2),
+            ScanDecision::Switch(1)
+        );
+
+        // ⑦ 无正常候选 → Hide（不管有没有 displayed）
         let only_ignored = vec![cand("MSEdge", true, true)];
-        assert_eq!(scan_decision(&only_ignored, Some("汽水音乐")), ScanDecision::Hide);
+        assert_eq!(
+            scan_decision(&only_ignored, Some("汽水音乐"), &none),
+            ScanDecision::Hide
+        );
     }
 
-    /// `sticky_index` 的边界：空串与 `None` 一视同仁，绝不把空身份当成匹配。
+    /// 暂停那一刻的抑制集合：只收「其它、正在播放、未被过滤」的会话；
+    /// 之后停止播放 / 被过滤的会被清掉，重新开始播放才算新事件。
     #[test]
-    fn sticky_index_ignores_empty_identity() {
-        let candidates = vec![
-            cand("", false, false),
+    fn suppressed_playing_set_tracks_already_playing_sessions() {
+        let at_pause = vec![
+            cand("cloudmusic.exe", false, false), // 当前显示，刚暂停
+            cand("汽水音乐", true, false),         // 暂停前就在播 → 抑制
+            cand("MSEdge", true, true),           // 被过滤 → 不进
+            cand("QQMusic.exe", false, false),    // 没在播 → 不进
+        ];
+        let mut suppressed = suppressed_at_pause("cloudmusic.exe", &at_pause);
+        assert!(suppressed.contains("汽水音乐"));
+        assert_eq!(suppressed.len(), 1);
+
+        // 汽水还停着 → 保留抑制；汽水重新开始播放（playing=true）→ 不再是「已在播」？
+        // 注意：prune 只保留仍在播放的抑制项；停止时移除，之后重播就不在集合里了。
+        let stopped = vec![
+            cand("cloudmusic.exe", false, false),
             cand("汽水音乐", false, false),
         ];
-        assert_eq!(sticky_index(&candidates, None), None);
-        assert_eq!(sticky_index(&candidates, Some("")), None, "空串不是身份");
-        assert_eq!(sticky_index(&candidates, Some("汽水音乐")), Some(1));
-        assert_eq!(sticky_index(&candidates, Some("不存在的应用")), None);
+        prune_suppressed(&mut suppressed, &stopped);
+        assert!(suppressed.is_empty(), "停止播放后从抑制集合移除");
+
+        let resumed = vec![
+            cand("cloudmusic.exe", false, false),
+            cand("汽水音乐", true, false),
+        ];
+        assert_eq!(
+            scan_decision(&resumed, Some("cloudmusic.exe"), &suppressed),
+            ScanDecision::Switch(1),
+            "停止后再开始播放 = 新开始播放 → 切过去"
+        );
     }
 
     /// **接线锁**：粘性能生效的前提是 `decide_scan` 确实把
-    /// `display_session.is_some()` 时的 `parts.aumid` 交给 `scan_decision`。
-    /// 若有人把它改成常量 `None`，纯函数单测仍会全绿，但线上粘性完全不生效
-    /// ——「测试全绿但功能没做」的经典坑，所以直接对源码做静态断言。
+    /// `display_session.is_some()` 时的 `parts.aumid` 与抑制集合交给 `scan_decision`。
     #[test]
     fn decide_scan_wires_displayed_aumid_into_scan_decision() {
         const SRC: &str = include_str!("smtc.rs");
@@ -4284,9 +4506,66 @@ mod g8_multi_session {
             "displayed 必须是当前显示会话的 AUMID"
         );
         assert!(
-            body.contains("scan_decision(candidates, displayed)"),
-            "必须把 displayed 交给纯函数，否则粘性永远拿不到身份"
+            body.contains("scan_decision(candidates, displayed, &self.suppressed_playing)"),
+            "必须把 displayed 与抑制集合交给纯函数，否则粘性 / B 方案永远不生效"
         );
+    }
+
+    /// 接线锁：暂停不换台依赖 `tick` 的四处接线，任何一处被删都会静默失效：
+    /// 1. 读通属性后把正常会话钉进 `display_session`（之后不再盲从 GetCurrentSession）；
+    /// 2. 检测到 Playing→Paused 时调用 `begin_pause_hold` 记录暂停前已在播的会话；
+    /// 3. 正在播放时调用 `follow_new_playing`（另一个会话新开始播放才切）；
+    /// 4. `rescan_sessions` 用 `prune_suppressed` 维护抑制集合、`begin_pause_hold`
+    ///    用 `suppressed_at_pause` 填充。
+    #[test]
+    fn tick_wires_display_lock_and_pause_hold() {
+        const SRC: &str = include_str!("smtc.rs");
+        let start = SRC.find("    fn tick(&mut self").expect("tick 必须存在");
+        let rest = &SRC[start..];
+        let end = rest.find("\n    }\n").map(|i| i + 7).unwrap_or(rest.len());
+        let body = &rest[..end];
+        assert!(
+            body.contains("self.display_session = Some(session.clone());"),
+            "读通属性后必须锁定显示会话句柄"
+        );
+        assert!(
+            body.contains("entered_pause = was_playing && state == PlaybackState::Paused"),
+            "必须识别 Playing→Paused 的暂停时刻"
+        );
+        assert!(
+            body.contains("self.begin_pause_hold(mgr, now);"),
+            "暂停时刻必须记录暂停前已在播的会话"
+        );
+        assert!(
+            body.contains("self.follow_new_playing(mgr, sink, now)"),
+            "正在播放时必须检查另一个新开始播放的会话"
+        );
+        assert!(
+            body.contains("self.follow_new_playing_while_paused(mgr, sink, now)"),
+            "暂停时必须检查另一个新开始播放的会话（未被抑制才切）"
+        );
+
+        let bph = &SRC[SRC.find("    fn begin_pause_hold(").expect("begin_pause_hold 必须存在")..];
+        let bph_end = bph.find("\n    }\n").unwrap_or(bph.len());
+        assert!(
+            bph[..bph_end].contains("suppressed_at_pause(&self.parts.aumid, &candidates)"),
+            "begin_pause_hold 必须用纯函数生成抑制集合"
+        );
+        let rs = &SRC[SRC.find("    fn rescan_sessions(").expect("rescan_sessions 必须存在")..];
+        let rs_end = rs.find("\n    }\n").unwrap_or(rs.len());
+        assert!(
+            rs[..rs_end].contains("prune_suppressed(&mut self.suppressed_playing, &candidates)"),
+            "rescan_sessions 必须随候选刷新抑制集合"
+        );
+        for sig in ["fn switch_display_session(", "fn enter_ignored(&mut self", "fn clear_display_snapshot(&mut self"] {
+            let at = SRC.find(sig).unwrap_or_else(|| panic!("{sig} 必须存在"));
+            let rest = &SRC[at..];
+            let end = rest.find("\n    }\n").unwrap_or(rest.len());
+            assert!(
+                rest[..end].contains("self.suppressed_playing.clear()"),
+                "{sig} 必须清空暂停抑制集合"
+            );
+        }
     }
 
     /// 综合真值表：被拉黑应用 + 若干正常候选的组合下，挑选结果始终等于
@@ -4324,7 +4603,7 @@ mod g8_multi_session {
         assert_eq!(cells, 256);
     }
 
-    // ------------------------------------------------ P2-1：Release 清残留忽略态
+    // ------------------------------------------------ 清空显示状态 / 忽略态清理
 
     /// 假 `EventSink`：句柄值不存在，`PostMessageW` 失败被忽略，但事件仍进
     /// mpsc 通道，于是「到底广播了什么」可以在无 COM 的单测里直接断言。
@@ -4343,65 +4622,58 @@ mod g8_multi_session {
         }
     }
 
-    /// 纯数据判定：只有「确实是 Release」且「确有残留忽略态」才需要广播清理；
-    /// 其它决策动作一律不许借 Release 的名义发 `IgnoredSession(None)`。
+    /// 没有任何正常会话可显示（应用全部退出）时：清空快照、清掉残留忽略态并广播
+    /// 对应事件；暂停留下的抑制集合一并清空。
     #[test]
-    fn release_needs_ignored_clear_truth_table() {
-        assert!(release_needs_ignored_clear(ScanDecision::Release, true));
-        assert!(!release_needs_ignored_clear(ScanDecision::Release, false));
-        assert!(!release_needs_ignored_clear(ScanDecision::Switch(0), true));
-        assert!(!release_needs_ignored_clear(ScanDecision::Keep(0), true));
-        assert!(!release_needs_ignored_clear(ScanDecision::Hide, true));
-    }
-
-    /// **P2-1 回归**：唯一被拉黑应用 A 退出、正常应用 B 接管 → Release 必须清
-    /// `last_ignored` 并广播 `IgnoredSession(None)`，让托盘口径立刻切回显示的 B。
-    #[test]
-    fn release_clears_stale_ignored_state_and_broadcasts_none() {
+    fn clear_display_snapshot_clears_state_and_broadcasts_events() {
         let (sink, rx) = fake_sink();
         let mut st = PollState::new(
             Arc::new(AtomicBool::new(false)),
             blacklist_index(&["cloudmusic.exe"]),
         );
         st.last_ignored = Some(stale_ignored());
-        // 模拟 Release 之前的状态：还有快照 / 缓存身份
+        st.suppressed_playing.insert("汽水音乐".to_string());
         st.parts.aumid = "NeteaseCloudMusic!App".to_string();
+        st.parts.process_name = "cloudmusic.exe".to_string();
+        st.parts.app_name = "网易云音乐".to_string();
+        st.last = Some(NowPlaying {
+            session: MediaSessionInfo {
+                aumid: "NeteaseCloudMusic!App".to_string(),
+                ..Default::default()
+            },
+            state: PlaybackState::Paused,
+            ..Default::default()
+        });
 
-        st.apply_release(ScanDecision::Release, &sink, Instant::now());
-
-        assert!(st.last_ignored.is_none(), "UI 的 App.ignored 残留必须被清掉");
-        assert!(st.display_session.is_none(), "回到常规 GetCurrentSession 路径");
+        assert!(st.clear_display_snapshot(&sink, Instant::now()));
+        assert!(st.last_ignored.is_none(), "残留忽略态必须被清掉");
+        assert!(st.suppressed_playing.is_empty(), "抑制集合必须清空");
+        assert!(st.display_session.is_none());
         assert!(st.parts.aumid.is_empty(), "缓存身份不许再被误判为命中");
         assert!(st.last.is_none());
 
         let events: Vec<AppEvent> = rx.try_iter().collect();
         assert!(
-            matches!(events.as_slice(), [AppEvent::IgnoredSession(None)]),
-            "必须恰好广播一条 IgnoredSession(None)，实际 {events:?}"
+            events.iter().any(|e| matches!(e, AppEvent::IgnoredSession(None))),
+            "必须广播 IgnoredSession(None)，实际 {events:?}"
+        );
+        assert!(
+            events.iter().any(|e| matches!(e, AppEvent::SessionCleared)),
+            "必须广播 SessionCleared，实际 {events:?}"
         );
     }
 
-    /// 无残留忽略态时不发事件：Release 每 1s 可能重复走到，不该刷 UI。
+    /// 没有快照 / 没有残留忽略态时清空不发任何事件（不刷 UI）。
     #[test]
-    fn release_without_stale_ignored_state_does_not_broadcast() {
+    fn clear_display_snapshot_without_snapshot_does_not_broadcast() {
         let (sink, rx) = fake_sink();
         let mut st = PollState::new(Arc::new(AtomicBool::new(false)), blacklist_index(&[]));
-        st.apply_release(ScanDecision::Release, &sink, Instant::now());
+        assert!(!st.clear_display_snapshot(&sink, Instant::now()));
         assert!(st.last_ignored.is_none());
         assert!(
             rx.try_iter().next().is_none(),
-            "没有残留忽略态时不该广播任何事件"
+            "没有可清的东西时不该广播任何事件"
         );
-    }
-
-    /// 非 Release 决策即便有残留忽略态也不该由 Release 路径发清理事件。
-    #[test]
-    fn release_clear_guard_rejects_non_release_decisions() {
-        let (sink, rx) = fake_sink();
-        let mut st = PollState::new(Arc::new(AtomicBool::new(false)), blacklist_index(&[]));
-        st.last_ignored = Some(stale_ignored());
-        st.apply_release(ScanDecision::Switch(1), &sink, Instant::now());
-        assert!(rx.try_iter().next().is_none());
     }
 
     // ------------------------------------------------ P2-2：常规播放性能闸
@@ -4410,12 +4682,9 @@ mod g8_multi_session {
     /// 这格是 QA RV4 把闸改成恒 `true` 后唯一失守、却原本没有单测锁住的格子。
     #[test]
     fn scan_gate_truth_table_locks_normal_playback_path() {
-        assert!(
-            !scan_gate(false, false),
-            "常规播放路径必须零新增跨进程调用（约束 4）"
-        );
-        assert!(scan_gate(true, false), "命中黑名单 → 允许低频枚举");
-        assert!(scan_gate(false, true), "正显示替代会话 → 允许低频复核");
+        assert!(!scan_gate(false, false), "正在播放的正常路径必须零新增跨进程调用（约束 4）");
+        assert!(scan_gate(true, false), "命中过滤 → 允许低频枚举");
+        assert!(scan_gate(false, true), "显示会话暂停 → 允许低频复核（发现新开始播放）");
         assert!(scan_gate(true, true));
     }
 
@@ -4427,7 +4696,7 @@ mod g8_multi_session {
         assert!(!(scan_gate(false, false) && session_scan_due(true, None, t0)));
         assert!(
             scan_gate(false, true) && session_scan_due(true, None, t0),
-            "锁定替代会话时允许首轮枚举复核"
+            "显示会话暂停时允许首轮枚举复核"
         );
         assert!(scan_gate(true, false) && session_scan_due(true, None, t0));
         assert!(!(scan_gate(true, false) && session_scan_due(true, Some(t0), at(t0, 50))));
@@ -6554,12 +6823,12 @@ mod g8_lyric_clock_continuity {
             "记下来的必须是「141.223s + 暂停态」，否则续接会拿错值"
         );
 
-        // ② 解绑释放（黑名单条件不再成立 → 回到常规路径）
+        // ② 清空显示状态（应用退出 / 没有会话可显示了）
         let (mut st2, snap2) = paused_cloud_state(t0);
         let (sink2, _rx2) = fake_sink();
-        st2.apply_release(ScanDecision::Release, &sink2, at(t0, 1_000));
-        assert!(st2.last.is_none(), "前置：释放必须丢弃快照");
-        assert_eq!(st2.memory.len(), 1, "解绑释放必须先记住歌词钟");
+        st2.clear_display_snapshot(&sink2, at(t0, 1_000));
+        assert!(st2.last.is_none(), "前置：清空必须丢弃快照");
+        assert_eq!(st2.memory.len(), 1, "清空显示状态前必须先记住歌词钟");
         assert_eq!(st2.memory.restore(CLOUD, snap2.track_id, at(t0, 2_000)), expect);
     }
 
@@ -6742,7 +7011,7 @@ mod g8_lyric_clock_continuity {
         for sig in [
             "fn enter_ignored(&mut self",
             "fn switch_display_session(",
-            "fn apply_release(&mut self",
+            "fn clear_display_snapshot(&mut self",
             "fn tick(&mut self",
         ] {
             let start = src.find(sig).unwrap_or_else(|| panic!("{sig} 必须存在"));

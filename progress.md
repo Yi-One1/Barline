@@ -50,6 +50,17 @@
 - `-Task test`：**923 passed / 0 failed / 1 ignored**；`-Task clippy`：0 警告。
 - 多轮真机验收（2026-12-28）：腾讯视频 / Steam 兜底条、网易云中文名、汽水 / LX Music 去重并白名单生效、`msedgewebview2` 不单列、WorkBuddy 等空闲非播放器不列入；最后一项进度 / 播控限制由用户确认保持现状；用户回复「没问题」。
 
+### 1.1.1 本轮未发布改动（2026-12-28 开始，待验收）
+
+**问题 2：暂停不换台（第 1 组，已完成）**
+
+- 显示模型从「每轮盲从 `GetCurrentSession()`」改为**显示锁定**：正常会话读通属性后钉住 `display_session`，暂停后系统当前会话漂移（或变空）不再换台 / 清空；播控命令与热键继续打向锁定的会话。
+- 只有另一个普通 SMTC 会话**新开始播放**才切过去；暂停那一刻已经在播放的其它普通会话记入 `suppressed_playing`，继续响也不抢焦点（B 方案，用户 2026-12-28 确认），停过再播才算新事件。
+- 当前显示会话退出 / 被过滤 / 消失时才回退到其它正常会话或清空；黑名单 / 白名单过滤语义不变。
+- 正常播放路径仍**不枚举** `GetSessions()`；暂停态按 1s 闸复核（`scan_gate(filtered, displayed_paused)`），并即时检查系统当前会话是否有新开始播放的会话；`ScanDecision::Release` / `apply_release` 已删除，无正常会话时由 `clear_display_snapshot` 统一清空并记住歌词钟。
+- 测试：`-Task test` **923 passed / 0 failed / 1 ignored**；`-Task clippy` 0 警告（新增显示锁定真值表、抑制集合生命周期、接线锁等测试）。
+- 文档：`README.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、本文件已同步。
+
 ### 1.2 历史版本（详见 CHANGELOG.md 与 GitHub Releases）
 
 | 版本 | 日期 | 要点 |
@@ -100,7 +111,7 @@ v2.6.1 及更早的资产与 SHA-256 记录见 GitHub Releases 对应页面与 C
 5. **位置锚点 `position_at`**：本轮读了时间线 → 用读取时刻；没读但 `track_id` 变了 → 用检测时刻；其余 → 沿用上一份锚点。绝不退回陈旧 `timeline_at`。
 6. **歌词钟连续性**：`timeline_at` 只表示「`parts.position_ms` 是什么时候采到的」；写位置必同写时刻、不写位置不许刷时刻；`LyricClockMemory` 按 `(aumid, track_id)` 记忆（TTL 30min / CAP 16）。
 7. **歌词层序与落盘**：`lyrics.local_first` 默认 false；`false → [Mem, Disk, Local]`、`true → [Local, Mem, Disk]`；目录顺序 = `lyrics.dirs` 数组顺序；`locate::search_dirs` 严格按序，不隐式追加；落盘只认 `kind = download`。
-8. **媒体筛选**：判定三级回退「缓存 → 运行时真实进程名 → AUMID 末段」（**无静态对照表**，2026-12-28 已删除 `player_map.rs`）；枚举只许「进入分区」+「手点刷新」；`media.mode = Blacklist | Whitelist`，黑名单空表放行全部、白名单空表一个都不接管；空 AUMID 会话在枚举列表显示为一行合并的灰态行（`playable=false`）；检测列表 = 所有活动播放设备音频会话（只收正在出声 / 本次运行发过声的应用）∪ 系统媒体会话，按真实进程去重为一软件一行（嵌入式运行时 / 助手进程归并宿主不单列，幽灵会话不单列），应用名取 Windows 开始菜单应用目录本地化名 → exe 版本信息 → 宿主 → 映像名；忽略态（当前 SMTC 会话被筛选挡下）也必须每 2s 继续探 WASAPI 兜底，兜底显示期间不得被被过滤会话的空态擦掉。
+8. **媒体筛选**：判定三级回退「缓存 → 运行时真实进程名 → AUMID 末段」（**无静态对照表**，2026-12-28 已删除 `player_map.rs`）；枚举只许「进入分区」+「手点刷新」；`media.mode = Blacklist | Whitelist`，黑名单空表放行全部、白名单空表一个都不接管；空 AUMID 会话在枚举列表显示为一行合并的灰态行（`playable=false`）；检测列表 = 所有活动播放设备音频会话（只收正在出声 / 本次运行发过声的应用）∪ 系统媒体会话，按真实进程去重为一软件一行（嵌入式运行时 / 助手进程归并宿主不单列，幽灵会话不单列），应用名取 Windows 开始菜单应用目录本地化名 → exe 版本信息 → 宿主 → 映像名；忽略态（当前 SMTC 会话被筛选挡下）也必须每 2s 继续探 WASAPI 兜底，兜底显示期间不得被被过滤会话的空态擦掉；**显示锁定**（2026-12-28 问题 2）：正常会话读通属性后钉住 `display_session`，暂停不因 `GetCurrentSession()` 漂移换台，只有普通会话**新开始播放**（暂停前已在播的进入 `suppressed_playing`，停过再播才算）或当前会话消失 / 被过滤才切换；正在播放的正常路径仍不枚举 `GetSessions()`（`scan_gate(false,false)=false`），暂停 / 过滤态按 1s 闸复核。
 9. **当前播放器识别**：四级回退（名单/进程名 → 窗口 AUMID → 全进程 AUMID / 会话标识 → 唯一出声）；第四级必须「SMTC 播放中 + 唯一进程出声」，多进程同时出声拒绝猜测。AUMID → 真实进程的通用关联见 `media/shellapps.rs`（系统应用目录 / 快捷方式目标 exe）与 `media/appname.rs`（运行时显示名）；无任何静态对照表。
 10. **窗口宿主**：默认挂成 `Shell_TrayWnd` 的 `WS_CHILD` 子窗口；`BARLINE_WIDGET_HOST=popup` 回退旧顶层窗口；Explorer 重启靠 1s 心跳自愈；单实例互斥体 `Local\Barline.SingleInstance.v1`。
 11. **自动更新安全**：只接受本仓库 Release 资产、文件名精确匹配、版本必须更高；校验优先 digest，缺失才回退 `.sha256`；校验失败删半成品并拒绝执行。
