@@ -290,7 +290,9 @@ stateDiagram-v2
 >
 > **仅音频会话应用（2026-12-28，配合 WASAPI 兜底）**：枚举时同一次 WASAPI 音频会话遍历还会把「没有 SMTC 会话、只在音频会话里出现」的应用补到列表末尾（如腾讯视频 → 音频会话在子进程 `TMPThumb.exe`，显示「腾讯视频」）；身份是真实进程映像名（`resolved = true`、`source = "audio"`），可直接加入当前名单。与已有 SMTC 条目同进程、或能通过 `session_matches` 对上某个 SMTC AUMID 的音频会话不重复列出，同一映像名多个进程只留一行，新补条目按进程名排序。
 >
-> **显示名不再默认「未知播放器」（2026-12-28 验收修正）**：检测列表与 WASAPI 兜底条的应用名按「静态品牌表 → 通用容器（WebView2）父进程宿主 → exe 版本信息 ProductName/FileDescription → 父进程链宿主 → 映像名去 `.exe`」解析；静态表补充 `TMPThumb.exe` / `TMPThumbHD.exe` 为「腾讯视频」、`steam.exe` / `steamwebhelper.exe` 为「Steam」，`msedgewebview2.exe` 显示为「Microsoft Edge WebView2」（在腾讯视频内且能识别宿主时显示「腾讯视频」）。新软件即使未登记也能显示 exe 的产品名，不再出现「未知播放器」。
+> **显示名不再默认「未知播放器」（2026-12-28 验收修正）**：检测列表与 WASAPI 兜底条的应用名按「静态品牌表（可选覆盖）→ 通用容器（WebView2）父进程宿主 → exe 版本信息 ProductName/FileDescription → 父进程链宿主 → 映像名去 `.exe`」解析；静态表补充 `TMPThumb.exe` / `TMPThumbHD.exe` 为「腾讯视频」、`steam.exe` / `steamwebhelper.exe` 为「Steam」，`msedgewebview2.exe` 显示为「Microsoft Edge WebView2」（在腾讯视频内且能识别宿主时显示「腾讯视频」）。新软件即使未登记也能显示 exe 的产品名，不再出现「未知播放器」。
+>
+> **通用运行时识别（2026-12-28 第二轮，不再依赖对照表）**：静态品牌表只是可选的品牌覆盖与快路径，不是识别前提。SMTC 应用在运行时依次反查：静态品牌 → 窗口/进程 AUMID 精确反查 `(pid, 映像名)` → AUMID 本身以 `.exe` 结尾时按映像名找进程 → 用 `appname`（父进程宿主 / exe 版本信息 / 映像名）生成显示名 → 仍无进程信息时用 AUMID 末段作展示名（仅空 AUMID 才回退「未知播放器」）。`process_name` 因此是真实进程名：新软件的音量、筛选身份与检测列表加入都无需预先登记到任何表；不走 SMTC 的应用由 WASAPI 音频会话按同一 appname 规则识别。
 
 ### 7.5 快捷键 Hotkeys
 

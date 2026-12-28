@@ -60,8 +60,8 @@ const PKEY_APP_USER_MODEL_ID: PROPERTYKEY = PROPERTYKEY {
 /// 播放器窗口晚几秒才建的情况可接受（下一次滚轮就重新尝试）。
 const CACHE_TTL: Duration = Duration::from_secs(30);
 
-/// (AUMID 小写, 映像名或 None=未找到, 记录时刻)
-type CacheEntry = Option<(String, Option<String>, Instant)>;
+/// (AUMID 小写, 反查结果 `(pid, 映像名)` 或 None=未找到, 记录时刻)
+type CacheEntry = Option<(String, Option<(u32, String)>, Instant)>;
 
 fn cache() -> &'static Mutex<CacheEntry> {
     static CACHE: OnceLock<Mutex<CacheEntry>> = OnceLock::new();
@@ -72,14 +72,23 @@ fn cache() -> &'static Mutex<CacheEntry> {
 ///
 /// 结果（含失败）缓存 30 秒；空 AUMID 直接返回 `None`，不碰窗口。
 pub(crate) fn process_for_aumid(aumid: &str) -> Option<String> {
+    process_entry_for_aumid(aumid).map(|(_, name)| name)
+}
+
+/// AUMID → `(pid, 进程映像名)`（小写、含 `.exe`）。未知返回 `None`。
+///
+/// 与 [`process_for_aumid`] 共用同一条 30 秒缓存；多返回 pid 是为了让调用方
+/// 能用 [`crate::media::appname`] 读真实进程的版本信息 / 父进程宿主来生成显示名
+/// （不再依赖静态品牌表）。
+pub(crate) fn process_entry_for_aumid(aumid: &str) -> Option<(u32, String)> {
     let key = aumid.trim().to_ascii_lowercase();
     if key.is_empty() {
         return None;
     }
     if let Ok(guard) = cache().lock() {
-        if let Some((cached_key, cached_name, at)) = guard.as_ref() {
+        if let Some((cached_key, cached_found, at)) = guard.as_ref() {
             if cached_key == &key && at.elapsed() < CACHE_TTL {
-                return cached_name.clone();
+                return cached_found.clone();
             }
         }
     }
@@ -89,24 +98,24 @@ pub(crate) fn process_for_aumid(aumid: &str) -> Option<String> {
     //   ② 全进程 AUMID 扫描（显式 AUMID 只挂在某个子进程上时，① 查不到）。
     let found = find_window_pid(&key)
         .map(|pid| (pid, "窗口属性"))
-        .or_else(|| find_process_pid_by_aumid(&key).map(|pid| (pid, "进程 AUMID 扫描")));
-    let name = found
-        .map(|(pid, source)| {
+        .or_else(|| find_process_pid_by_aumid(&key).map(|pid| (pid, "进程 AUMID 扫描")))
+        .and_then(|(pid, source)| {
             let name = crate::media::launch::process_image_name(pid);
-            if !name.is_empty() {
+            if name.is_empty() {
+                None
+            } else {
                 crate::log_info!("AUMID {aumid} 经{source}反查 → {name}（pid={pid}）");
+                Some((pid, name))
             }
-            name
-        })
-        .filter(|n| !n.is_empty());
-    if name.is_none() {
+        });
+    if found.is_none() {
         crate::log_debug!("AUMID {aumid} 窗口属性与进程 AUMID 扫描都没能反查到进程");
     }
 
     if let Ok(mut guard) = cache().lock() {
-        *guard = Some((key, name.clone(), Instant::now()));
+        *guard = Some((key, found.clone(), Instant::now()));
     }
-    name
+    found
 }
 
 /// 读某个进程的 AUMID（小写）。

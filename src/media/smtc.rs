@@ -1076,6 +1076,115 @@ fn fallback_snapshot(app: &ActiveAudioApp, app_name: &str, now: Instant) -> NowP
     }
 }
 
+// ---------------------------------------------------------------- SMTC 身份解析
+
+/// 一次 SMTC / 检测列表应用身份解析结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SmtcAppIdentity {
+    display_name: String,
+    /// 真实进程映像名（小写含 `.exe`）；解析不到时为空串，由调用方按 AUMID 兜底
+    process_name: String,
+    /// "table"（静态品牌表命中） | "process"（运行时反查到真实进程） | "aumid"（仅 AUMID 末段）
+    source: &'static str,
+    /// true = 进程名是真实映像名（静态表或运行时反查）
+    resolved: bool,
+}
+
+/// AUMID 末段 → 可展示的名字（最后兜底，确保有 AUMID 就不显示成「未知播放器」）。
+fn display_from_aumid(aumid: &str) -> String {
+    let raw = aumid.trim();
+    if raw.is_empty() {
+        return player_map::UNKNOWN.display_name.to_string();
+    }
+    let seg = raw
+        .rsplit(['!', '|', '\\', '/'])
+        .next()
+        .unwrap_or(raw)
+        .trim();
+    let seg = match seg.len().checked_sub(4) {
+        Some(n) if n > 0 && seg.to_ascii_lowercase().ends_with(".exe") => &seg[..n],
+        _ => seg,
+    };
+    if seg.is_empty() {
+        raw.to_string()
+    } else {
+        seg.to_string()
+    }
+}
+
+/// AUMID 本身像 exe 名（`Foo.exe` / `Publisher!Foo.exe`）时取出映像名。
+fn image_from_aumid(aumid: &str) -> Option<String> {
+    let raw = aumid.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let seg = raw
+        .rsplit(['!', '|', '\\', '/'])
+        .next()
+        .unwrap_or(raw)
+        .trim()
+        .to_ascii_lowercase();
+    (seg.ends_with(".exe") && seg.len() > 4).then_some(seg)
+}
+
+/// AUMID → `(pid, 映像名)` 的运行时探测（不依赖任何静态品牌表）：
+/// ① 窗口属性 / 进程 AUMID 精确反查（Electron / 显式 AUMID 应用）；
+/// ② AUMID 本身带 `.exe` 时按映像名找进程。
+fn process_probe_for_aumid(aumid: &str) -> Option<(u32, String)> {
+    if let Some(found) = crate::media::appid::process_entry_for_aumid(aumid) {
+        return Some(found);
+    }
+    let image = image_from_aumid(aumid)?;
+    let pid = crate::media::appname::find_pid_by_image(&image).unwrap_or(0);
+    Some((pid, image))
+}
+
+/// 纯函数决策（可单测）：静态表只作可选覆盖，不再是识别的前提。
+fn resolve_smtc_identity_generic(
+    aumid: &str,
+    static_brand: Option<(&str, &str)>,
+    probe: impl FnOnce() -> Option<(u32, String)>,
+    name_of: impl FnOnce(u32, &str) -> String,
+) -> SmtcAppIdentity {
+    if let Some((display, process)) = static_brand {
+        return SmtcAppIdentity {
+            display_name: display.to_string(),
+            process_name: process.to_string(),
+            source: "table",
+            resolved: true,
+        };
+    }
+    if let Some((pid, image)) = probe() {
+        let display_name = name_of(pid, &image);
+        return SmtcAppIdentity {
+            display_name,
+            process_name: image,
+            source: "process",
+            resolved: true,
+        };
+    }
+    SmtcAppIdentity {
+        display_name: display_from_aumid(aumid),
+        process_name: String::new(),
+        source: "aumid",
+        resolved: false,
+    }
+}
+
+/// 生产入口：静态表命中直接用（品牌覆盖）；未命中则运行时反查真实进程 +
+/// `appname` 读版本信息 / 父进程宿主；再不行用 AUMID 末段，不再报「未知播放器」。
+fn resolve_smtc_identity(aumid: &str) -> SmtcAppIdentity {
+    let known = player_map::resolve(aumid);
+    let static_brand = (known.display_name != player_map::UNKNOWN.display_name)
+        .then_some((known.display_name, known.process_name));
+    resolve_smtc_identity_generic(
+        aumid,
+        static_brand,
+        || process_probe_for_aumid(aumid),
+        crate::media::appname::display_name_for_process,
+    )
+}
+
 /// 媒体线程的全部可变状态。
 struct PollState {
     /// 上次广播的快照（`has_changed` 判重用；**也是锚点规则 3 的来源**）
@@ -1401,7 +1510,7 @@ impl PollState {
                 .SourceAppUserModelId()
                 .map(|h| h.to_string())
                 .unwrap_or_default();
-            let process_name = player_map::resolve(&aumid).process_name.to_string();
+            let process_name = resolve_smtc_identity(&aumid).process_name;
             // `MediaIndex::matches` 是纯内存三级回退（缓存 → 静态表 → AUMID 末段），
             // 这里零 IO / 零 COM，与 G7 的判定口径完全同源。
             // v1.12.0：`ignored` 的语义是「永不选中」——白名单非空时名单外同样
@@ -1441,7 +1550,7 @@ impl PollState {
         self.parts = SessionParts::default();
         self.parts.aumid = c.aumid.clone();
         self.parts.process_name = c.process_name.clone();
-        self.parts.app_name = player_map::resolve(&c.aumid).display_name.to_string();
+        self.parts.app_name = resolve_smtc_identity(&c.aumid).display_name;
         self.cadence = Cadence::default();
         self.cover = CoverMemo::default();
         self.session_events = None; // Drop 会反注册旧订阅；按新 AUMID 重新挂
@@ -1533,7 +1642,7 @@ impl PollState {
                 if let Some(c) = candidates.iter().find(|c| c.ignored) {
                     self.parts.aumid = c.aumid.clone();
                     self.parts.process_name = c.process_name.clone();
-                    self.parts.app_name = player_map::resolve(&c.aumid).display_name.to_string();
+                    self.parts.app_name = resolve_smtc_identity(&c.aumid).display_name;
                 }
                 self.display_session = None;
                 // 1s 闸下会反复走到这里：只在「忽略身份真的变了 / 刚进入空态」
@@ -1618,12 +1727,12 @@ impl PollState {
             .SourceAppUserModelId()
             .map(|h| h.to_string())
             .unwrap_or_default();
-        let resolved = player_map::resolve(&aumid);
+        let resolved = resolve_smtc_identity(&aumid);
         // 身份字段照常刷新（ARCH-G7 §4.5：不改 parts 字段语义，
         // process_name 还被 session_matches / has_changed 消费）
         self.parts.aumid = aumid;
-        self.parts.app_name = resolved.display_name.to_string();
-        self.parts.process_name = resolved.process_name.to_string();
+        self.parts.app_name = resolved.display_name;
+        self.parts.process_name = resolved.process_name;
 
         if self.filtered_now() {
             // 不该接管（拉黑 / 白名单外）→ 进入忽略态（身份变了才再广播）
@@ -1901,14 +2010,13 @@ impl PollState {
                 .SourceAppUserModelId()
                 .map(|h| h.to_string())
                 .unwrap_or_default();
-            if self
-                .index
-                .is_filtered(player_map::resolve(&aumid).process_name, &aumid)
-            {
+            // 身份解析一次，过滤判定与下面两支赋值共用（静态品牌 → 真实进程 +
+            // appname → AUMID 兜底；越重的探测只在静态表不认识时发生，且自带缓存）。
+            let identity = resolve_smtc_identity(&aumid);
+            if self.index.is_filtered(&identity.process_name, &aumid) {
                 self.parts.aumid = aumid;
-                let resolved = player_map::resolve(&self.parts.aumid);
-                self.parts.app_name = resolved.display_name.to_string();
-                self.parts.process_name = resolved.process_name.to_string();
+                self.parts.app_name = identity.display_name.clone();
+                self.parts.process_name = identity.process_name.clone();
                 // 刚读过一次 AUMID → 重查闸从现在起算
                 self.last_ignore_probe = now;
                 // G8-①：命中黑名单**不再直接隐藏整个小组件**。低频枚举一次其它会话，
@@ -1933,9 +2041,8 @@ impl PollState {
             match props {
                 Ok(props) => {
                     self.parts.aumid = aumid;
-                    let resolved = player_map::resolve(&self.parts.aumid);
-                    self.parts.app_name = resolved.display_name.to_string();
-                    self.parts.process_name = resolved.process_name.to_string();
+                    self.parts.app_name = identity.display_name.clone();
+                    self.parts.process_name = identity.process_name.clone();
                     self.parts.track = Track {
                         title: props.Title().map(|h| h.to_string()).unwrap_or_default(),
                         artist: props.Artist().map(|h| h.to_string()).unwrap_or_default(),
@@ -2608,26 +2715,59 @@ fn media_app_entry(aumid: &str, index: &MediaIndex) -> MediaAppEntry {
         blacklist::IdentitySource::Table => "table",
         _ => "aumid",
     };
-    // 静态表不认识的 SMTC 应用：能按身份键找到真实进程时，用 exe 版本信息 /
-    // 父进程宿主解析显示名（appname），避免检测列表再出现「未知播放器」。
-    let display_name = if resolved_info.display_name == player_map::UNKNOWN.display_name
-        && !id.key.is_empty()
-    {
-        crate::media::appname::find_pid_by_image(&id.key)
-            .map(|pid| crate::media::appname::display_name_for_process(pid, &id.key))
-            .unwrap_or_else(|| resolved_info.display_name.to_string())
-    } else {
-        resolved_info.display_name.to_string()
-    };
+    // 静态表命中：品牌名是人工校准的，优先保留（只是可选覆盖，不是识别前提）。
+    if resolved_info.display_name != player_map::UNKNOWN.display_name {
+        return MediaAppEntry {
+            playable: !id.key.is_empty(),
+            resolved: matches!(
+                id.source,
+                blacklist::IdentitySource::Cache | blacklist::IdentitySource::Table
+            ),
+            process: id.key,
+            display_name: resolved_info.display_name.to_string(),
+            source,
+        };
+    }
+
+    // 静态表未命中 —— 通用运行时解析，不依赖任何预设名单：
+    // ① 枚举缓存里已学到真实进程（app_names 按 AUMID 记过）
+    if id.source == blacklist::IdentitySource::Cache && !id.key.is_empty() {
+        let display_name = match crate::media::appname::find_pid_by_image(&id.key) {
+            Some(pid) => crate::media::appname::display_name_for_process(pid, &id.key),
+            None => crate::media::appname::display_name_for_process(0, &id.key),
+        };
+        return MediaAppEntry {
+            playable: true,
+            resolved: true,
+            process: id.key,
+            display_name,
+            source: "cache",
+        };
+    }
+    // ② AUMID → 真实进程（窗口属性 / 进程 AUMID / 带 .exe 的 AUMID），
+    //    显示名走 appname（父进程宿主 / exe 版本信息 / 映像名兜底）
+    let runtime = resolve_smtc_identity_generic(
+        aumid,
+        None,
+        || process_probe_for_aumid(aumid),
+        crate::media::appname::display_name_for_process,
+    );
+    if runtime.resolved {
+        return MediaAppEntry {
+            playable: !runtime.process_name.is_empty(),
+            resolved: true,
+            process: runtime.process_name,
+            display_name: runtime.display_name,
+            source: runtime.source,
+        };
+    }
+    // ③ 实在反查不到进程：保留 AUMID 末段身份（可加入名单），显示 AUMID 末段而非未知
     MediaAppEntry {
         playable: !id.key.is_empty(),
-        resolved: matches!(
-            id.source,
-            blacklist::IdentitySource::Cache | blacklist::IdentitySource::Table
-        ),
+        resolved: false,
         process: id.key,
-        display_name,
-        source,
+        display_name: runtime.display_name,
+        source: "aumid",
     }
 }
 
@@ -6938,6 +7078,97 @@ mod detected_audio_only_tests {
         assert_eq!(
             crate::media::appname::display_name_for_process(0, "msedgewebview2.exe"),
             "Microsoft Edge WebView2"
+        );
+    }
+}
+
+#[cfg(test)]
+mod smtc_identity_tests {
+    use super::*;
+
+    #[test]
+    fn new_smtc_app_resolves_without_any_table_entry() {
+        // 假想的新播放器：静态表里没有它，但运行时反查到真实进程与版本名
+        let ident = resolve_smtc_identity_generic(
+            "com.vendor.newplayer.desktop",
+            None,
+            || Some((4242, "newplayer.exe".to_string())),
+            |_pid, image| {
+                assert_eq!(image, "newplayer.exe");
+                "New Player".to_string()
+            },
+        );
+        assert_eq!(ident.display_name, "New Player");
+        assert_eq!(ident.process_name, "newplayer.exe");
+        assert!(ident.resolved);
+        assert_eq!(ident.source, "process");
+    }
+
+    #[test]
+    fn static_brand_is_optional_override_and_skips_runtime_probe() {
+        let ident = resolve_smtc_identity_generic(
+            "cloudmusic.exe",
+            Some(("网易云音乐", "cloudmusic.exe")),
+            || panic!("静态品牌命中后不应再探测进程"),
+            |_, _| panic!("静态品牌命中后不应再解析版本名"),
+        );
+        assert_eq!(ident.display_name, "网易云音乐");
+        assert_eq!(ident.process_name, "cloudmusic.exe");
+        assert_eq!(ident.source, "table");
+        assert!(ident.resolved);
+    }
+
+    #[test]
+    fn aumid_fallback_is_never_unknown_unless_aumid_is_empty() {
+        assert_eq!(display_from_aumid("CoolNewPlayer.exe"), "CoolNewPlayer");
+        assert_eq!(display_from_aumid("Publisher!NewApp.exe"), "NewApp");
+        assert_eq!(display_from_aumid("com.vendor.NewApp"), "com.vendor.NewApp");
+        assert_eq!(display_from_aumid(""), "未知播放器");
+        assert_eq!(display_from_aumid("   "), "未知播放器");
+
+        let ident = resolve_smtc_identity_generic(
+            "com.vendor.brandnew",
+            None,
+            || None,
+            |_, _| unreachable!(),
+        );
+        assert_eq!(ident.display_name, "com.vendor.brandnew");
+        assert!(!ident.resolved);
+        assert!(ident.process_name.is_empty());
+        assert_eq!(ident.source, "aumid");
+    }
+
+    #[test]
+    fn image_from_aumid_only_accepts_exe_like_segments() {
+        assert_eq!(image_from_aumid("Foo.exe").as_deref(), Some("foo.exe"));
+        assert_eq!(
+            image_from_aumid("Publisher.App_hash!Bar.Exe").as_deref(),
+            Some("bar.exe")
+        );
+        assert_eq!(image_from_aumid("com.vendor.newapp"), None);
+        assert_eq!(image_from_aumid(""), None);
+        assert_eq!(image_from_aumid(".exe"), None);
+    }
+
+    /// 接线锁：SMTC 主路径（tick / tick_ignored / collect_candidates / 切换会话）
+    /// 不得再直接依赖 `player_map::resolve` 取显示名 / 进程名，必须走
+    /// `resolve_smtc_identity`（运行时通用解析）。
+    #[test]
+    fn smtc_runtime_paths_use_generic_identity() {
+        let src = include_str!("smtc.rs");
+        // 去掉测试模块后再查：生产代码里 player_map::resolve 只允许出现在
+        // resolve_smtc_identity / enumerate_apps 的 table_hit 判定两个地方
+        let prod = &src[..src.find("#[cfg(test)]").unwrap_or(src.len())];
+        let direct = prod.matches("player_map::resolve(&aumid)").count()
+            + prod.matches("player_map::resolve(&self.parts.aumid)").count();
+        assert_eq!(
+            direct, 1,
+            "生产代码里只允许静态表探测函数自己调 player_map::resolve(&aumid)；tick 等路径必须走 resolve_smtc_identity"
+        );
+        assert_eq!(
+            prod.matches("resolve_smtc_identity(").count() >= 4,
+            true,
+            "tick / tick_ignored / collect_candidates / switch 必须接入通用身份解析"
         );
     }
 }

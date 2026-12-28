@@ -1938,6 +1938,17 @@ sequenceDiagram
 > `audio-only` 行都走它；SMTC 未知 AUMID 在 `media_app_entry` 里按身份键找到真实进程
 > 时也走它。
 >
+> **SMTC 通用运行时识别（2026-12-28 第二轮）**：静态品牌表 `player_map` 只作可选覆盖，
+> 不再是识别前提。`resolve_smtc_identity(aumid)` 被 `tick` / `tick_ignored` /
+> `collect_candidates` / `switch_display_session` / `media_app_entry` 共用，顺序：
+> ① 静态品牌命中（直接用表内品牌与规范进程名）→ ② `appid::process_entry_for_aumid`
+> （窗口属性 `PKEY_AppUserModel.ID` / 进程 AUMID 扫描，30s 缓存，现在返回 `(pid, 映像名)`）
+> → ③ AUMID 本身以 `.exe` 结尾时按映像名找进程（`appname::find_pid_by_image`）→
+> ④ `appname::display_name_for_process(pid, image)`（父进程宿主 / exe 版本信息 / 映像名）
+> → ⑤ 仅剩 AUMID 时取末段（去掉 `.exe`）作展示名；只有空 AUMID 才回退「未知播放器」。
+> 解析出的 `parts.process_name` 是真实进程映像名，所以新软件的音量、筛选身份与检测
+> 列表加入都能直接对上，不需要事先登记到任何表。只有静态表命中才完全不碰运行时探测。
+>
 > **「当前播放器」音量（v2.2.0 恢复）**：匹配到会话后直接 `ctrl.cast::<ISimpleAudioVolume>()`，
 > 不再经 `GetSessionIdentifier` 取 GUID 后 `GetSimpleAudioVolume`。旧链路在部分播放器上会
 > 落到「幽灵会话」（读 1.0、写了没效果）；直接取接口读写的始终是同一个会话对象，
