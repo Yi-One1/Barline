@@ -1,6 +1,6 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
-> 最后更新：2026-12-16 ｜ 当前分支：`main` ｜ 当前版本：**v2.6.1**（已发布）
+> 最后更新：2026-12-28 ｜ 当前分支：`main` ｜ 当前版本：**v2.7.0**
 > 新对话先读本文件，再执行 `git status` / `git log --oneline -8` 核对现场；文档与源码冲突时，以源码、测试和 `git` 记录为准。
 
 ## 0. 项目速览
@@ -17,42 +17,44 @@
 
 ## 1. 当前状态
 
-### 1.1 v2.6.1 本轮（已验收、已发布）
+### 1.1 v2.7.0 本轮（已验收；收尾中）
+
+> 2026-12-28 完成，MINOR 升级 `2.6.1 → 2.7.0`（新增不报 SMTC 播放器的 WASAPI 兜底、运行时应用识别与检测列表合并去重；无配置 / 存储布局变化）。
+
+**已完成事项（按组）**
 
 | 组 | 提交 | 核心改动 |
 | --- | --- | --- |
-| D2 | `6d98814` | 「媒体筛选 → 检测到的应用」不再静默丢弃无 AUMID 的媒体会话：合并成一行灰态行（「未知播放器 / 无法解析进程名」，按钮置灰不可加入）。 |
-| 滑块 | `534b1ef` | 外观页两条不透明度滑条对齐 2026-12-16 三项目统一滑块标准：滑轨 120×20、间距 6px、数值列 44px 右对齐（14/20 常规文字色、tabular-nums）、控件块 170px。 |
+| 腾讯视频识别（第一轮） | `7d23ebf` | 登记腾讯视频映射（后续已删除静态表）；`msedgewebview2` 不再被误认成 Edge |
+| WASAPI 兜底数据层 | `e4a9595` | `wasapi::unique_active_app` + 媒体线程 2s 轮询；无 SMTC 会话时发出 `PlaybackState::Fallback` |
+| 兜底界面与交互 | `3525815` | 兜底条「正在播放 + 应用名」、无歌词 / 进度 / 播控，点封面唤窗、滚轮调音量 |
+| 检测列表补入音频应用（过渡） | `4247fc7` | 设置页检测列表补列只有音频会话的应用（v2.7.0 最终版已改为双源合并） |
+| 运行时显示名（过渡） | `55ab48e` / `dde8fdd` / `72c49e1` | 动态显示名与 SMTC 运行时解析（后被无表方案取代） |
+| 彻底删除静态对照表 | `481fa42` | 删除 `player_map.rs`；身份 / 显示名全部运行时解析 |
+| 系统应用目录 | `53919d9` | 新增 `media/shellapps.rs`：开始菜单本地化名、AppID / exe 路径、快捷方式目标；`appname` 优先取系统名；`host_identity_for` 归并助手 / 容器 |
+| AUMID 缓存与双源合并 | `2e6ca28` / `97a3de9` | 反查缓存改多条目；检测列表 = 全活动播放设备音频会话 ∪ SMTC，按真实进程去重、幽灵会话不列、容器不单列 |
+| 忽略态兜底 + 空闲会话过滤 | `51e0d43` | 忽略态继续 2s 探 WASAPI；兜底只认 Active 且峰值 ≥ 0.003 的唯一应用并归一到宿主；检测列表只收正在出声 / 本次运行发过声 / 有媒体会话的应用 |
+| 文档对齐与收尾 | 见 §1.3 发布记录 | 版本 `2.7.0` 四处同步、文档更新、打包、推送与 Release |
 
-**D2（G7 遗留 P3 · 无 AUMID 会话灰态行）**
+**关键决策及理由**
 
-- **背景**：`enumerate_apps` 收集阶段原本把 `SourceAppUserModelId()` 为空的会话直接丢弃；手动输入进程名已在 v1.22.0 删除，这类会话在设置页既看不到，也没有任何加入名单的入口。
-- **实现（方案 A）**：空 AUMID 会话不再丢弃，多个合并成一条条目（只占一行）；finish 阶段由 `identity()` 得到 `process=""` → `playable=false` 灰态行。前端沿用现成渲染：整行压暗、主文本「未知播放器」、副文本「无法解析进程名」、「加入」按钮置灰、悬停「无法识别进程名，不能加入名单」。
-- **边界**：这类会话没有任何可用于匹配的身份，仍然不能被加入黑名单 / 白名单（黑名单模式下照常显示，白名单非空时按名单外不显示）；灰态行只用于告知。不改判定、缓存、主循环与前端代码。
-- **改动**：`src/media/smtc.rs`（`collapse_unknown_aumids()` / `media_app_entry()` 纯函数；空 AUMID 记一条 debug 日志 `枚举：会话 #N 没有 AUMID，显示为灰态行`）。
-- **测试**：`unknown_aumid_sessions_collapse_into_one_unplayable_row`（合并一行、顺序保留、空行 `playable=false` / `process=""` / `display_name="未知播放器"`，正常会话不受影响）。
+- **不维护静态对照表**：用户明确反对逐软件登记；应用名取 Windows 开始菜单应用目录本地化名（系统自己在开始菜单 / 音量合成器用的名字），读不到再退 exe 版本信息 → 宿主 → 映像名。
+- **身份统一为真实进程名**：检测列表显示、加入名单、播放过滤都用同一身份；SMTC AUMID 通过「已学映射 → 系统应用目录 AppID / 名称 / exe 路径 / 快捷方式目标 → 窗口 / 进程 AUMID → 唯一在出声应用 / 同名音频会话应用」解析，解析不到真实进程的幽灵会话不单列。
+- **检测列表口径**：只列「正在出声 / 本次运行发过声 / 有系统媒体会话」的应用，避免把只有空闲音频会话的非播放器（WorkBuddy 等）误当播放器；Steam / 腾讯视频空闲未播放时暂不列，播放后出现并在本次运行内保留。
+- **兜底范围**：腾讯视频、Steam 这类不报 SMTC 的应用按系统接口只能提供「正在播放 + 应用名」；进度 / 上一首 / 暂停 / 下一首无通用接口，保持置灰（2026-12-28 用户确认保持现状，不做 UI 自动化 / 系统媒体键等不可靠方案）。
+- **忽略态继续兜底**：被白名单 / 黑名单挡下的 SMTC 会话不再阻断 WASAPI 兜底；兜底显示期间不被其它被过滤会话的空态擦掉；只认真实在出声（Active + peak ≥ 0.003），助手归一到宿主（`steamwebhelper.exe → steam.exe`）。
+- **容器 / 助手归并**：`msedgewebview2.exe` 等运行时归并到宿主，不单列、不随机挑同名进程取名。
 
-**滑块统一标准（win11-desktop-ui-standards，2026-12-16）**
+**验证与验收**
 
-- **标准（三项目统一）**：原生 `<input type="range">` + `accent-color`；滑轨固定 120×20px（不随数值伸缩）；滑轨与右侧数值间距 6px（4 网格唯一登记例外）；数值列定宽 44px、右对齐、`tabular-nums`、Text 14/20、常规文字色，带单位，不用等宽字体；控件块定宽 170px（120+6+44），行右侧控件区最小宽 ≥170px；颜色行里的透明度滑块同规格；滑块悬停手型、禁用箭头。
-- **改动**：`assets/ui/index.html` 仅改外观页两条不透明度滑条（`bg-idle-alpha` / `bg-hover-alpha`）：`input.slider` 改为 `width: 120px; height: 20px; margin: 0` 并补 `:disabled { cursor: default; }`；行右侧加 `.slider-ctl`（`gap: 6px; min-width: 170px`）；数值改用 `.slider-val`（44px 定宽右对齐、14/20 常规文字色、tabular-nums、Text 族名，不再挂 `.mono`）。拖动逻辑不变：`input` 只刷新百分比文字，`change`（`bind`）才发 `set`。
-- **实测（headless Edge，真样式表）**：`slider 120×20`、数值列 `44×20`、间距 `6px`、控件块 `170px`、`line-height 20px`、`font-size 14px`、常规文字色、右对齐、`tabular-nums`、Text 族名、无横向溢出。
-- **测试**：`sliders_follow_unified_win11_standard`（CSS 数值、DOM 结构、字体/颜色、拖动不发命令）；更新 `windows_11_control_specs_are_locked`。
-
-- **验证**：`-Task test` **892 passed / 0 failed / 1 ignored**；`-Task clippy` 0 警告。
-- **验收**：2026-12-16 用户回复「没问题」（D2 与滑块一起验收，口头确认）。
-- **版本**：PATCH `2.6.0 → 2.6.1`（显示缺口修复 + 滑块标准对齐；无新功能、无配置 / 存储变化）。
-- **决策及理由**：
-  - D2 采用「灰态行告知」而不是反查 / 猜测进程身份：SMTC 不提供空 AUMID 会话的进程号，借用「唯一出声」启发式会误伤其它程序且要改判定 / 缓存；手动输入已删除，灰行只做告知。
-  - 表外播放器保持「未知播放器」，不改显示进程名（2026-12-16 裁决）。
-  - 滑块跟随三项目统一标准（120×20 / 6 / 44 / 170），不再保留单项目旧值（168px、40px、次文字色、`.mono`）。
-- **文档**：`PROJECT-DESIGN.md`（核对日期 + 滑块条目）、`docs/PRD.md` §7.4、`docs/ARCHITECTURE.md` §13.6 / §13.8、`CHANGELOG.md`、`docs/UI-ACCEPTANCE.md`、本文件同步。
-- **发布**：v2.6.1（资产与 digest 见 1.3）。
+- `-Task test`：**923 passed / 0 failed / 1 ignored**；`-Task clippy`：0 警告。
+- 多轮真机验收（2026-12-28）：腾讯视频 / Steam 兜底条、网易云中文名、汽水 / LX Music 去重并白名单生效、`msedgewebview2` 不单列、WorkBuddy 等空闲非播放器不列入；最后一项进度 / 播控限制由用户确认保持现状；用户回复「没问题」。
 
 ### 1.2 历史版本（详见 CHANGELOG.md 与 GitHub Releases）
 
 | 版本 | 日期 | 要点 |
 | --- | --- | --- |
+| v2.6.1 | 2026-12-16 | 无 AUMID 会话灰态行；设置页滑块统一标准（`6d98814` / `534b1ef`）。 |
 | v2.6.0 | 2026-12-15 | 托盘单击 / 双击与小组件双击三档点击设置；作者统一为「毅One」；设置页从 D2D 原生尝试整体回退到 WebView2 并消除白闪、精简启动参数。提交 `d9ad33a` / `a93dd5b` / `e47ce4f` / `28e2ef3` / `ac5c2b9`。 |
 | v2.5.1 | 2026-12-15 | 静默更新 NSIS `taskkill` 改 `nsExec::Exec`，不再弹控制台（`d4fa865`）。 |
 | v2.5.0 | 2026-12-15 | 发布文件名带 `x64`、便携版改 zip 三文件、更新器只认新资产名（`77cbca3` / `d114b49`）。 |
@@ -60,19 +62,17 @@
 
 仍在生效的历史决策：不迁移 Tauri 2；不做「隐藏设置窗口 + `TrySuspend`」复用；设置页不恢复 D2D 原生窗；静默更新必须用 `nsExec::Exec`；设置页首帧用 `WM_ERASEBKGND` 涂底色而不是延迟显示。理由见 §2.3 与 CHANGELOG。
 
-### 1.3 发布资产（v2.6.1）
+### 1.3 发布资产（v2.7.0）
 
-- 发布：2026-12-16，`https://github.com/Yi-One1/Barline/releases/tag/v2.6.1`（Latest；title「曲栏 Barline v2.6.1」；tag `v2.6.1` 指向 `218e1f7`，类型与历史版本一致为 annotated）。
-- GitHub 最终资产名（中文前缀被 GitHub 过滤，属正常）：
-  - `Barline-v2.6.1-x64-setup.exe`：634,257 字节；SHA-256 `1F12A47F39F61BBE460DFF4E7CFEDCB410DFD06645208E8728E74593D63CCEB7`（本地 `曲栏Barline-v2.6.1-x64-setup.exe`）
-  - `Barline-v2.6.1-x64-portable.zip`：588,811 字节；SHA-256 `46FA18480480E390BA5B1C9B2339C38F445BE288FD54C94C7FCA4EA5BD82EAE9`（本地 `曲栏Barline-v2.6.1-x64-portable.zip`；zip 根目录三文件 `barline.exe`、`LICENSE.txt`、`README.txt`）
-- 已验证安装包 `FileVersion` / `ProductVersion` = `2.6.1`，GitHub Release 两个资产的 size 与 digest 均与本地一致。
-- 本地 `dist\` 根目录只留 v2.6.1 两个包；v2.6.0 两个包及 3 个材料文件（`CLEANUP-MANIFEST-v2.6.0.txt`、`CLEANUP-REPORT-v2.6.0.txt`、`RELEASE-NOTES-v2.6.0.md`）已移入 `dist\历史版本\`，历史包全部保留。
-- 清理：2026-12-16 用户确认「0 删除」，未删除任何文件；`target\` 约 5.2 GB 构建缓存与 `dist\历史版本\` 约 92 MB 均保留。
+- 本地发布包（`dist\`，文件名带中文前缀；上传 GitHub 后中文前缀被过滤属正常）：
+  - 本地 `曲栏Barline-v2.7.0-x64-setup.exe`：654,406 字节；SHA-256 `88F55878679E6543F74C3AF89505AF3E899B3F026FCAD39BEF76B40353751BE4` → GitHub 资产名 `Barline-v2.7.0-x64-setup.exe`
+  - 本地 `曲栏Barline-v2.7.0-x64-portable.zip`：614,877 字节；SHA-256 `79E3821B1E1D43C1A6303649C3D6FD3C0C53DD14BEF47AD7E56F50EDB77E2132` → GitHub 资产名 `Barline-v2.7.0-x64-portable.zip`（zip 根目录三文件 `barline.exe` 1,474,560 字节、`LICENSE.txt`、`README.txt`）
+- 已验证 `barline.exe` 与安装包 `FileVersion` / `ProductVersion` = `2.7.0`；`dist\` 根目录只留 v2.7.0 两个包，v2.6.1 两个包已移入 `dist\历史版本\`，历史包全部保留。
+- Release 与推送结果：见 §3.1 回填。
 
 ### 1.4 历史发布资产
 
-v2.6.0 / v2.5.1 的资产与 SHA-256 记录见 GitHub Releases 对应页面与 CHANGELOG；本地历史包全部保留在 `dist\历史版本\`。
+v2.6.1 及更早的资产与 SHA-256 记录见 GitHub Releases 对应页面与 CHANGELOG；本地历史包全部保留在 `dist\历史版本\`。
 
 ## 2. 铁律与不变量
 
@@ -96,7 +96,7 @@ v2.6.0 / v2.5.1 的资产与 SHA-256 记录见 GitHub Releases 对应页面与 C
 6. **歌词钟连续性**：`timeline_at` 只表示「`parts.position_ms` 是什么时候采到的」；写位置必同写时刻、不写位置不许刷时刻；`LyricClockMemory` 按 `(aumid, track_id)` 记忆（TTL 30min / CAP 16）。
 7. **歌词层序与落盘**：`lyrics.local_first` 默认 false；`false → [Mem, Disk, Local]`、`true → [Local, Mem, Disk]`；目录顺序 = `lyrics.dirs` 数组顺序；`locate::search_dirs` 严格按序，不隐式追加；落盘只认 `kind = download`。
 8. **媒体筛选**：判定三级回退「缓存 → 运行时真实进程名 → AUMID 末段」（**无静态对照表**，2026-12-28 已删除 `player_map.rs`）；枚举只许「进入分区」+「手点刷新」；`media.mode = Blacklist | Whitelist`，黑名单空表放行全部、白名单空表一个都不接管；空 AUMID 会话在枚举列表显示为一行合并的灰态行（`playable=false`）；检测列表 = 所有活动播放设备音频会话（只收正在出声 / 本次运行发过声的应用）∪ 系统媒体会话，按真实进程去重为一软件一行（嵌入式运行时 / 助手进程归并宿主不单列，幽灵会话不单列），应用名取 Windows 开始菜单应用目录本地化名 → exe 版本信息 → 宿主 → 映像名；忽略态（当前 SMTC 会话被筛选挡下）也必须每 2s 继续探 WASAPI 兜底，兜底显示期间不得被被过滤会话的空态擦掉。
-9. **当前播放器识别**：四级回退（名单/进程名 → 窗口 AUMID → 全进程 AUMID / 会话标识 → 唯一出声）；第四级必须「SMTC 播放中 + 唯一进程出声」，多进程同时出声拒绝猜测。
+9. **当前播放器识别**：四级回退（名单/进程名 → 窗口 AUMID → 全进程 AUMID / 会话标识 → 唯一出声）；第四级必须「SMTC 播放中 + 唯一进程出声」，多进程同时出声拒绝猜测。AUMID → 真实进程的通用关联见 `media/shellapps.rs`（系统应用目录 / 快捷方式目标 exe）与 `media/appname.rs`（运行时显示名）；无任何静态对照表。
 10. **窗口宿主**：默认挂成 `Shell_TrayWnd` 的 `WS_CHILD` 子窗口；`BARLINE_WIDGET_HOST=popup` 回退旧顶层窗口；Explorer 重启靠 1s 心跳自愈；单实例互斥体 `Local\Barline.SingleInstance.v1`。
 11. **自动更新安全**：只接受本仓库 Release 资产、文件名精确匹配、版本必须更高；校验优先 digest，缺失才回退 `.sha256`；校验失败删半成品并拒绝执行。
 12. **音量 HUD**：固定 1.5s；独立胶囊（图标 + 百分比）；**进度条永远只表示歌曲进度**，音量状态不改其高度 / 填充 / 拖动圆点。
@@ -138,22 +138,26 @@ v2.6.0 / v2.5.1 的资产与 SHA-256 记录见 GitHub Releases 对应页面与 C
 - 不迁移 Tauri 2（或其它 WebView 应用框架）：核心能力在 Win32 / D2D / SMTC，框架只能替换设置页壳，代价是依赖与体积翻几倍、更新器规则重做。
 - 不恢复 `scripts/` 下的 Python 验收脚本；抓屏 / 验收改走 PowerShell 或人工。
 - 不在枚举阶段静默丢弃空 AUMID 的媒体会话：显示为 `playable=false` 的灰态行（多个合并一行）；不为它猜身份，也不恢复手动输入进程名。
+- 不把应用名改回「未知播放器」或恢复静态对照表：显示名一律运行时解析（开始菜单应用目录本地化名 → exe 版本信息 → 宿主 → 映像名），`media/player_map.rs` 已删除、不得复活（2026-12-28 裁决）。
+- 不用静态名单区分「播放器 / 非播放器」：检测列表按行为收口——正在出声（Active 且 peak ≥ 0.003）、本次运行发过声、或有系统媒体会话；只有空闲音频会话的桌面 / 助手软件不列出。
+- 不在忽略态停掉 WASAPI 兜底：被筛选挡下的 SMTC 会话不得阻断名单内只在出声的应用；兜底显示期间也不得被其它被过滤会话的 `SessionCleared` 擦掉。
+- 不为非 SMTC 应用做进度条 / 上一首 / 暂停 / 下一首：系统没有通用接口，不做 UI 自动化、屏幕抓取或系统媒体键模拟（2026-12-28 用户确认保持现状）。
 - 不把表外播放器的显示名改成「未知播放器」：运行时解析为开始菜单应用目录本地化名 / exe 产品名 / 父进程宿主 / 映像名（2026-12-28 新裁决，取代 2026-12-16 的保持「未知播放器」）。
 - 不把滑块改回旧自定值（168px 滑轨、8px 间距、40px 数值列、次文字色、`.mono` 类）：统一标准是 120×20、间距 6px、数值列 44px 右对齐（14/20 常规字色、tabular-nums）、控件块 170px。
 
 ## 3. 未完成待办
 
-### 3.1 本版收尾（v2.6.1，进行中）
+### 3.1 本版收尾（v2.7.0，进行中）
 
-- [x] 用户验收：2026-12-16 回复「没问题」（D2 + 滑块）。
-- [x] 升 PATCH `2.6.1`：`Cargo.toml` / `Cargo.lock` / `assets/barline.rc` / `installer/barline.nsi` 四处同步，版本一致性测试通过。
-- [x] 全量 `-Task test` + `-Task clippy`：**892 passed / 0 failed / 1 ignored**，clippy 0 警告。
-- [x] 文档同步：`progress.md` / `README.md` / `CHANGELOG.md` / `docs/PRD.md` / `docs/ARCHITECTURE.md` / `docs/DATA-STORAGE.md` / `docs/UI-ACCEPTANCE.md` / `PROJECT-DESIGN.md`。
-- [x] 仓库体检与推送 `main`：敏感扫描仅命中测试夹具 `C:\Users\me\AppData\Local\Barline`（安全）；19 个 Markdown 本地相对链接全部有效；`.workbuddy/`、`AGENTS.md`、`dist/`、`target/` 均未入库；release commit `218e1f7` 已推送。
-- [x] `-Task package` 出包、v2.6.0 材料移入 `dist\历史版本\`、v2.6.1 两个包留在 `dist\`。
-- [x] annotated tag `v2.6.1`（指向 `218e1f7`）→ push tag → 发布 GitHub Release「曲栏 Barline v2.6.1」并上传两个资产，digest 与本地一致。
-- [x] 清理文件：清单已给用户，2026-12-16 用户确认「0 删除」；未删除任何文件，`target\` 构建缓存、`dist\` 当前版与 `dist\历史版本\` 全部保留（项目内无 `.log`/`.tmp`/`.bak` 等垃圾文件）。
-- [x] 发布信息与清理结果已回填 1.3 与本清单。
+- [x] 用户验收：2026-12-28 回复「没问题」（运行时识别、检测列表、腾讯视频 / Steam 兜底；进度 / 播控按设计置灰已确认）。
+- [x] 升 MINOR `2.7.0`：`Cargo.toml` / `Cargo.lock` / `assets/barline.rc`（FILEVERSION / PRODUCTVERSION 与字符串）/ `installer/barline.nsi` 四处同步，版本一致性测试通过。
+- [x] 全量 `-Task test` + `-Task clippy`：**923 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- [ ] 文档同步：`progress.md` / `README.md` / `CHANGELOG.md` / `docs/PRD.md` / `docs/ARCHITECTURE.md` / `docs/DATA-STORAGE.md` / `docs/UI-ACCEPTANCE.md`；`docs/DESIGN-SYSTEMS.md` / `PROJECT-DESIGN.md` 已检查、无需修改。
+- [ ] 仓库体检与推送 `main`：敏感扫描、本地链接检查、`.workbuddy/` / `AGENTS.md` / `dist/` / `target/` 均不入库。
+- [ ] `-Task package` 出包、v2.6.1 两个包移入 `dist\历史版本\`、v2.7.0 两个包留在 `dist\`。
+- [ ] annotated tag `v2.7.0` → push tag → 发布 GitHub Release「曲栏 Barline v2.7.0」并上传两个资产，digest 与本地一致。
+- [ ] 清理文件：清单已给用户，等待用户确认；`target\` 构建缓存、`dist\` 当前版与 `dist\历史版本\` 全部保留。
+- [ ] 发布信息与清理结果已回填 1.3 与本清单。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
@@ -168,7 +172,8 @@ v2.6.0 / v2.5.1 的资产与 SHA-256 记录见 GitHub Releases 对应页面与 C
 - G8-① 三条已知限制、G8-⑤ 判据不再改。
 - 不做自动隐藏任务栏 ≤100ms 同步、竖排任务栏旋转、多显示器同时显示、歌词手动偏移校准、备用歌词源（P2）。
 - 副任务栏首期只接管主任务栏，其余用 popup 模式兜底。
-- 不做未知播放器的品牌名自动猜测（Windows 无接口）；表外播放器保持显示「未知播放器」。
+- 不做未知播放器的品牌名自动猜测（Windows 无接口）：改为运行时读取 Windows 开始菜单应用目录本地化名（v2.7.0），仍不维护静态对照表。
+- 不为非 SMTC 应用做进度条 / 上一首 / 播放暂停 / 下一首：系统无通用接口，2026-12-28 用户确认兜底态保持现状。
 - 长歌词滚动不再提供开关，固定开启。
 - 无 AUMID 的媒体会话不猜身份、不恢复手动输入，只在检测列表显示一行灰态行。
 
@@ -180,13 +185,14 @@ v2.6.0 / v2.5.1 的资产与 SHA-256 记录见 GitHub Releases 对应页面与 C
 - v2.5.1 追加：`installer_script_contract` 锁定安装 / 卸载的 `taskkill` 必须走 `nsExec::Exec`，并拒绝 `ExecWait` 写法。
 - v2.6.0 追加：托盘 / 小组件三档点击的默认值与旧配置迁移（`click_actions_are_persisted_and_legacy_values_are_accepted`、`general_defaults_are_tray_single_off_and_double_open_app`）、设置页底色常量（浅 `#F3F3F3` / 深 `#202020`）、版本元数据四处同步（`release_version_metadata_is_in_sync`：`Cargo.toml` / `Cargo.lock` / `barline.rc` / `barline.nsi`）。
 - v2.6.1 追加：`unknown_aumid_sessions_collapse_into_one_unplayable_row`（空 AUMID 会话合并一行、顺序保留、`playable=false` / `process=""` / `display_name="未知播放器"`，正常会话仍可加入）；`sliders_follow_unified_win11_standard`（滑轨 120×20、间距 6px、数值列 44px 右对齐 14/20 常规文字色 tabular-nums、控件块 170px、两条透明度滑条同规格、拖动不发命令）。
-- 当前基线 **892 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- v2.7.0 追加：`shellapps` 系统应用目录纯逻辑（AUMID / exe 名 / 路径 / 显示名匹配、快捷方式目标、已知文件夹 AppID、GUID 解析）；`appname` 显示名优先级（系统名 → 版本信息 → 宿主 → 映像名）、容器宿主优先级；`detected_apps_tests`（音频行归并助手、SMTC 行跳过幽灵与容器、双源按进程合并、空闲非播放器不列出）；`smtc_identity_tests`（无表解析、唯一出声 / 显示名桥接、快捷方式目标解析、忽略态兜底接线锁）；真机一次性验证确认白名单 `tmpthumb.exe` 时忽略态发出 Fallback `NowPlaying`（process=`tmpthumb.exe`），检测列表 6 行无重复。
+- 当前基线 **923 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - 渲染像素、真实热键、卡顿体感必须用户真机看；截图需先征得同意。
 - 每组交付前自己跑 `-Task test` / `-Task clippy` 并读汇总，不信自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时正常跳过。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 - `cargo fmt --check` 在仓库基线上有大量既存格式差异，不能直接全局 `cargo fmt`；当前质量门禁是 test + clippy。
-- 验收记录见 `docs/UI-ACCEPTANCE.md` 第九节（v2.6.1 由用户 2026-12-16 口头确认「没问题」）。
+- 验收记录见 `docs/UI-ACCEPTANCE.md` 第九节（v2.6.1 由用户 2026-12-16 口头确认「没问题」；v2.7.0 于 2026-12-28 多轮验收后确认「没问题」）。
 
 ## 5. 诊断与踩坑
 
@@ -196,6 +202,7 @@ v2.6.0 / v2.5.1 的资产与 SHA-256 记录见 GitHub Releases 对应页面与 C
 - **旧配置**：迁移后旧文件改名 `config.json.migrated-<时间戳>.bak`，保留作回滚，不自动删。
 - **构建**：PowerShell 7 跑 `build.ps1`；若报 `NativeCommandError`，手工注入 MSVC 环境。
 - **构建中断**：关机 / 强杀可能留下损坏 PDB（`LNK1285`）；删掉报错指向的 `target\release\build\barline\...\out\*.pdb` 再编译。
+- **打包模块签名失败**：本机便携 PowerShell 7 的 `Microsoft.PowerShell.Archive` 模块可能因签名校验无法加载导致 `Compress-Archive` / `Expand-Archive` 报错；`build.ps1` 已自动退回 .NET `ZipFile`（输出与根目录三文件校验不变）。
 - **推送**：HTTPS 代理可能 502，优先 SSH。
 - **文件编码**：`.ps1` 预览启动器用 UTF-8 BOM + CRLF；`.nsi` 必须 UTF-8 BOM（NSIS 3 读中文要求）；两者有字节级测试锁住。
 - **预览启动器**：先 `Stop-Process -Name barline -Force` 等互斥体释放，再 `-Task build`；日志按 `<exe 同级>\data\barline.log` 找，先给尾部 20 行，之后每 250ms 增量读。
@@ -208,8 +215,8 @@ v2.6.0 / v2.5.1 的资产与 SHA-256 记录见 GitHub Releases 对应页面与 C
 
 - **现行文档（与当前实现同步）**：`README.md`、`CHANGELOG.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DATA-STORAGE.md`、本文件、`PROJECT-DESIGN.md`。
 - **设计选型**：`docs/DESIGN-SYSTEMS.md` 只回答“该用哪套设计系统”，具体值以对应官方文档为准；本项目已登记的选型与例外见 `PROJECT-DESIGN.md`。
-- **2026-12-16 文档检查（v2.6.1）**：`README.md` 已按 GitHub 主流结构（徽章 / 截图 / 下载 / 功能 / 系统要求 / 安装升级 / 使用 / 构建 / 目录 / FAQ / 贡献 / 文档 / 致谢 / 许可）核对并更新版本号与资产名；`docs/DESIGN-SYSTEMS.md` 未受本版影响，已检查、无需修改；`PROJECT-DESIGN.md` 已补滑块条目；`assets/screenshots/` 两张 README 截图未变，沿用 2026-12-15 检查结论（只含程序界面与示例歌曲信息）；`docs/M1–M4-REPORT.md` 与 `QA-M*-REPORT.md` 按历史归档保留、不改写。
-- **验收记录**：`docs/UI-ACCEPTANCE.md`，v2.4.0 六项于 2026-12-15 验收通过；v2.6.0 与 v2.6.1 由用户口头确认「没问题」（2026-12-15 / 2026-12-16），未另立验收单。
+- **2026-12-28 文档检查（v2.7.0）**：`README.md` 已按 GitHub 主流结构（徽章 / 截图 / 下载 / 功能 / 系统要求 / 安装升级 / 使用 / 构建 / 目录 / FAQ / 贡献 / 文档 / 致谢 / 许可）核对并更新版本号与资产名；`CHANGELOG.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DATA-STORAGE.md`、`docs/UI-ACCEPTANCE.md` 已同步 v2.7.0 能力与验收；`docs/DESIGN-SYSTEMS.md`、`PROJECT-DESIGN.md` 未受本版影响，已检查、无需修改；`assets/screenshots/` 两张 README 截图未变，沿用 2026-12-15 检查结论（只含程序界面与示例歌曲信息）；`docs/M1–M4-REPORT.md` 与 `QA-M*-REPORT.md` 按历史归档保留、不改写。现行文档已扫描本地绝对路径 / 用户名 / Token，无命中。
+- **验收记录**：`docs/UI-ACCEPTANCE.md`，v2.4.0 六项于 2026-12-15 验收通过；v2.6.0 与 v2.6.1 由用户口头确认「没问题」（2026-12-15 / 2026-12-16）；v2.7.0 于 2026-12-28 多轮验收后由用户确认「没问题」，未另立验收单。
 - **历史归档（只作追溯，不与现行实现同步）**：`docs/ARCH-G7-*`、`docs/PRD-G7-*`、`docs/ARCH-v1.8.0-*`、`docs/PRD-v1.8.0-*`、`docs/M1–M4-REPORT.md`、`docs/QA-M*-REPORT.md`、`docs/TASKS.md`、`docs/spike-taskbar-child-2026-11-22.md`、`docs/class-diagram.mermaid`、`docs/sequence-diagram.mermaid`。
 - 历史文档若与现行实现冲突，以现行文档和源码为准；不要按旧报告回滚。
 

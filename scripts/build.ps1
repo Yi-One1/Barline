@@ -222,11 +222,25 @@ if ($Task -eq 'package') {
     Set-Content -LiteralPath (Join-Path $portableStage 'README.txt') -Value $readmeText -Encoding utf8
 
     $portableZip = Join-Path $outDir "曲栏Barline-v${version}-${arch}-portable.zip"
-    Compress-Archive -Path (Join-Path $portableStage '*') -DestinationPath $portableZip -CompressionLevel Optimal -Force
+    try {
+        Compress-Archive -Path (Join-Path $portableStage '*') -DestinationPath $portableZip -CompressionLevel Optimal -Force
+    } catch {
+        # 某些精简/便携 PowerShell 7 的 Microsoft.PowerShell.Archive 模块签名校验会失败，
+        # 此时退回 .NET 内置 ZipFile（输出同样是根目录三文件的 zip）。
+        Write-Warn2 "Compress-Archive 不可用，改用 .NET ZipFile：$($_.Exception.Message)"
+        if (Test-Path -LiteralPath $portableZip) { Remove-Item -LiteralPath $portableZip -Force }
+        [System.IO.Compression.ZipFile]::CreateFromDirectory($portableStage, $portableZip)
+    }
 
     $checkDir = Join-Path $root 'target\portable-check'
     if (Test-Path $checkDir) { Remove-Item -LiteralPath $checkDir -Recurse -Force }
-    Expand-Archive -LiteralPath $portableZip -DestinationPath $checkDir -Force
+    try {
+        Expand-Archive -LiteralPath $portableZip -DestinationPath $checkDir -Force
+    } catch {
+        Write-Warn2 "Expand-Archive 不可用，改用 .NET ZipFile：$($_.Exception.Message)"
+        if (Test-Path -LiteralPath $checkDir) { Remove-Item -LiteralPath $checkDir -Recurse -Force }
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($portableZip, $checkDir)
+    }
     $zipFiles = @(Get-ChildItem -LiteralPath $checkDir -File | Select-Object -ExpandProperty Name | Sort-Object)
     $expectedFiles = @('barline.exe', 'LICENSE.txt', 'README.txt') | Sort-Object
     if (Compare-Object -ReferenceObject $expectedFiles -DifferenceObject $zipFiles) {
