@@ -1610,6 +1610,11 @@ impl PollState {
                 return;
             }
         };
+        // 忽略态重查发现有 SMTC 会话 → 兜底先让位（否则下一轮若被忽略态接管，
+        // 残留的 fallback 去重状态会吞掉之后同一应用的兜底广播）。
+        if self.fallback.take().is_some() {
+            crate::log_info!("WASAPI 兜底退出：SMTC 会话已出现（忽略态重查）");
+        }
         let aumid = session
             .SourceAppUserModelId()
             .map(|h| h.to_string())
@@ -2505,8 +2510,71 @@ pub struct MediaAppEntry {
     pub playable: bool,
     /// true = 名字是**真实进程名**（来自缓存或静态表）；false = AUMID 末段兜底（可能是猜的）
     pub resolved: bool,
-    /// "cache" | "table" | "aumid"（诊断 + 前端软提示用）
+    /// "cache" | "table" | "aumid" | "audio"（诊断 + 前端软提示用；"audio" = 仅音频会话应用）
     pub source: &'static str,
+}
+
+/// 仅音频会话（无 SMTC 会话）应用的列表行（纯函数，可单测）。
+///
+/// 这类应用（如腾讯视频客户端）的「进程身份」来自音频会话所属进程的映像名，
+/// 是真实文件名：`playable = true`、`resolved = true`、`source = "audio"`；
+/// 显示名仍走 `player_map`（腾讯视频 → 腾讯视频，未知 → 未知播放器）。
+fn audio_only_entry(image: &str) -> Option<MediaAppEntry> {
+    let process = blacklist::normalize_entry(image).ok()?;
+    if process == "barline.exe" {
+        return None;
+    }
+    let display_name = player_map::display_name_for_process(&process)
+        .unwrap_or(player_map::UNKNOWN.display_name)
+        .to_string();
+    Some(MediaAppEntry {
+        process,
+        display_name,
+        playable: true,
+        resolved: true,
+        source: "audio",
+    })
+}
+
+/// 把「没有 SMTC 会话、只在音频会话里出现」的应用补到枚举列表末尾（纯函数）。
+///
+/// - 镜像名先归一化（小写、补 `.exe`），空 / 非法直接丢弃；
+/// - 与已有 SMTC 条目同进程（主干相等）或能通过 `session_matches` 对上某个
+///   SMTC AUMID 的跳过——同一个应用不该出现两行；
+/// - 同一镜像名的多个 pid 只留一行；新补条目按进程名排序，顺序稳定。
+fn append_audio_only_apps(
+    apps: &mut Vec<MediaAppEntry>,
+    smtc_aumids: &[String],
+    images: &[(u32, String)],
+) {
+    let mut seen: HashSet<String> = apps
+        .iter()
+        .filter(|a| !a.process.is_empty())
+        .map(|a| a.process.clone())
+        .collect();
+    let mut audio_rows: Vec<MediaAppEntry> = Vec::new();
+    for (_, image) in images {
+        let Some(row) = audio_only_entry(image) else {
+            continue;
+        };
+        if seen.contains(&row.process) {
+            continue;
+        }
+        if smtc_aumids.iter().any(|aumid| {
+            !aumid.trim().is_empty() && crate::media::session_matches(image, "", aumid)
+        }) {
+            continue;
+        }
+        if !seen.insert(row.process.clone()) {
+            continue;
+        }
+        audio_rows.push(row);
+    }
+    audio_rows.sort_by(|a, b| a.process.cmp(&b.process));
+    if !audio_rows.is_empty() {
+        crate::log_debug!("枚举：补入仅音频会话应用 {} 条", audio_rows.len());
+    }
+    apps.extend(audio_rows);
 }
 
 /// 收集阶段的纯函数（D2）：保留每个非空 AUMID；空 AUMID 的会话没有任何
@@ -2631,12 +2699,15 @@ fn enumerate_apps(mgr: &Manager, index: &MediaIndex) -> MediaAppsSnapshot {
         .collect();
 
     // ---- ② reverse：一次 WASAPI 遍历，拿「音频会话 pid → 真实镜像名」----
-    if !targets.is_empty() {
+    // 同时供 ④「仅音频会话应用」列表补全复用，不再二次枚举。
+    let (images, budget_hit) = {
         let _lp = Span::with_threshold("smtc.lookup", perf::SMTC_SLOW_MS);
-        let (images, budget_hit) = collect_audio_session_images();
-        if budget_hit {
-            over_budget = true;
-        }
+        collect_audio_session_images()
+    };
+    if budget_hit {
+        over_budget = true;
+    }
+    if !targets.is_empty() {
         let mut learned_set: HashSet<String> = HashSet::new();
         for (_, want_aumid) in &targets {
             // 对得上音频会话 → 真实进程名；对不上 → 留给 ③ 级兜底（失败不静默）
@@ -2657,10 +2728,16 @@ fn enumerate_apps(mgr: &Manager, index: &MediaIndex) -> MediaAppsSnapshot {
 
     // ---- ③ finish：identity() 三级回退 → process / resolved / source ----
     // 硬规定：枚举、判定、UI 显示三处只能通过 `MediaIndex::identity()`（R6）。
-    let apps: Vec<MediaAppEntry> = entries
+    let smtc_aumids: Vec<String> = entries.iter().map(|(aumid, _)| aumid.clone()).collect();
+    let mut apps: Vec<MediaAppEntry> = entries
         .drain(..)
         .map(|(aumid, _table_hit)| media_app_entry(&aumid, index))
         .collect();
+
+    // ---- ④ 仅音频会话应用：无 SMTC 会话、只在 WASAPI 音频会话里出现的应用 ----
+    // 典型：腾讯视频客户端（QQLive.exe）主播放不报 SMTC，但能被音频会话认出来；
+    // 补进列表用户才能把它加进黑名单 / 白名单（兜底同样受筛选管理）。
+    append_audio_only_apps(&mut apps, &smtc_aumids, &images);
 
     // 出口复核总预算：超了照发结果 + over_budget，只记日志（ARCH-G7 §5.2 检查点 4）
     let elapsed = start.elapsed();
@@ -6696,5 +6773,90 @@ mod wasapi_fallback_tests {
         assert!(st.last_fallback_probe.is_some());
         st.reset_for_resume(at(t0, 10));
         assert!(st.last_fallback_probe.is_none(), "Refresh 后必须立刻可重探");
+    }
+
+    /// 接线锁：正常 tick 与忽略态 tick_ignored 都必须有「SMTC 回来后清掉兜底」的
+    /// 分支；否则忽略态里的残留 fallback 会吞掉后续同一应用的兜底广播。
+    #[test]
+    fn both_smtc_paths_yield_fallback_when_session_appears() {
+        let src = include_str!("smtc.rs");
+        let count = src.matches("self.fallback.take().is_some()").count();
+        assert!(
+            count >= 2,
+            "tick 与 tick_ignored 的 SMTC 会话分支都必须清掉兜底（当前只有 {count} 处）"
+        );
+        assert!(src.contains("WASAPI 兜底退出：SMTC 会话已出现（忽略态重查）"));
+    }
+}
+
+#[cfg(test)]
+mod detected_audio_only_tests {
+    use super::*;
+
+    #[test]
+    fn audio_only_entry_maps_real_process_names() {
+        let row = audio_only_entry("QQLive.exe").expect("腾讯视频应可加入名单");
+        assert_eq!(row.process, "qqlive.exe");
+        assert_eq!(row.display_name, "腾讯视频");
+        assert!(row.playable);
+        assert!(row.resolved);
+        assert_eq!(row.source, "audio");
+
+        let unknown = audio_only_entry("weird-player.exe").expect("未知应用也能按进程名加入");
+        assert_eq!(unknown.process, "weird-player.exe");
+        assert_eq!(unknown.display_name, "未知播放器");
+        assert!(unknown.playable && unknown.resolved);
+
+        // 自身 / 空 / 非法字符都不进列表
+        assert!(audio_only_entry("barline.exe").is_none());
+        assert!(audio_only_entry("").is_none());
+        assert!(audio_only_entry("   ").is_none());
+        assert!(audio_only_entry("bad*name.exe").is_none());
+    }
+
+    #[test]
+    fn audio_only_rows_dedupe_against_smtc_and_each_other() {
+        let mut apps = vec![MediaAppEntry {
+            process: "msedge.exe".to_string(),
+            display_name: "Edge".to_string(),
+            playable: true,
+            resolved: true,
+            source: "table",
+        }];
+        let smtc = vec!["MSEdge".to_string(), "msedgewebview2.exe".to_string()];
+        let images = vec![
+            (10, "msedge.exe".to_string()),
+            (20, "QQLive.exe".to_string()),
+            (21, "qqlive.exe".to_string()), // 同一应用另一个进程 → 不重复
+            (30, "msedgewebview2.exe".to_string()), // 对上 SMTC AUMID → 不重复
+            (40, "weird-player.exe".to_string()),
+            (50, "barline.exe".to_string()),
+        ];
+        append_audio_only_apps(&mut apps, &smtc, &images);
+
+        let processes: Vec<&str> = apps.iter().map(|a| a.process.as_str()).collect();
+        assert_eq!(
+            processes,
+            vec!["msedge.exe", "qqlive.exe", "weird-player.exe"],
+            "已有 SMTC 条目保留在前，新增条目按进程名排序且去重"
+        );
+        let qq = apps.iter().find(|a| a.process == "qqlive.exe").unwrap();
+        assert_eq!(qq.display_name, "腾讯视频");
+        assert!(qq.playable && qq.resolved);
+        assert_eq!(qq.source, "audio");
+    }
+
+    #[test]
+    fn audio_only_apps_still_listed_when_no_smtc_session_exists() {
+        let mut apps: Vec<MediaAppEntry> = Vec::new();
+        append_audio_only_apps(
+            &mut apps,
+            &[],
+            &[(4336, "qqlive.exe".to_string())],
+        );
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].process, "qqlive.exe");
+        assert_eq!(apps[0].display_name, "腾讯视频");
+        assert!(apps[0].playable);
     }
 }

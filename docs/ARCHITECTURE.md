@@ -1917,6 +1917,13 @@ sequenceDiagram
 > 进程身份保留 `msedgewebview2.exe`），否则会被误报成 Edge。`qqlive.exe` 登记为
 > 「腾讯视频」——腾讯视频客户端主播放不报 SMTC（日志实证），是兜底的主要受益者。
 >
+> **检测列表补全（2026-12-28）**：`enumerate_apps` 复用同一次 WASAPI 音频会话遍历，
+> 通过 `audio_only_entry` / `append_audio_only_apps` 把「没有 SMTC 会话、只在音频会话
+> 里出现」的应用补到「检测到的应用」末尾（身份为真实映像名，`resolved = true`、
+> `source = "audio"`）；与已有 SMTC 条目同进程或 `session_matches` 能对上 SMTC AUMID
+> 的跳过，同一映像名多进程只留一行，新条目按进程名排序。白名单用户据此把
+> `qqlive.exe` 加入名单后，WASAPI 兜底才会接管腾讯视频。
+>
 > **「当前播放器」音量（v2.2.0 恢复）**：匹配到会话后直接 `ctrl.cast::<ISimpleAudioVolume>()`，
 > 不再经 `GetSessionIdentifier` 取 GUID 后 `GetSimpleAudioVolume`。旧链路在部分播放器上会
 > 落到「幽灵会话」（读 1.0、写了没效果）；直接取接口读写的始终是同一个会话对象，
