@@ -17,7 +17,7 @@
 
 ## 1. 当前状态
 
-### 1.1 v2.7.1 本轮（已验收；收尾中）
+### 1.1 v2.7.1 本轮（已验收；收尾完成）
 
 > 2026-12-28 完成，PATCH 升级 `2.7.0 → 2.7.1`（多播放器切换逻辑统一与缺陷修复；无配置 / 存储布局变化）。
 
@@ -62,7 +62,7 @@
   - `Barline-v2.7.1-x64-setup.exe`：659,062 字节；digest `sha256:bc7265a48fd5ef070b90b7e4777d0c8ce8590351cd7cc2a7c9240a3b338226bc`
   - `Barline-v2.7.1-x64-portable.zip`：621,531 字节；digest `sha256:b1aaeb0b2fdbdf8acba597d98886c29bfe6efbea63f95919f78fc7393de2b60d`
 - Release notes 直接写在 Release 页面（未生成文件）。
-- 清理：测试产生 `%TEMP%\barline_service_*` 共 31 个临时目录（合计约 0.0038 MB），已列清单等待用户确认删除；`target\` 构建缓存、`dist\` 当前版与 `dist\历史版本\` 全部保留。
+- 清理：2026-12-28 用户确认后已删除 `%TEMP%\barline_service_*` 共 31 个测试临时目录（合计 3,986 字节 ≈ 0.0038 MB），复核剩余 0 个；`target\` 构建缓存（约 5.73 GB）、`dist\` 当前版与 `dist\历史版本\` 全部保留。
 
 ### 1.3 历史版本（详见 CHANGELOG.md 与 GitHub Releases）
 
@@ -151,7 +151,7 @@
 
 ## 3. 未完成待办
 
-### 3.1 本版收尾（v2.7.1，进行中）
+### 3.1 本版收尾（v2.7.1，已完成）
 
 - [x] 用户验收：2026-12-28 回复「没问题」（多播放器切换一致性）。
 - [x] 升 PATCH `2.7.1`：`Cargo.toml` / `Cargo.lock` / `assets/barline.rc`（FILEVERSION / PRODUCTVERSION 与字符串）/ `installer/barline.nsi` 四处同步，版本一致性测试通过。
@@ -160,8 +160,8 @@
 - [x] 仓库体检：敏感扫描无本机绝对路径 / 个人账号 / Token（仅 `src/storage.rs` 单测中的通用示例路径 `C:\Users\me\AppData\Local\Barline`，非真实用户；`assets/screenshots/` 沿用 2026-12-15 检查结论，仅程序界面与示例歌曲信息）；全部 Markdown 本地相对链接 0 失效；`.workbuddy/` / `AGENTS.md` / `dist/` / `target/` 均未入库。
 - [x] 推送 `main` 与 annotated tag `v2.7.1` → 发布 GitHub Release「曲栏 Barline v2.7.1」并上传两个资产（digest / size 已核对，与本地一致）。
 - [x] `-Task package` 出包、校验 `barline.exe` / 安装包 `2.7.1`、便携 zip 根目录三文件；v2.7.0 两个包移入 `dist\历史版本\`，v2.7.1 两个包留在 `dist\`。
-- [ ] 清理文件：`%TEMP%\barline_service_*` 共 31 个本项目测试临时目录（合计 3,986 字节 ≈ 0.0038 MB，完整清单见交付说明），**待用户回复确认后再删**；`target\` 构建缓存、`dist\` 当前版与 `dist\历史版本\` 全部保留。
-- [ ] 清理确认完成后回填本清单并本地 commit / push（若需要）。
+- [x] 清理文件：用户 2026-12-28 回复「确认删除」后，删除 `%TEMP%\barline_service_*` 共 31 个本项目测试临时目录（合计 3,986 字节 ≈ 0.0038 MB），复核剩余 0 个；`target\` 构建缓存、`dist\` 当前版与 `dist\历史版本\` 全部保留。
+- [x] 清理确认完成后回填本清单并本地 commit / push（提交 `docs: 记录 v2.7.1 清理确认与收尾完成`）。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
