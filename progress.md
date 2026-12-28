@@ -68,7 +68,12 @@
   - 本地 `曲栏Barline-v2.7.0-x64-setup.exe`：654,406 字节；SHA-256 `88F55878679E6543F74C3AF89505AF3E899B3F026FCAD39BEF76B40353751BE4` → GitHub 资产名 `Barline-v2.7.0-x64-setup.exe`
   - 本地 `曲栏Barline-v2.7.0-x64-portable.zip`：614,877 字节；SHA-256 `79E3821B1E1D43C1A6303649C3D6FD3C0C53DD14BEF47AD7E56F50EDB77E2132` → GitHub 资产名 `Barline-v2.7.0-x64-portable.zip`（zip 根目录三文件 `barline.exe` 1,474,560 字节、`LICENSE.txt`、`README.txt`）
 - 已验证 `barline.exe` 与安装包 `FileVersion` / `ProductVersion` = `2.7.0`；`dist\` 根目录只留 v2.7.0 两个包，v2.6.1 两个包已移入 `dist\历史版本\`，历史包全部保留。
-- Release 与推送结果：见 §3.1 回填。
+- 发布：2026-12-28，`https://github.com/Yi-One1/Barline/releases/tag/v2.7.0`（Latest；title「曲栏 Barline v2.7.0」；tag `v2.7.0` 指向 `4fe51be`，annotated，已 push）。
+- GitHub 最终资产名（中文前缀被 GitHub 过滤，属正常；size 与 digest 已用 `gh release view` 核对，与本地 SHA-256 一致）：
+  - `Barline-v2.7.0-x64-setup.exe`：654,406 字节；digest `sha256:88f55878679e6543f74c3af89505af3e899b3f026fcad39bef76b40353751be4`（本地 `曲栏Barline-v2.7.0-x64-setup.exe`）
+  - `Barline-v2.7.0-x64-portable.zip`：614,877 字节；digest `sha256:79e3821b1e1d43c1a6303649c3d6fd3c0c53dd14bef47ad7e56f50edb77e2132`（本地 `曲栏Barline-v2.7.0-x64-portable.zip`）
+- Release notes 直接写在 Release 页面（未生成文件）。
+- 清理：2026-12-28 清理清单已给用户，等待确认（当前 0 删除；`target\` 约 5.71 GB 构建缓存、`dist\` 0.09 GB 当前版与 `dist\历史版本\` 全部保留）。
 
 ### 1.4 历史发布资产
 
@@ -152,12 +157,12 @@ v2.6.1 及更早的资产与 SHA-256 记录见 GitHub Releases 对应页面与 C
 - [x] 用户验收：2026-12-28 回复「没问题」（运行时识别、检测列表、腾讯视频 / Steam 兜底；进度 / 播控按设计置灰已确认）。
 - [x] 升 MINOR `2.7.0`：`Cargo.toml` / `Cargo.lock` / `assets/barline.rc`（FILEVERSION / PRODUCTVERSION 与字符串）/ `installer/barline.nsi` 四处同步，版本一致性测试通过。
 - [x] 全量 `-Task test` + `-Task clippy`：**923 passed / 0 failed / 1 ignored**，clippy 0 警告。
-- [ ] 文档同步：`progress.md` / `README.md` / `CHANGELOG.md` / `docs/PRD.md` / `docs/ARCHITECTURE.md` / `docs/DATA-STORAGE.md` / `docs/UI-ACCEPTANCE.md`；`docs/DESIGN-SYSTEMS.md` / `PROJECT-DESIGN.md` 已检查、无需修改。
-- [ ] 仓库体检与推送 `main`：敏感扫描、本地链接检查、`.workbuddy/` / `AGENTS.md` / `dist/` / `target/` 均不入库。
-- [ ] `-Task package` 出包、v2.6.1 两个包移入 `dist\历史版本\`、v2.7.0 两个包留在 `dist\`。
-- [ ] annotated tag `v2.7.0` → push tag → 发布 GitHub Release「曲栏 Barline v2.7.0」并上传两个资产，digest 与本地一致。
-- [ ] 清理文件：清单已给用户，等待用户确认；`target\` 构建缓存、`dist\` 当前版与 `dist\历史版本\` 全部保留。
-- [ ] 发布信息与清理结果已回填 1.3 与本清单。
+- [x] 文档同步：`progress.md` / `README.md` / `CHANGELOG.md` / `docs/PRD.md` / `docs/ARCHITECTURE.md` / `docs/DATA-STORAGE.md` / `docs/UI-ACCEPTANCE.md`；`docs/DESIGN-SYSTEMS.md` / `PROJECT-DESIGN.md` 已检查、无需修改。
+- [x] 仓库体检与推送 `main`：敏感扫描（本地路径 / 用户名 / Token / 凭据字样）无命中；全部 Markdown 本地相对链接 0 失效；`.workbuddy/` / `AGENTS.md` / `dist/` / `target/` 均未入库；release commit `4fe51be` 已推送。
+- [x] `-Task package` 出包（`Compress-Archive` 模块签名校验失败时 build.ps1 自动退回 .NET `ZipFile` 成功）、v2.6.1 两个包移入 `dist\历史版本\`、v2.7.0 两个包留在 `dist\`。
+- [x] annotated tag `v2.7.0`（指向 `4fe51be`）→ push tag → 发布 GitHub Release「曲栏 Barline v2.7.0」并上传两个资产，digest / size 与本地一致。
+- [ ] 清理文件：清单已给用户，等待确认；未删除任何文件；`target\` 构建缓存、`dist\` 当前版与 `dist\历史版本\` 全部保留。
+- [x] 发布信息与清理清单已回填 1.3 与本清单（清理待用户确认后更新）。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
