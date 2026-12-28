@@ -152,7 +152,7 @@ v2.6.1 及更早的资产与 SHA-256 记录见 GitHub Releases 对应页面与 C
 
 ## 3. 未完成待办
 
-### 3.1 本版收尾（v2.7.0，进行中）
+### 3.1 本版收尾（v2.7.0，已完成）
 
 - [x] 用户验收：2026-12-28 回复「没问题」（运行时识别、检测列表、腾讯视频 / Steam 兜底；进度 / 播控按设计置灰已确认）。
 - [x] 升 MINOR `2.7.0`：`Cargo.toml` / `Cargo.lock` / `assets/barline.rc`（FILEVERSION / PRODUCTVERSION 与字符串）/ `installer/barline.nsi` 四处同步，版本一致性测试通过。
@@ -161,8 +161,8 @@ v2.6.1 及更早的资产与 SHA-256 记录见 GitHub Releases 对应页面与 C
 - [x] 仓库体检与推送 `main`：敏感扫描（本地路径 / 用户名 / Token / 凭据字样）无命中；全部 Markdown 本地相对链接 0 失效；`.workbuddy/` / `AGENTS.md` / `dist/` / `target/` 均未入库；release commit `4fe51be` 已推送。
 - [x] `-Task package` 出包（`Compress-Archive` 模块签名校验失败时 build.ps1 自动退回 .NET `ZipFile` 成功）、v2.6.1 两个包移入 `dist\历史版本\`、v2.7.0 两个包留在 `dist\`。
 - [x] annotated tag `v2.7.0`（指向 `4fe51be`）→ push tag → 发布 GitHub Release「曲栏 Barline v2.7.0」并上传两个资产，digest / size 与本地一致。
-- [ ] 清理文件：清单已给用户，等待确认；未删除任何文件；`target\` 构建缓存、`dist\` 当前版与 `dist\历史版本\` 全部保留。
-- [x] 发布信息与清理清单已回填 1.3 与本清单（清理待用户确认后更新）。
+- [x] 清理文件：2026-12-28 用户确认「确认删除」后，删除 `%TEMP%\barline_service_*` 共 31 个本项目测试临时目录（约 0.0038 MB），复核剩余 0 个；项目根目录无散落临时文件；`target\` 构建缓存、`dist\` 当前版与 `dist\历史版本\` 全部保留。
+- [x] 发布信息与清理结果已回填 1.3 与本清单。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
