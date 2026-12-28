@@ -90,15 +90,25 @@ pub fn toggle_system_mute() -> bool {
 
 // ------------------------------------------------------------------ WASAPI 兜底探测
 
-/// 一条处于 Active 状态的音频会话（WASAPI 兜底探测用）。
+/// 一条音频会话（WASAPI 兜底探测用）。
 ///
-/// 只在没有 SMTC 会话时由媒体线程每 2 秒取一次；只读，不修改任何音频状态。
+/// 由媒体线程每秒取一次；只读，不修改任何音频状态。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ActiveAudioApp {
     /// 持有该音频会话的进程 id
     pub pid: u32,
     /// 进程映像名（小写、含 `.exe`）
     pub image: String,
+}
+
+/// 一次 WASAPI 探测结果：
+/// - `audible`：正在出声（State == Active 且峰值 ≥ `AUDIBLE_PEAK`）；
+/// - `present`：默认渲染设备上仍有音频会话（Active 或 Inactive，不含 Expired）的应用——
+///   用于兜底暂停粘性：不再出声但仍保留会话 → 显示暂停态；进程退出 / 会话消失才清除。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct AudioProbe {
+    pub audible: Vec<ActiveAudioApp>,
+    pub present: Vec<ActiveAudioApp>,
 }
 
 /// 从 Active 音频会话里挑出**唯一**在出声的应用（纯函数，可单测）。
@@ -119,43 +129,54 @@ fn pick_unique_active_app(sessions: &[ActiveAudioApp]) -> Option<ActiveAudioApp>
     Some(first.clone())
 }
 
-/// 枚举默认渲染设备上当前处于 Active 状态的音频会话。
+/// 枚举默认渲染设备上的音频会话，拆成「在出声」与「会话仍在」两组。
 ///
-/// 单个会话失败只跳过该会话；拿不到设备 / 会话枚举器时返回空列表（不影响媒体线程）。
+/// 单个会话失败只跳过该会话；拿不到设备 / 会话枚举器时返回空结果（不影响媒体线程）。
 fn active_audio_apps() -> Vec<ActiveAudioApp> {
-    let mut out: Vec<ActiveAudioApp> = Vec::new();
+    audio_probe().audible
+}
+
+pub(crate) fn audio_probe() -> AudioProbe {
+    let mut audible: Vec<ActiveAudioApp> = Vec::new();
+    let mut present: Vec<ActiveAudioApp> = Vec::new();
     // SAFETY: 所有 COM 对象都在本函数作用域内释放；默认渲染设备可能不存在。
     unsafe {
         let Ok(enumerator) =
             CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
         else {
-            return out;
+            return AudioProbe::default();
         };
         let Ok(device) = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) else {
-            return out;
+            return AudioProbe::default();
         };
         let Ok(mgr) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
-            return out;
+            return AudioProbe::default();
         };
         let Ok(sessions) = mgr.GetSessionEnumerator() else {
-            return out;
+            return AudioProbe::default();
         };
         let count = sessions.GetCount().unwrap_or(0);
         for i in 0..count {
             let Ok(ctrl) = sessions.GetSession(i) else {
                 continue;
             };
-            // 只认「正在播放（Active）且确实有声音（peak ≥ 阈值）」的会话：
-            // 暂停 / 停止态为 Inactive 不算；有的播放器暂停时仍保持 Active 但峰值为 0
-            // （如汽水音乐），也不能把它当成「在出声」，否则会挡住真正在响的应用。
-            let active = ctrl.GetState().map(|state| state.0 == 1).unwrap_or(false);
-            if !active {
+            // 会话状态：0 = Inactive、1 = Active、2 = Expired（进程刚退出时的残留）。
+            // Expired 不算「会话仍在」；暂停 / 停止态为 Inactive 或 Active 但峰值为 0
+            // （如汽水音乐），仍算 present（可以停在暂停态），但不算 audible。
+            let Ok(state) = ctrl.GetState() else {
+                continue;
+            };
+            if state.0 == 2 {
                 continue;
             }
-            if let Ok(meter) = ctrl.cast::<IAudioMeterInformation>() {
-                if let Ok(peak) = meter.GetPeakValue() {
-                    if peak < AUDIBLE_PEAK {
-                        continue;
+            let active = state.0 == 1;
+            let mut is_audible = active;
+            if active {
+                if let Ok(meter) = ctrl.cast::<IAudioMeterInformation>() {
+                    if let Ok(peak) = meter.GetPeakValue() {
+                        if peak < AUDIBLE_PEAK {
+                            is_audible = false;
+                        }
                     }
                 }
             }
@@ -176,29 +197,26 @@ fn active_audio_apps() -> Vec<ActiveAudioApp> {
             // 否则白名单里的 steam.exe 匹配不上它、多个助手同时在响还会误判成多个应用。
             let (pid, image) = crate::media::appname::host_identity_for(pid, &image)
                 .unwrap_or((pid, image));
-            if out.iter().any(|a| a.pid == pid && a.image == image) {
-                continue;
+            let app = ActiveAudioApp {
+                pid,
+                image: image.clone(),
+            };
+            if !present.iter().any(|a| a.pid == pid && a.image == image) {
+                present.push(app.clone());
             }
-            out.push(ActiveAudioApp { pid, image });
+            if is_audible && !audible.iter().any(|a| a.pid == pid && a.image == image) {
+                audible.push(app);
+            }
         }
     }
-    out
+    AudioProbe { audible, present }
 }
 
 /// 当前唯一的在播音频应用；没有或有多个不同应用同时在响时返回 `None`。
 ///
-/// 只在媒体线程（MTA）调用，由上层按 2s 闸节流。
+/// 只在媒体线程（MTA）调用（身份解析辅助）。
 pub(crate) fn unique_active_app() -> Option<ActiveAudioApp> {
     pick_unique_active_app(&active_audio_apps())
-}
-
-/// 默认渲染设备上当前所有正在出声的应用（宿主归并、按 pid 去重）。
-///
-/// 兜底显示与暂停抑制集合都用：多个应用同时出声是合法状态（如腾讯视频和 Steam
-/// 同时播、或被暂停播放器的尾音 + 另一个仍在播的播放器），由媒体线程按统一的
-/// 「显示锁定 + 新开始出声切换」规则决定显示谁，不再因为「不止一个」而整体消失。
-pub(crate) fn audible_apps() -> Vec<ActiveAudioApp> {
-    active_audio_apps()
 }
 
 /// 一条音频会话所属的应用进程（设置页「检测到的应用」用，覆盖所有活动播放设备）。

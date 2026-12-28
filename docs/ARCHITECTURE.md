@@ -496,7 +496,7 @@ debug     = 1            # 行号级调试信息，不进 release
 | `platform/wake.rs` | `WakeHwnd(HWND)` + `unsafe impl Send/Sync`、`EventSink::send()` | 70 |
 | `platform/single_instance.rs` | `CreateMutexW(Local\Barline.SingleInstance)`、`ERROR_ALREADY_EXISTS` → 找已有窗口 → `PostMessageW(WM_BARLINE_SHOW_SETTINGS)` → 退出 | 100 |
 | `media/smtc.rs` | MTA 线程主循环：manager 获取、4 个事件订阅、500ms 轮询、命令执行、元数据 diff | 460 |
-| `media/wasapi.rs` | 全活动渲染设备音频会话枚举（检测列表）、默认设备全部在出声应用（兜底 / 暂停抑制）、`GetProcessId` → 进程名、peak 门控、系统/应用音量设置 | 340 |
+| `media/wasapi.rs` | 全活动渲染设备音频会话枚举（检测列表）、默认设备全部在出声应用 + 会话仍在应用（兜底 / 暂停粘性 / 暂停抑制）、`GetProcessId` → 进程名、peak 门控、系统/应用音量设置 | 340 |
 | `media/cover.rs` | `IRandomAccessStreamReference::OpenReadAsync().join()` → `DataReader` → `Vec<u8>` → WIC 缩放解码 → BGRA + 主色 | 240 |
 | `media/launch.rs` | AUMID/进程名 → 枚举顶层窗口（`EnumWindows` + `GetWindowThreadProcessId`）→ `ShowWindow(SW_RESTORE)` + `SetForegroundWindow`；失败 → Bing | 200 |
 | `media/shellapps.rs` | `shell:AppsFolder` 枚举开始菜单应用（本地化名 / AppID / exe 路径）、解析 `{已知文件夹}\相对路径`、开始菜单快捷方式 AppID → 目标 exe；5 分钟缓存 | 430 |
@@ -703,7 +703,8 @@ pub enum PlaybackState {
     NoSession, // 无会话：小组件完全隐藏
     Paused,    // 暂停：保持显示，进度与扫光静止
     Playing,   // 播放中
-    Fallback,  // 仅 WASAPI：显示"正在播放"+来源应用名，播控置灰
+    Fallback,        // 仅 WASAPI：显示"正在播放"+来源应用名，播控置灰
+    FallbackPaused,  // 仅 WASAPI：停止出声但音频会话仍在，显示"已暂停"+来源应用名，播控置灰
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1899,48 +1900,55 @@ sequenceDiagram
 | 应用音量 | `ctrl.cast::<ISimpleAudioVolume>()?.SetMasterVolume(v, ptr::null())` / `GetMasterVolume` | — |
 | 系统音量 | `device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)` → `SetMasterVolumeLevelScalar(f32, ptr::null())` / `GetMasterVolumeLevelScalar` | `Win32_Media_Audio_Endpoints` |
 | 静音 | `IAudioEndpointVolume::SetMute(bool, ptr::null())` | — |
-| 会话事件 | `mgr2.RegisterSessionNotification(IAudioSessionNotification impl)` | 需要自己实现 COM 接口（`windows::core::implement`），**本项目改用 2s 轮询**，避免实现 COM 类的复杂度与体积 |
+| 会话事件 | `mgr2.RegisterSessionNotification(IAudioSessionNotification impl)` | 需要自己实现 COM 接口（`windows::core::implement`），**本项目改用 1s 轮询**，避免实现 COM 类的复杂度与体积 |
 
 > **设计决策**：WASAPI 兜底**不实现 `IAudioSessionNotification`**（需 `#[implement]` 宏 + 手写 vtable，
-> 增加复杂度与风险），改用 **2 秒轮询**（无 SMTC 会话 / 忽略态 / 显示会话暂停时启用）。
-> PRD P1-08 要求"2 秒内出现"，轮询周期正好 2s，满足。
+> 增加复杂度与风险），改用 **1 秒轮询**（无 SMTC 会话 / 忽略态 / 显示会话暂停时启用），
+> 与 SMTC 全会话复核同节奏（第 5 组用户裁决统一）。
 >
-> **实现（2026-12-28；一致性修复后更新）**：`wasapi::audible_apps()` 枚举默认渲染设备上
-> `AudioSessionState == Active` 且音频峰值 ≥ `AUDIBLE_PEAK`（0.003）的会话（有的播放器暂停时
-> 仍保持 Active 但峰值 0，不算在出声），先经 `appname::host_identity_for` 把助手 / 嵌入式
-> 运行时进程归到宿主（如 `steamwebhelper.exe` → `steam.exe`），再按映像名去重，返回**全部**
-> 在出声应用（不再要求「唯一在出声」——多个兜底应用同时在响是合法状态，如腾讯视频和 Steam
-> 同时播）。`fallback_candidates(apps, index, smtc_images)` 再统一做小写映像名去重（保留第一个
-> 代表）、`MediaIndex::is_filtered(process, "")` 过滤、并排除有正常 SMTC 会话的应用
-> （`PollState::smtc_images` 由 1s 全会话复核刷新；如正在播放的汽水音乐有完整 SMTC 快照，
-> 不能被当成没有歌名 / 封面 / 播控的兜底条）。媒体线程在**没有 SMTC 会话时、忽略态
-> （当前 SMTC 会话被筛选挡下）以及显示会话暂停时**都每 2s（`limits::MEDIA_FALLBACK_POLL_MS`）
+> **实现（2026-12-28；第 5 组一致性更新）**：`wasapi::audio_probe()` 枚举默认渲染设备上的音频会话，
+> 返回两组：`audible` = `AudioSessionState == Active` 且音频峰值 ≥ `AUDIBLE_PEAK`（0.003）的
+> 在出声应用（有的播放器暂停时仍保持 Active 但峰值 0，不算在出声）；`present` = 仍有音频会话
+> （Active 或 Inactive，不含 Expired）的应用——用于兜底暂停粘性判断「会话是否还在」。两者都先经
+> `appname::host_identity_for` 把助手 / 嵌入式运行时进程归到宿主（如 `steamwebhelper.exe` →
+> `steam.exe`），再按 `(pid, 映像名)` 去重，返回**全部**应用（不再要求「唯一在出声」——多个兜底
+> 应用同时在响是合法状态，如腾讯视频和 Steam 同时播）。`fallback_candidates(apps, index, smtc_images)`
+> 对新出声列表统一做小写映像名去重（保留第一个代表）、`MediaIndex::is_filtered(process, "")` 过滤、
+> 并排除有正常 SMTC 会话的应用（`PollState::smtc_images` 由 1s 全会话复核刷新；如正在播放的
+> 汽水音乐有完整 SMTC 快照，不能被当成没有歌名 / 封面 / 播控的兜底条）。`present_images` 用同一套
+> 名单 / SMTC 排除条件判断当前显示的兜底应用是否仍存在。媒体线程在**没有 SMTC 会话时、忽略态
+> （当前 SMTC 会话被筛选挡下）以及显示会话暂停时**都每 1s（`limits::MEDIA_FALLBACK_POLL_MS`）
 > 探测一次；`PollState::known_audible` 保存上一次探测时已经在出声的兜底候选映像名（基线），
 > 规则与 SMTC 的 `known_playing` 一致：
 > - 当前兜底应用仍在出声：只有不在旧基线里的**新开始出声**应用（且未被 `fallback_hold`
 >   抑制）才切换；已在出声的其它兜底应用不抢焦点（显示锁定）；
-> - 当前兜底应用停止出声（不可显示）：从其余可显示候选里选第一个切过去（同 SMTC 显示会话
->   消失时从其余在播会话里挑一个），没有才结束兜底并清空 / 回图标态；
+> - 当前兜底应用停止出声但 `present` 仍包含它：**暂停粘性**——广播
+>   `PlaybackState::FallbackPaused` 停在它上面显示「已暂停 + 应用名」，只有新开始出声的其它
+>   应用才切换；重新出声则恢复 `Fallback` 播放态；
+> - 当前兜底应用进程退出 / 音频会话消失（`present` 不再包含它）：从其余可显示的在出声候选里
+>   选第一个切过去（同 SMTC 显示会话消失时从其余在播会话里挑一个），没有才结束兜底并清空 /
+>   回暂停 SMTC；
 > - 没有兜底显示时：取第一个可显示候选（暂停 SMTC 垫着时排除 `fallback_hold` 里的应用）。
 >
-> 命中则广播 `NowPlaying{ state: Fallback, track: None, session.source: Wasapi, process_id: 音频会话 pid }`
+> 命中则广播 `NowPlaying{ state: Fallback | FallbackPaused, track: None, session.source: Wasapi, process_id: 音频会话 pid }`
 > （应用名来自 `appname::display_name_for_process`）；兜底画面保持，不因其它被过滤的 SMTC
 > 会话身份翻转而发 `SessionCleared`；忽略态只有在 SMTC 会话恢复为正常会话或兜底本身结束时
 > 才让位；正常 SMTC 快照成功发布时才清掉兜底。忽略态的 `GetCurrentSession()` 失败分支同样
-> 依赖这次探测。兜底应用与 SMTC 播放器的决策规则完全一致，只有系统接口决定的能力差异：
-> 兜底应用没有元数据 / 播控 / 暂停状态，轮询是 2s（SMTC 为 1s），两个同时在响时完整 SMTC
-> 播放器优先（用户已确认）。
+> 依赖这次探测。兜底应用与 SMTC 播放器的决策规则完全一致（1s 探测、显示锁定、新开始播放 /
+> 出声切换、暂停粘性、暂停抑制、筛选）；界面仍保持兜底条（用户确认不引入 UI 自动化 / 模拟
+> 媒体键），暂停时只显示「已暂停 + 应用名」、无元数据 / 播控。**唯一保留的差异**：两个同时在响
+> 时完整 SMTC 播放器优先（用户已确认）。
 >
 > **正在播放优先（2026-12-28 问题 1 修复；验收修复后更新）**：显示着暂停 / 停止的正常 SMTC 会话时，`tick`
 > 仍调用 `poll_fallback(..., return_to_smtc = true)`：在出声、名单放行且**没有正常 SMTC 会话**
 > 的兜底应用压过暂停的 SMTC 会话；`fallback` 存在且 SMTC 未恢复播放时，发布点提前 return，暂停的 SMTC 快照
 > 不得覆盖兜底。兜底接管 / 切换前先 `remember_leaving()` 记住旧快照的歌词钟；兜底结束且
 > `return_to_smtc = true` 时不发 `SessionCleared`，由同一轮 `tick` 重新发布暂停快照。B 方案
-> 同样适用于兜底：暂停时刻 `begin_pause_hold` 用 `active_audio_probe()`（全部在出声应用）
-> 经 `fallback_candidates` 过滤后记录全部应用映像名到 `fallback_hold`（集合，不是单个 Option——
-> 暂停瞬间被暂停播放器的尾音 + 另一个仍在播的播放器可能同时在出声，`unique_active_app` 会返回 None），
-> 继续响不抢焦点；每次 2s 探测按当前兜底候选映像名做 `retain`，停止出声的应用移除，
-> 之后再出声才算新事件；抑制集合在暂停期间持续有效（显示别的兜底应用也不清除），
+> 同样适用于兜底：暂停时刻 `begin_pause_hold` 用 `active_audio_probe()`（`AudioProbe`，取
+> `audible` 全部在出声应用）经 `fallback_candidates` 过滤后记录全部应用映像名到 `fallback_hold`
+> （集合，不是单个 Option——暂停瞬间被暂停播放器的尾音 + 另一个仍在播的播放器可能同时在出声，
+> `unique_active_app` 会返回 None），继续响不抢焦点；每次 1s 探测按当前兜底候选映像名做 `retain`，
+> 停止出声的应用移除，之后再出声才算新事件；抑制集合在暂停期间持续有效（显示别的兜底应用也不清），
 > SMTC 恢复播放 / 切换会话 / 进入忽略态 / 清空显示时才清掉 `fallback_hold`。
 >
 > **显示锁定与暂停粘性（2026-12-28 问题 2 修复；验收修复后更新）**：正常会话读通属性后把句柄钉进
@@ -3442,7 +3450,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build.ps1 -Task check
 | **A4** | 悬停背景的"模糊"用**自研 CPU box blur**，不是 DWM acrylic（分层窗口用不了） | P0-07 悬停视觉 | 若必须用真 acrylic，需要改用 `WS_EX_NOREDIRECTIONBITMAP` + DirectComposition 方案，工作量 +2 周且体积 +300 KB，**不建议** |
 | **A5** | 歌词区尺寸只由「歌词是否启用」决定，与加载状态无关（保证 P0-16 零抖动）；**v1.1.1 起信息区分两行（上行歌名+歌手、下行单行歌词），v1.1.2 起歌名/歌手紧凑排列、歌词行上移 1.5px、长歌词跑马灯（纯函数状态机 + 0.5px 量化指纹）** | P0-16 | 无替代方案，这是唯一能同时满足"无抖动"与"有占位文案"的做法 |
 | **A6** | 设置页 HTML 在构建期内联为单文件，用 `NavigateToString` | 设置页体积与实现复杂度 | 若将来需要多页面/资源，改自定义 scheme（约 +200 行） |
-| **A7** | WASAPI 兜底用 **2 秒轮询**而不是 `IAudioSessionNotification` 事件 | P1-08 的 2s 时限 | 若轮询 CPU 不可接受（实测不会），再实现 COM 通知接口 |
+| **A7** | WASAPI 兜底用 **1 秒轮询**而不是 `IAudioSessionNotification` 事件 | 与 SMTC 全会话复核同节奏（第 5 组统一） | 若轮询 CPU 不可接受，再实现 COM 通知接口 |
 | **A8** | 小组件与托盘两处右键菜单是**同一份**自绘 Win11 jump list 风格 flyout（`ui/flyout.rs`，D2D + 分层窗口），动画在**自己那次消息处理里同步逐帧跑完**（入场 180ms / 收起 110ms，8ms 一帧，带 3 倍时长硬上限）；小组件侧弹出发生在右键之后的 `WM_BARLINE_MENU` 里，结果用 `WM_BARLINE_MENU_DONE` 回投；托盘侧直接在自己的回调里弹（`MenuOrigin::Tray`），结果走同一条回投 | 原生 `TrackPopupMenuEx` 做不出任务栏菜单的图标行/圆角卡片/滑入（方块、无图标、瞬间出现）；但在 `WM_RBUTTONUP` 里跑自建模态循环又会与任务栏的同步等待互锁（前两版真机卡死）——所以「右键那次处理立刻返回、动画放到后续投递消息里跑」两条都成立。**帧不能等别人来喊**：`SetTimer`/`WM_TIMER` 实测迟到 0.6–1.2 秒（180ms 动画只剩首尾两帧）；改成消息泵空闲推帧实测仍只有 2 帧 / 670ms，因为线程上随时有 600ms 级的活。托盘侧保留 v1.19.0 已验证的 `force_foreground`（托盘回调是投递消息，Explorer 不在等我们）。**绝不 `SetCapture`**（G5 第三版真机结论）：捕获会把整机鼠标消息都交给菜单窗口——开着菜单时任务栏的悬停与点击全部失灵；抢走 Explorer 原生菜单的捕获还会被当场抢回，我们在 `SetCapture` 那行同步收到 `WM_CAPTURECHANGED` → 关窗释放状态 → `open()` 手里的裸指针继续 `begin()`，直接 use-after-free、进程无声退出。关闭改由 `WM_ACTIVATE`（失焦）+ 阴影环 `WM_NCHITTEST → HTTRANSPARENT`（点击穿到任务栏）；「开着时再右键」也变成 App 自己处理：`show_menu_at` 先 `close_now` 旧菜单再开新的，关闭消息带窗口句柄、对不上就丢（v1.20.0 / G5） | 分层窗口拿不到 DWM 亚克力（H2），用近不透明菜单色 + 贴边轻阴影近似；不做真模糊；动画期间（≤180ms）UI 线程不派发其它消息，系统任务栏不受影响 |
 
 ### 17.2 需要在 M1 结束时向主理人确认的事项

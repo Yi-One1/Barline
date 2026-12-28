@@ -51,9 +51,11 @@ pub fn t(lang: Lang, key: &'static str) -> &'static str {
         (Lang::En, "state.unknown_track") => "Unknown track",
         (Lang::Zh, "state.unknown_artist") => "未知艺术家",
         (Lang::En, "state.unknown_artist") => "Unknown artist",
-        // WASAPI 兜底态（PRD P1-08）：没有曲目元数据，只显示「正在播放」+ 来源应用名
+        // WASAPI 兜底态（PRD P1-08）：没有曲目元数据，只显示「正在播放 / 已暂停」+ 来源应用名
         (Lang::Zh, "state.now_playing") => "正在播放",
         (Lang::En, "state.now_playing") => "Now Playing",
+        (Lang::Zh, "state.paused") => "已暂停",
+        (Lang::En, "state.paused") => "Paused",
 
         // ---------------- 歌词 ----------------
         (Lang::Zh, "lyric.loading") => "♪ 歌词加载中…",

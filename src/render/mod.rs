@@ -239,9 +239,14 @@ impl Renderer {
 /// 元数据，按 PRD P1-08 固定显示「正在播放」+ 来源应用名。`relayout_with`
 /// （测量 / 截断）与 painter（热路径回退）共用这一处，避免两处文案分叉。
 pub fn widget_labels(playing: &NowPlaying, lang: Lang) -> (String, String) {
-    if playing.state == PlaybackState::Fallback {
+    if playing.state.is_fallback() {
+        let key = if playing.state == PlaybackState::FallbackPaused {
+            "state.paused"
+        } else {
+            "state.now_playing"
+        };
         (
-            i18n::t(lang, "state.now_playing").to_string(),
+            i18n::t(lang, key).to_string(),
             playing.session.app_name.clone(),
         )
     } else {
@@ -313,6 +318,15 @@ mod tests {
         assert_eq!(
             widget_labels(&np, Lang::En),
             ("Now Playing".to_string(), "腾讯视频".to_string())
+        );
+        np.state = PlaybackState::FallbackPaused;
+        assert_eq!(
+            widget_labels(&np, Lang::Zh),
+            ("已暂停".to_string(), "腾讯视频".to_string())
+        );
+        assert_eq!(
+            widget_labels(&np, Lang::En),
+            ("Paused".to_string(), "腾讯视频".to_string())
         );
     }
 

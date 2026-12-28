@@ -417,12 +417,17 @@ fn fill_arrow(
 
 fn draw_texts(rt: &ID2D1RenderTarget, frame: &mut Frame, ctx: &Ctx<'_>) -> Result<()> {
     let (layout, state, theme, lang) = (ctx.layout, ctx.state, &ctx.theme, ctx.lang);
-    let fallback = state.playing.state == PlaybackState::Fallback;
+    let fallback = state.playing.state.is_fallback();
+    let fallback_title = if state.playing.state == PlaybackState::FallbackPaused {
+        i18n::t(lang, "state.paused")
+    } else {
+        i18n::t(lang, "state.now_playing")
+    };
     // 歌名：优先用布局里缓存的截断结果（M1 报告 §5.9 的技术债解法）
     let title_src: &str = if layout.text_key != 0 {
         layout.title_text.as_str()
     } else if fallback {
-        i18n::t(lang, "state.now_playing")
+        fallback_title
     } else {
         state
             .playing
@@ -682,7 +687,7 @@ fn draw_button_feedback(
 fn draw_buttons(rt: &ID2D1RenderTarget, frame: &mut Frame, ctx: &Ctx<'_>) -> Result<()> {
     let (layout, state, theme, s) = (ctx.layout, ctx.state, &ctx.theme, ctx.scale);
     let playing = state.effective_state() == PlaybackState::Playing;
-    let fallback = state.effective_state() == PlaybackState::Fallback;
+    let fallback = state.effective_state().is_fallback();
 
     let enabled = Rgba::from_rgb(theme.text, 0xFF);
     let disabled = Rgba::from_rgb(theme.text, 0x55);

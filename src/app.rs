@@ -1771,8 +1771,8 @@ impl App {
     pub fn reduce(&mut self, evt: AppEvent) -> Vec<Effect> {
         match evt {
             AppEvent::NowPlaying(np) => {
-                let entering_fallback = np.state == PlaybackState::Fallback;
-                let was_fallback = self.state.playing.state == PlaybackState::Fallback;
+                let entering_fallback = np.state.is_fallback();
+                let was_fallback = self.state.playing.state.is_fallback();
                 let fallback_app_changed = entering_fallback
                     && (self.state.playing.session.process_name != np.session.process_name
                         || self.state.playing.session.app_name != np.session.app_name);
@@ -3004,7 +3004,7 @@ impl App {
 
     /// `WidgetInput` 的 16 个分支。
     fn reduce_input(&mut self, input: WidgetInput) -> Vec<Effect> {
-        if self.state.playing.state == PlaybackState::Fallback && fallback_blocks_input(input) {
+        if self.state.playing.state.is_fallback() && fallback_blocks_input(input) {
             crate::log_debug!("WASAPI 兜底态：忽略置灰的播控/进度输入 {input:?}");
             return Vec::new();
         }
@@ -4082,8 +4082,8 @@ impl App {
 fn form_for(state: PlaybackState, edge: TaskbarEdge, lyrics_enabled: bool) -> WidgetForm {
     if state == PlaybackState::NoSession {
         WidgetForm::Icon
-    } else if state == PlaybackState::Fallback || edge.is_vertical() {
-        // Fallback（WASAPI 兜底）没有曲目元数据与歌词：固定紧凑态，不占歌词区
+    } else if state.is_fallback() || edge.is_vertical() {
+        // Fallback / FallbackPaused（WASAPI 兜底）没有曲目元数据与歌词：固定紧凑态，不占歌词区
         WidgetForm::Compact
     } else {
         WidgetForm::from_lyric_enabled(lyrics_enabled)
@@ -4092,7 +4092,7 @@ fn form_for(state: PlaybackState, edge: TaskbarEdge, lyrics_enabled: bool) -> Wi
 
 /// 兜底态不产生「换歌」语义（PRD P1-08）：`track_id` 恒 0，不请求歌词、不做过场。
 fn now_playing_track_changed(prev_track_id: crate::media::TrackId, next: &NowPlaying) -> bool {
-    next.state != PlaybackState::Fallback && prev_track_id != next.track_id
+    !next.state.is_fallback() && prev_track_id != next.track_id
 }
 
 /// 兜底态置灰的播控 / 进度输入：App 侧必须直接忽略，不能发 SMTC 命令
@@ -5039,11 +5039,13 @@ mod tests {
             TaskbarEdge::Right,
         ] {
             for lyrics in [false, true] {
+                for state in [PlaybackState::Fallback, PlaybackState::FallbackPaused] {
                 assert_eq!(
-                    form_for(PlaybackState::Fallback, edge, lyrics),
+                    form_for(state, edge, lyrics),
                     WidgetForm::Compact,
-                    "兜底态固定紧凑形态：edge={edge:?} lyrics={lyrics}"
+                    "兜底态（含暂停态）固定紧凑形态：state={state:?} edge={edge:?} lyrics={lyrics}"
                 );
+            }
             }
         }
     }
@@ -5057,6 +5059,8 @@ mod tests {
         np.track_id = 0;
         assert!(!now_playing_track_changed(12345, &np), "进入兜底不算换歌");
         assert!(!now_playing_track_changed(0, &np), "兜底之间切换不算换歌");
+        np.state = PlaybackState::FallbackPaused;
+        assert!(!now_playing_track_changed(12345, &np), "兜底暂停态也不算换歌");
         np.state = PlaybackState::Playing;
         np.track_id = 777;
         assert!(now_playing_track_changed(0, &np), "兜底 → 歌曲算换歌");
@@ -5108,6 +5112,10 @@ mod tests {
         assert!(
             rest[..rend].contains("fallback_blocks_input(input)"),
             "reduce_input 必须在兜底态拦截置灰播控/进度输入"
+        );
+        assert!(
+            rest[..rend].contains(".is_fallback()"),
+            "兜底播放态与兜底暂停态都必须拦截置灰输入"
         );
     }
 

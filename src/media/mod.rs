@@ -37,7 +37,10 @@ pub enum PlaybackState {
     NoSession,
     Paused,
     Playing,
+    /// WASAPI 兜底：正在出声（无曲目元数据，极简条显示「正在播放 + 应用名」）
     Fallback,
+    /// WASAPI 兜底：已停止出声但音频会话仍在（暂停粘性：停在兜底条上显示暂停态）
+    FallbackPaused,
 }
 
 impl PlaybackState {
@@ -48,7 +51,16 @@ impl PlaybackState {
             PlaybackState::Paused => "Paused",
             PlaybackState::Playing => "Playing",
             PlaybackState::Fallback => "Fallback",
+            PlaybackState::FallbackPaused => "FallbackPaused",
         }
+    }
+
+    /// 是否是 WASAPI 兜底态（正在出声或暂停粘性）。
+    pub fn is_fallback(self) -> bool {
+        matches!(
+            self,
+            PlaybackState::Fallback | PlaybackState::FallbackPaused
+        )
     }
 }
 
