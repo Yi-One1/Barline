@@ -25,7 +25,7 @@ pub const UNKNOWN: PlayerInfo = PlayerInfo {
     process_name: "",
 };
 
-/// 静态映射表（27 条，覆盖国内主流 + 国际主流 + 浏览器）。
+/// 静态映射表（31 条，覆盖国内主流 + 国际主流 + 浏览器）。
 ///
 /// 字段顺序：`(aumid 关键字, 进程名关键字, PlayerInfo)`
 pub const TABLE: &[(&str, &str, PlayerInfo)] = &[
@@ -61,6 +61,42 @@ pub const TABLE: &[(&str, &str, PlayerInfo)] = &[
         PlayerInfo {
             display_name: "腾讯视频",
             process_name: "qqlive.exe",
+        },
+    ),
+    (
+        // 2026-12-28 验收实测：腾讯视频主播放的音频会话不在 QQLive.exe 上，
+        // 而在其子进程 TMPThumb.exe（产品名就是「腾讯视频」）；不登记就会显示成
+        // 未知播放器。TMPThumbHD.exe 是同系列高清版本，一并登记。
+        "tmpthumb",
+        "tmpthumb.exe",
+        PlayerInfo {
+            display_name: "腾讯视频",
+            process_name: "tmpthumb.exe",
+        },
+    ),
+    (
+        "tmpthumbhd",
+        "tmpthumbhd.exe",
+        PlayerInfo {
+            display_name: "腾讯视频",
+            process_name: "tmpthumbhd.exe",
+        },
+    ),
+    (
+        // 2026-12-28 验收实测：Steam 客户端的音频会话来自 steam.exe（及 webhelper）。
+        "steam",
+        "steam.exe",
+        PlayerInfo {
+            display_name: "Steam",
+            process_name: "steam.exe",
+        },
+    ),
+    (
+        "steamwebhelper",
+        "steamwebhelper.exe",
+        PlayerInfo {
+            display_name: "Steam",
+            process_name: "steamwebhelper.exe",
         },
     ),
     (
@@ -191,12 +227,14 @@ pub const TABLE: &[(&str, &str, PlayerInfo)] = &[
         // 2026-12-28（腾讯视频实测）：WebView2 子进程的 AUMID/进程名就是
         // msedgewebview2.exe，它不是 Edge 浏览器，却会被下面的 "msedge" 子串
         // 命中而误报成 Edge（腾讯视频客户端内置网页的广告片段就是这种会话）。
-        // 必须排在 Edge 条目之前拦下：显示名记「未知播放器」，进程身份保留
-        // 真实的 msedgewebview2.exe，筛选 / 黑名单仍可按它匹配。
+        // 必须排在 Edge 条目之前拦下：显示名用运行时的真实产品名
+        // 「Microsoft Edge WebView2」，进程身份保留真实的 msedgewebview2.exe。
+        // 设置页检测列表 / WASAPI 兜底还会经 appname 先沿父进程找宿主
+        // （如腾讯视频内的 WebView2 → 腾讯视频），这里只是没有宿主信息时的名字。
         "msedgewebview2",
         "msedgewebview2.exe",
         PlayerInfo {
-            display_name: "未知播放器",
+            display_name: "Microsoft Edge WebView2",
             process_name: "msedgewebview2.exe",
         },
     ),
@@ -413,20 +451,21 @@ mod tests {
     }
 
     /// 2026-12-28：msedgewebview2.exe 是嵌入的 WebView2 子进程，不该被 "msedge"
-    /// 子串命中成 Edge；Edge 本身与音量匹配链路不受影响。
+    /// 子串命中成 Edge；显示其真实产品名 Microsoft Edge WebView2，Edge 本身与
+    /// 音量匹配链路不受影响。
     #[test]
     fn msedgewebview2_is_not_misidentified_as_edge() {
         let p = resolve("msedgewebview2.exe");
         assert_ne!(p.display_name, "Edge");
-        assert_eq!(p.display_name, UNKNOWN.display_name);
+        assert_eq!(p.display_name, "Microsoft Edge WebView2");
         assert_eq!(p.process_name, "msedgewebview2.exe");
         assert_eq!(
             resolve_by_process("msedgewebview2.exe").display_name,
-            UNKNOWN.display_name
+            "Microsoft Edge WebView2"
         );
         assert_eq!(
             display_name_for_process("msedgewebview2.exe"),
-            Some(UNKNOWN.display_name)
+            Some("Microsoft Edge WebView2")
         );
         // Edge 浏览器本体不受影响
         assert_eq!(resolve("MSEdge").display_name, "Edge");
@@ -437,6 +476,25 @@ mod tests {
             "",
             "msedgewebview2.exe"
         ));
+    }
+
+    /// 2026-12-28 验收：腾讯视频的音频会话进程是 TMPThumb.exe；
+    /// Steam 的音频会话进程是 steam.exe / steamwebhelper.exe。
+    #[test]
+    fn resolves_tencent_video_helper_and_steam_processes() {
+        for image in ["TMPThumb.exe", "TMPThumbHD.exe"] {
+            assert_eq!(resolve_by_process(image).display_name, "腾讯视频", "{image}");
+            assert_eq!(display_name_for_process(image), Some("腾讯视频"), "{image}");
+        }
+        assert_eq!(resolve_by_process("steam.exe").display_name, "Steam");
+        assert_eq!(resolve_by_process("steamwebhelper.exe").display_name, "Steam");
+        assert_eq!(display_name_for_process("steam.exe"), Some("Steam"));
+        assert_eq!(display_name_for_process("steamwebhelper.exe"), Some("Steam"));
+        let names = display_names();
+        assert_eq!(names.get("tmpthumb.exe").map(String::as_str), Some("腾讯视频"));
+        assert_eq!(names.get("tmpthumbhd.exe").map(String::as_str), Some("腾讯视频"));
+        assert_eq!(names.get("steam.exe").map(String::as_str), Some("Steam"));
+        assert_eq!(names.get("steamwebhelper.exe").map(String::as_str), Some("Steam"));
     }
 
     /// 设置页名单行显示品牌名：全等匹配、大小写不敏感，未知返回 None。
