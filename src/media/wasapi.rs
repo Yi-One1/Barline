@@ -145,10 +145,19 @@ fn active_audio_apps() -> Vec<ActiveAudioApp> {
             let Ok(ctrl) = sessions.GetSession(i) else {
                 continue;
             };
-            // 只认「正在播放（Active）」的会话；暂停 / 停止态为 Inactive，不算在出声。
+            // 只认「正在播放（Active）且确实有声音（peak ≥ 阈值）」的会话：
+            // 暂停 / 停止态为 Inactive 不算；有的播放器暂停时仍保持 Active 但峰值为 0
+            // （如汽水音乐），也不能把它当成「在出声」，否则会挡住真正在响的应用。
             let active = ctrl.GetState().map(|state| state.0 == 1).unwrap_or(false);
             if !active {
                 continue;
+            }
+            if let Ok(meter) = ctrl.cast::<IAudioMeterInformation>() {
+                if let Ok(peak) = meter.GetPeakValue() {
+                    if peak < AUDIBLE_PEAK {
+                        continue;
+                    }
+                }
             }
             let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
                 continue;
@@ -163,6 +172,10 @@ fn active_audio_apps() -> Vec<ActiveAudioApp> {
             if image.is_empty() {
                 continue;
             }
+            // 嵌入式运行时 / 助手进程（如 Steam 内置浏览器的 steamwebhelper）归属宿主应用，
+            // 否则白名单里的 steam.exe 匹配不上它、多个助手同时在响还会误判成多个应用。
+            let (pid, image) = crate::media::appname::host_identity_for(pid, &image)
+                .unwrap_or((pid, image));
             if out.iter().any(|a| a.pid == pid && a.image == image) {
                 continue;
             }

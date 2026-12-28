@@ -61,7 +61,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use windows::core::Result;
@@ -1025,6 +1025,44 @@ struct FallbackShown {
     app_name: String,
 }
 
+/// 本次运行里**确实发过声**（音频会话处于 Active）的应用映像名集合。
+///
+/// 检测列表只收「正在出声 / 有过媒体会话 / 本次运行发过声」的应用：非播放器软件
+/// （聊天工具、助手等）只是创建了空闲音频会话或因提示音留下一个 Inactive 会话时，
+/// 不应被当成媒体应用列出。集合只在内存里，重启后重新观察。
+fn ever_active_audio() -> &'static Mutex<std::collections::HashSet<String>> {
+    static SET: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    SET.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+}
+
+fn remember_active_audio_image(image: &str) {
+    let image = image.trim().to_ascii_lowercase();
+    if image.is_empty() {
+        return;
+    }
+    if let Ok(mut set) = ever_active_audio().lock() {
+        if set.len() < 256 {
+            set.insert(image);
+        }
+    }
+}
+
+fn was_active_audio_image(image: &str) -> bool {
+    let image = image.trim().to_ascii_lowercase();
+    !image.is_empty()
+        && ever_active_audio()
+            .lock()
+            .map(|set| set.contains(&image))
+            .unwrap_or(false)
+}
+
+/// 生产兜底探测：唯一在出声的应用（助手已归属宿主）顺手记入「发过声」集合。
+fn active_audio_probe() -> Option<ActiveAudioApp> {
+    let app = wasapi::unique_active_app()?;
+    remember_active_audio_image(&app.image);
+    Some(app)
+}
+
 /// WASAPI 兜底探测是否到点（2s 闸；`None` = 从未探测 → 立即）。
 fn fallback_probe_due(last: Option<Instant>, now: Instant) -> bool {
     match last {
@@ -1707,7 +1745,8 @@ impl PollState {
                     .as_ref()
                     .map(|p| p.aumid.as_str())
                     != Some(self.parts.aumid.as_str());
-                if identity_changed {
+                // 兜底正在显示名单内的在播音频应用 → 保持兜底，不进入空态
+                if identity_changed && self.fallback.is_none() {
                     self.enter_ignored(sink, now);
                 }
                 false
@@ -1754,6 +1793,10 @@ impl PollState {
     ) {
         self.last_tick = now;
         self.cadence.consume(now, plan);
+        // 忽略态也要定期探 WASAPI 兜底：系统当前 SMTC 会话被白名单/黑名单挡下时，
+        // 仍可能有「不报 SMTC、只在出声」的名单内应用（如腾讯视频 / Steam 内置视频）。
+        // poll_fallback 自带 2s 闸；命中后由下面的分支保留兜底、不再进入空态。
+        self.poll_fallback(sink, now, active_audio_probe);
         if !(forced || plan.props) {
             return;
         }
@@ -1767,17 +1810,10 @@ impl PollState {
         let session = match mgr.GetCurrentSession() {
             Ok(s) => s,
             Err(_) => {
-                // 没有 SMTC 会话（可能被拉黑/忽略的应用刚退出）：保持忽略态不动，
-                // 但此时也要探一次 WASAPI 兜底，否则忽略态会永远挡住兜底路径。
-                self.poll_fallback(sink, now, wasapi::unique_active_app);
+                // 没有 SMTC 会话（可能被拉黑/忽略的应用刚退出）：上方已探过兜底，保持现状。
                 return;
             }
         };
-        // 忽略态重查发现有 SMTC 会话 → 兜底先让位（否则下一轮若被忽略态接管，
-        // 残留的 fallback 去重状态会吞掉之后同一应用的兜底广播）。
-        if self.fallback.take().is_some() {
-            crate::log_info!("WASAPI 兜底退出：SMTC 会话已出现（忽略态重查）");
-        }
         let aumid = session
             .SourceAppUserModelId()
             .map(|h| h.to_string())
@@ -1790,6 +1826,11 @@ impl PollState {
         self.parts.process_name = resolved.process_name;
 
         if self.filtered_now() {
+            // 当前 SMTC 会话仍被过滤：若 WASAPI 兜底正在显示名单内的在播应用，保持兜底，
+            // 不进入忽略态（否则 SessionCleared 会把兜底画面擦掉）。
+            if self.fallback.is_some() {
+                return;
+            }
             // 不该接管（拉黑 / 白名单外）→ 进入忽略态（身份变了才再广播）
             let changed = match &self.last_ignored {
                 Some(prev) => prev.aumid != self.parts.aumid,
@@ -1799,6 +1840,10 @@ impl PollState {
                 self.enter_ignored(sink, now);
             }
             return;
+        }
+        // SMTC 会话恢复为正常会话 → 兜底让位，主循环下一轮走正常 tick() 重新广播
+        if self.fallback.take().is_some() {
+            crate::log_info!("WASAPI 兜底退出：SMTC 会话恢复正常（忽略态重查）");
         }
         // 忽略 → 正常（解绑 / 换会话）：什么都不清，主循环下一轮走正常 tick()，
         // 因 `last == None` 必然重新广播 NowPlaying。
@@ -2001,15 +2046,12 @@ impl PollState {
                     sink.send(AppEvent::SessionCleared);
                 }
                 // 没有 SMTC 会话 → 走 WASAPI 兜底（PRD P1-08）：只认唯一在播音频应用。
-                self.poll_fallback(sink, now, wasapi::unique_active_app);
+                self.poll_fallback(sink, now, active_audio_probe);
                 return;
             }
         };
-        // SMTC 会话回来了 → WASAPI 兜底让位。不在这里发 SessionCleared：
-        // 下面正常发布 NowPlaying 或命中筛选走 enter_ignored 时会按需通知 UI。
-        if self.fallback.take().is_some() {
-            crate::log_info!("WASAPI 兜底退出：SMTC 会话已出现");
-        }
+        // SMTC 会话出现后先不急着清兜底：本轮若判定该会话被筛选挡下，仍由兜底接管；
+        // 只有正常发布 SMTC 快照时才让兜底退出（见本函数发布点）。
 
         // ---- 快层：播放状态（最轻，必须即时）----
         // G8-②：本轮交给 `build_snapshot` 的纯数据输入——`state_jumped` 由
@@ -2184,6 +2226,10 @@ impl PollState {
         // v1.14.3：UI 重新有会话可显示了 → 下一次「被过滤」必须重新通知它复位，
         // 否则图标态会一直停在「无会话」而实际有歌在放。
         self.cleared_sent = false;
+        // SMTC 正常会话接管显示 → 兜底让位
+        if self.fallback.take().is_some() {
+            crate::log_info!("WASAPI 兜底退出：SMTC 会话已接管");
+        }
         sink.send(AppEvent::NowPlaying(Box::new(snapshot)));
     }
 }
@@ -2679,6 +2725,33 @@ pub struct MediaAppEntry {
 type HostOf<'a> = &'a dyn Fn(u32, &str) -> Option<(u32, String)>;
 type NameOf<'a> = &'a dyn Fn(u32, &str) -> String;
 
+/// 只保留算「媒体应用」的音频会话：正在出声（Active），或本次运行里发过声
+/// （暂停后仍留列表）。只有空闲会话、从未出声的非播放器软件（如只用过提示音的
+/// 桌面/助手应用）不进检测列表；活跃过的应用归一到宿主映像名并记入 `remember`。
+fn select_detected_audio_sessions(
+    sessions: Vec<wasapi::AudioSessionApp>,
+    host_of: HostOf<'_>,
+    is_active_remembered: &dyn Fn(&str) -> bool,
+    remember: &dyn Fn(&str),
+) -> Vec<wasapi::AudioSessionApp> {
+    let mut out = Vec::new();
+    for s in sessions {
+        let canonical = host_of(s.pid, &s.image)
+            .map(|(_, image)| image)
+            .unwrap_or_else(|| s.image.trim().to_ascii_lowercase());
+        if canonical.is_empty() {
+            continue;
+        }
+        if s.active {
+            remember(&canonical);
+            out.push(s);
+        } else if is_active_remembered(&canonical) {
+            out.push(s);
+        }
+    }
+    out
+}
+
 /// 音频会话应用 → 列表行（纯函数，可单测）。
 ///
 /// 每个真实进程一条：同一映像名的多个进程 / 多个播放设备上的会话合并；
@@ -2866,7 +2939,13 @@ fn enumerate_apps(mgr: &Manager, index: &MediaIndex) -> MediaAppsSnapshot {
     // ---- ② 音频会话（所有活动播放设备）→ 真实进程行 ----
     let sessions = {
         let _lp = Span::with_threshold("smtc.lookup", perf::SMTC_SLOW_MS);
-        wasapi::audio_session_apps()
+        let raw = wasapi::audio_session_apps();
+        select_detected_audio_sessions(
+            raw,
+            &crate::media::appname::host_identity_for,
+            &was_active_audio_image,
+            &remember_active_audio_image,
+        )
     };
     let audio_rows = collect_audio_app_rows(
         &sessions,
@@ -6861,17 +6940,18 @@ mod wasapi_fallback_tests {
         assert!(st.last_fallback_probe.is_none(), "Refresh 后必须立刻可重探");
     }
 
-    /// 接线锁：正常 tick 与忽略态 tick_ignored 都必须有「SMTC 回来后清掉兜底」的
-    /// 分支；否则忽略态里的残留 fallback 会吞掉后续同一应用的兜底广播。
+    /// 接线锁：正常 tick 发布 SMTC 快照时、忽略态发现 SMTC 会话恢复为正常时，都必须
+    /// 清掉兜底；否则残留 fallback 会吞掉后续同一应用的兜底广播。
     #[test]
     fn both_smtc_paths_yield_fallback_when_session_appears() {
         let src = include_str!("smtc.rs");
         let count = src.matches("self.fallback.take().is_some()").count();
         assert!(
             count >= 2,
-            "tick 与 tick_ignored 的 SMTC 会话分支都必须清掉兜底（当前只有 {count} 处）"
+            "正常发布点与忽略态恢复分支都必须清掉兜底（当前只有 {count} 处）"
         );
-        assert!(src.contains("WASAPI 兜底退出：SMTC 会话已出现（忽略态重查）"));
+        assert!(src.contains("WASAPI 兜底退出：SMTC 会话已接管"));
+        assert!(src.contains("WASAPI 兜底退出：SMTC 会话恢复正常（忽略态重查）"));
     }
 }
 
@@ -7029,6 +7109,52 @@ mod detected_apps_tests {
     }
 
     #[test]
+    fn idle_only_non_media_sessions_are_not_listed_until_they_really_play() {
+        use std::cell::RefCell;
+        use std::collections::HashSet;
+        let host_of = |_pid: u32, image: &str| {
+            (image.eq_ignore_ascii_case("steamwebhelper.exe"))
+                .then(|| (20u32, "steam.exe".to_string()))
+        };
+        let remembered: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
+        let is_remembered = |img: &str| remembered.borrow().contains(img);
+        let remember = |img: &str| {
+            remembered.borrow_mut().insert(img.to_string());
+        };
+
+        // 只有空闲会话、从未出声的桌面/助手软件（WorkBuddy）不进入检测列表
+        let first = vec![
+            audio_session(10, "workbuddy-app.exe"),
+            audio_session(12, "steamwebhelper.exe"),
+            wasapi::AudioSessionApp {
+                pid: 11,
+                image: "tmpthumb.exe".to_string(),
+                active: true,
+            },
+        ];
+        let selected = select_detected_audio_sessions(first, &host_of, &is_remembered, &remember);
+        let images: Vec<&str> = selected.iter().map(|s| s.image.as_str()).collect();
+        assert_eq!(images, vec!["tmpthumb.exe"], "只有正在出声的应用被收录");
+        assert!(remembered.borrow().contains("tmpthumb.exe"));
+
+        // 暂停后仍保留；助手出声时按宿主 steam.exe 记住
+        let second = vec![
+            audio_session(11, "tmpthumb.exe"),
+            wasapi::AudioSessionApp {
+                pid: 12,
+                image: "steamwebhelper.exe".to_string(),
+                active: true,
+            },
+            audio_session(10, "workbuddy-app.exe"),
+        ];
+        let selected = select_detected_audio_sessions(second, &host_of, &is_remembered, &remember);
+        let images: Vec<&str> = selected.iter().map(|s| s.image.as_str()).collect();
+        assert_eq!(images, vec!["tmpthumb.exe", "steamwebhelper.exe"]);
+        assert!(remembered.borrow().contains("steam.exe"), "助手归到宿主 steam.exe 记忆");
+        assert!(!remembered.borrow().contains("workbuddy-app.exe"));
+    }
+
+    #[test]
     fn empty_aumid_row_stays_unplayable_grey() {
         let row = empty_aumid_row();
         assert!(!row.playable && !row.resolved);
@@ -7143,6 +7269,32 @@ mod smtc_identity_tests {
         assert_eq!(image_from_aumid("com.vendor.newapp"), None);
         assert_eq!(image_from_aumid(""), None);
         assert_eq!(image_from_aumid(".exe"), None);
+    }
+
+    /// 接线锁：忽略态（SMTC 当前会话被筛选挡下）必须继续探 WASAPI 兜底，并且在
+    /// 兜底显示期间遇到仍被过滤的 SMTC 会话时不能进入空态把兜底画面擦掉。
+    #[test]
+    fn ignored_state_polls_fallback_and_keeps_it_alive() {
+        let src = include_str!("smtc.rs");
+        let prod = &src[..src.find("#[cfg(test)]").unwrap_or(src.len())];
+        let start = prod.find("    fn tick_ignored(").expect("tick_ignored 必须存在");
+        let end = prod[start..]
+            .find("    /// G8-②")
+            .map(|x| start + x)
+            .unwrap_or(prod.len());
+        let ignored = &prod[start..end];
+        assert!(
+            ignored.contains("self.poll_fallback(sink, now, active_audio_probe);"),
+            "忽略态必须定期探测 WASAPI 兜底，否则白名单里的非 SMTC 应用永远不会显示"
+        );
+        assert!(
+            ignored.contains("if self.fallback.is_some() {"),
+            "当前 SMTC 会话被过滤时必须保留已在显示的兜底，不能进入空态"
+        );
+        assert!(
+            !ignored.contains("WASAPI 兜底退出：SMTC 会话已出现（忽略态重查）"),
+            "忽略态不能一看到被过滤的 SMTC 会话就无条件清掉兜底"
+        );
     }
 
     /// 接线锁：全项目已彻底删除静态对照表（`player_map`）；SMTC 主路径必须走

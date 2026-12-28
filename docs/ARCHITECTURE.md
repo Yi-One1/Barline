@@ -1906,14 +1906,16 @@ sequenceDiagram
 > PRD P1-08 要求"2 秒内出现"，轮询周期正好 2s，满足。
 >
 > **实现（2026-12-28）**：`wasapi::unique_active_app()` 枚举默认渲染设备上
-> `AudioSessionState == Active` 的会话，按映像名去重；只有一个应用在响才返回（多个不同
-> 应用同时出声拒绝猜测）。媒体线程在没有 SMTC 会话时（含忽略态重查拿不到会话的分支）
-> 每 2s（`limits::MEDIA_FALLBACK_POLL_MS`）探测一次，候选必须通过
-> `MediaIndex::is_filtered(process, "")`；命中则广播 `NowPlaying{ state: Fallback,
-> track: None, session.source: Wasapi, process_id: 音频会话 pid }`（应用名来自
-> `appname::display_name_for_process`，命中不到用映像名），消失或被名单排除则广播
-> `SessionCleared`。SMTC 会话一出现，兜底立即让位。忽略态的 `GetCurrentSession()` 失败
-> 分支也调用同一探测，避免白名单拦下一条 SMTC 会话后永远挡住兜底。
+> `AudioSessionState == Active` 且音频峰值 ≥ `AUDIBLE_PEAK`（0.003）的会话（有的播放器暂停时
+> 仍保持 Active 但峰值 0，不算在出声），先经 `appname::host_identity_for` 把助手 / 嵌入式
+> 运行时进程归到宿主（如 `steamwebhelper.exe` → `steam.exe`），再按映像名去重；只有一个
+> 应用在响才返回（多个不同应用同时出声拒绝猜测）。媒体线程在没有 SMTC 会话时**以及忽略态
+> （当前 SMTC 会话被筛选挡下）**都每 2s（`limits::MEDIA_FALLBACK_POLL_MS`）探测一次；命中后
+> 兜底画面保持，不因其它被过滤的 SMTC 会话身份翻转而发 `SessionCleared`；忽略态只有在
+> SMTC 会话恢复为正常会话或兜底本身结束时才让位。候选必须通过 `MediaIndex::is_filtered(process, "")`；
+> 命中则广播 `NowPlaying{ state: Fallback, track: None, session.source: Wasapi, process_id: 音频会话 pid }`
+> （应用名来自 `appname::display_name_for_process`），消失或被名单排除则清空；正常 SMTC
+> 快照成功发布时才清掉兜底。忽略态的 `GetCurrentSession()` 失败分支同样依赖这次探测。
 >
 > **WebView2 误认（2026-12-28）**：`msedgewebview2.exe` 是嵌入的 WebView2 子进程，
 > 不是 Edge 浏览器。删除静态表后它靠自身版本信息显示「Microsoft Edge WebView2」；
@@ -1922,12 +1924,15 @@ sequenceDiagram
 >
 > **检测列表：双源合并、一软件一行（2026-12-28 最终方案）**：`enumerate_apps` 同时取两路来源——
 > ① 所有活动渲染设备上的音频会话（`wasapi::audio_session_apps`，`EnumAudioEndpoints(eRender,
-> DEVICE_STATE_ACTIVE)` → 逐设备会话，覆盖 Voicemeeter 等虚拟声卡，与系统音量合成器同范围）→ 真实进程行
-> （`collect_audio_app_rows`，嵌入式运行时 / 助手进程经 `appname::host_identity_for` 归并到宿主）；
-> ② 系统媒体会话（SMTC）→ 只有解析到真实进程、且不是运行时容器的才成行（`collect_smtc_rows`）。
+> DEVICE_STATE_ACTIVE)` → 逐设备会话，覆盖 Voicemeeter 等虚拟声卡，与系统音量合成器同范围）；
+> 只保留**正在出声（Active）或本次运行中发过声**的应用（`select_detected_audio_sessions`；
+> 活跃过的映像名记入内存 `ever_active_audio` 集合，助手先归一到宿主），只有空闲会话的非播放器
+> 软件不列入 → 真实进程行（`collect_audio_app_rows`，嵌入式运行时 / 助手进程经
+> `appname::host_identity_for` 归并到宿主）；② 系统媒体会话（SMTC）→ 只有解析到真实进程、
+> 且不是运行时容器的才成行（`collect_smtc_rows`）；兜底探测命中的活跃应用也记入同一集合。
 > 两路按真实进程映像名合并去重并排序（`merge_detected_apps`）；同一进程行若媒体会话带出
 > Windows 开始菜单名，以系统名称为准。解析不到真实进程的幽灵会话不单列（不再出现「进程名
-> 未能验证」假条目）；`msedgewebview2.exe` 这类容器不单列、也不任选同名进程取名；空 AUMID
+> 未能验证」假条目）；`msedgewebview2.exe` 这类容器不单列、也不再任选同名进程取名；空 AUMID
 > 仍合并为一条 `playable=false` 灰态行。解析成功的 `(AUMID, 进程)` 进入 `learned` → UI 落盘。
 >
 > **显示名与身份全部运行时解析（2026-12-28 最终方案，已删除 `player_map.rs`）**：
