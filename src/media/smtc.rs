@@ -88,6 +88,7 @@ use crate::event::{AppEvent, MediaCommand, MediaCommandKind};
 use crate::media::blacklist::{self, MediaIndex};
 use crate::media::cover::load_cover;
 use crate::media::player_map;
+use crate::media::wasapi::{self, ActiveAudioApp};
 use crate::media::{
     CoverImage, IgnoredSessionInfo, MediaAppsSnapshot, MediaSessionInfo, MediaSource, Ms,
     NowPlaying, PlaybackState, Track, TrackId,
@@ -1023,6 +1024,59 @@ impl PollStats {
 
 // ---------------------------------------------------------------- 媒体线程状态
 
+// ---------------------------------------------------------------- WASAPI 兜底（PRD P1-08）
+
+/// 当前正在显示的 WASAPI 兜底应用（用于去重：同一应用不重复广播）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FallbackShown {
+    pid: u32,
+    image: String,
+    app_name: String,
+}
+
+/// WASAPI 兜底探测是否到点（2s 闸；`None` = 从未探测 → 立即）。
+fn fallback_probe_due(last: Option<Instant>, now: Instant) -> bool {
+    match last {
+        None => true,
+        Some(t) => {
+            now.saturating_duration_since(t)
+                >= Duration::from_millis(limits::MEDIA_FALLBACK_POLL_MS)
+        }
+    }
+}
+
+/// 兜底显示的来源应用名：静态表命中取品牌名，否则原样用进程映像名。
+fn fallback_app_name(image: &str) -> String {
+    player_map::display_name_for_process(image)
+        .map(str::to_string)
+        .unwrap_or_else(|| image.trim().to_string())
+}
+
+/// 由唯一在播音频应用构造 Fallback 快照（纯函数，可单测）。
+///
+/// Fallback 没有曲目元数据：`track = None`、`track_id = 0`、无封面、
+/// 播控标志全 `false`；`process_id` 填音频会话的真实进程 id（点封面激活用）。
+fn fallback_snapshot(app: &ActiveAudioApp, app_name: &str, now: Instant) -> NowPlaying {
+    NowPlaying {
+        track_id: 0,
+        track: None,
+        session: MediaSessionInfo {
+            aumid: String::new(),
+            app_name: app_name.to_string(),
+            process_id: app.pid,
+            process_name: app.image.clone(),
+            source: MediaSource::Wasapi,
+        },
+        state: PlaybackState::Fallback,
+        position_ms: 0,
+        position_at: now,
+        can_prev: false,
+        can_next: false,
+        can_seek: false,
+        cover: None,
+    }
+}
+
 /// 媒体线程的全部可变状态。
 struct PollState {
     /// 上次广播的快照（`has_changed` 判重用；**也是锚点规则 3 的来源**）
@@ -1074,6 +1128,10 @@ struct PollState {
     playback_events: PlaybackEventClock,
     /// G8-④：按 (aumid, track_id) 记住的「离开时歌词钟」。
     memory: LyricClockMemory,
+    /// 当前正在显示的 WASAPI 兜底应用（`None` = 未显示兜底）。
+    fallback: Option<FallbackShown>,
+    /// 上次 WASAPI 兜底探测时刻（2s 闸；`None` = 下次立刻探测）。
+    last_fallback_probe: Option<Instant>,
 }
 
 impl PollState {
@@ -1096,6 +1154,8 @@ impl PollState {
             last_session_scan: None,
             playback_events: PlaybackEventClock::default(),
             memory: LyricClockMemory::default(),
+            fallback: None,
+            last_fallback_probe: None,
         }
     }
 
@@ -1120,6 +1180,8 @@ impl PollState {
         self.last_tick = now
             .checked_sub(Duration::from_millis(FORCED_FLOOR_MS))
             .unwrap_or(now);
+        // 解冻 / UI 强制刷新（含媒体筛选变更后的 Refresh）→ 下一轮立即重探兜底
+        self.last_fallback_probe = None;
         self.dirty.store(true, Ordering::Relaxed);
     }
 
@@ -1237,6 +1299,65 @@ impl PollState {
         };
         self.last_ignored = Some(info.clone());
         sink.send(AppEvent::IgnoredSession(Some(Box::new(info))));
+    }
+
+    // ------------------------------------------ WASAPI 兜底（PRD P1-08）
+
+    /// 探测一次 WASAPI 兜底（无 SMTC 会话时由 `tick` / `tick_ignored` 调用）。
+    ///
+    /// 2 秒闸；`probe` 注入是为了让状态转移可在无 COM 的单测里跑。只接管
+    /// 「唯一在出声的应用」，且必须通过 `MediaIndex::is_filtered`——黑名单 /
+    /// 白名单语义与 SMTC 完全一致（白名单模式必须把 qqlive.exe 加进名单）。
+    fn poll_fallback(
+        &mut self,
+        sink: &EventSink<AppEvent>,
+        now: Instant,
+        probe: impl FnOnce() -> Option<ActiveAudioApp>,
+    ) {
+        if !fallback_probe_due(self.last_fallback_probe, now) {
+            return;
+        }
+        self.last_fallback_probe = Some(now);
+        let chosen = probe().filter(|app| {
+            !app.image.trim().is_empty() && !self.index.is_filtered(&app.image, "")
+        });
+        let Some(app) = chosen else {
+            if self.fallback.take().is_some() {
+                crate::log_info!("WASAPI 兜底结束：没有可接管的在播音频会话");
+                if !self.cleared_sent {
+                    sink.send(AppEvent::SessionCleared);
+                    self.cleared_sent = true;
+                }
+            }
+            return;
+        };
+        let app_name = fallback_app_name(&app.image);
+        let same = self.fallback.as_ref().is_some_and(|f| {
+            f.pid == app.pid && f.image == app.image && f.app_name == app_name
+        });
+        if same {
+            return;
+        }
+        let snapshot = fallback_snapshot(&app, &app_name, now);
+        self.fallback = Some(FallbackShown {
+            pid: app.pid,
+            image: app.image.clone(),
+            app_name: app_name.clone(),
+        });
+        // 兜底不是 SMTC 快照：清掉 last（SMTC 再次出现时从全量重新比较），
+        // 并标记 UI 已有东西可显示（cleared_sent=false）。
+        self.last = None;
+        self.cleared_sent = false;
+        if self.last_ignored.take().is_some() {
+            sink.send(AppEvent::IgnoredSession(None));
+        }
+        crate::log_info!(
+            "WASAPI 兜底：正在播放 app={} process={} pid={}",
+            app_name,
+            app.image,
+            app.pid
+        );
+        sink.send(AppEvent::NowPlaying(Box::new(snapshot)));
     }
 
     // ------------------------------------------ 多会话挑选（v1.9.1 / G8-①）
@@ -1483,8 +1604,9 @@ impl PollState {
         let session = match mgr.GetCurrentSession() {
             Ok(s) => s,
             Err(_) => {
-                // 会话暂时拿不到（可能被拉黑应用刚退出、SMTC 还在过渡）：
-                // 保持忽略态不动、不发事件——下一轮重查自会分辨「真没了」还是「换会话」。
+                // 没有 SMTC 会话（可能被拉黑/忽略的应用刚退出）：保持忽略态不动，
+                // 但此时也要探一次 WASAPI 兜底，否则忽略态会永远挡住兜底路径。
+                self.poll_fallback(sink, now, wasapi::unique_active_app);
                 return;
             }
         };
@@ -1710,9 +1832,16 @@ impl PollState {
                     self.cleared_sent = true;
                     sink.send(AppEvent::SessionCleared);
                 }
+                // 没有 SMTC 会话 → 走 WASAPI 兜底（PRD P1-08）：只认唯一在播音频应用。
+                self.poll_fallback(sink, now, wasapi::unique_active_app);
                 return;
             }
         };
+        // SMTC 会话回来了 → WASAPI 兜底让位。不在这里发 SessionCleared：
+        // 下面正常发布 NowPlaying 或命中筛选走 enter_ignored 时会按需通知 UI。
+        if self.fallback.take().is_some() {
+            crate::log_info!("WASAPI 兜底退出：SMTC 会话已出现");
+        }
 
         // ---- 快层：播放状态（最轻，必须即时）----
         // G8-②：本轮交给 `build_snapshot` 的纯数据输入——`state_jumped` 由
@@ -6394,5 +6523,178 @@ mod g8_lyric_clock_continuity {
                 "{sig} 丢弃快照前必须 remember_leaving（漏一处 = 这首歌的位置仍然被丢）"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod wasapi_fallback_tests {
+    use super::*;
+    use crate::config::{FilterMode, MediaConfig};
+
+    fn at(base: Instant, ms: u64) -> Instant {
+        base + Duration::from_millis(ms)
+    }
+
+    fn fake_sink() -> (EventSink<AppEvent>, std::sync::mpsc::Receiver<AppEvent>) {
+        use crate::platform::wake::WakeHwnd;
+        use windows::Win32::Foundation::HWND;
+        let hwnd = HWND(0x1234_usize as *mut core::ffi::c_void);
+        EventSink::new(WakeHwnd(hwnd))
+    }
+
+    fn index_of(cfg: MediaConfig) -> Arc<MediaIndex> {
+        MediaIndex::new(&cfg)
+    }
+
+    fn whitelist(entries: &[&str]) -> Arc<MediaIndex> {
+        index_of(MediaConfig {
+            enabled: true,
+            mode: FilterMode::Whitelist,
+            whitelist: entries.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        })
+    }
+
+    fn fallback_state(index: Arc<MediaIndex>) -> PollState {
+        PollState::new(Arc::new(AtomicBool::new(false)), index)
+    }
+
+    fn qqlive() -> ActiveAudioApp {
+        ActiveAudioApp {
+            pid: 4336,
+            image: "qqlive.exe".to_string(),
+        }
+    }
+
+    #[test]
+    fn fallback_poll_interval_is_locked_to_two_seconds() {
+        assert_eq!(limits::MEDIA_FALLBACK_POLL_MS, 2_000);
+        let t0 = Instant::now();
+        assert!(fallback_probe_due(None, t0), "从未探测 → 立即探测");
+        assert!(!fallback_probe_due(Some(t0), at(t0, 1_999)));
+        assert!(fallback_probe_due(Some(t0), at(t0, 2_000)));
+    }
+
+    #[test]
+    fn fallback_app_name_prefers_brand_then_image_name() {
+        assert_eq!(fallback_app_name("qqlive.exe"), "腾讯视频");
+        assert_eq!(fallback_app_name("QQLive.exe"), "腾讯视频");
+        assert_eq!(fallback_app_name("weird-player.exe"), "weird-player.exe");
+    }
+
+    #[test]
+    fn fallback_snapshot_has_no_track_controls_or_cover() {
+        let t0 = Instant::now();
+        let np = fallback_snapshot(&qqlive(), "腾讯视频", t0);
+        assert_eq!(np.state, PlaybackState::Fallback);
+        assert_eq!(np.track_id, 0);
+        assert!(np.track.is_none());
+        assert!(np.cover.is_none());
+        assert_eq!(np.position_ms, 0);
+        assert_eq!(np.position_at, t0);
+        assert!(!np.can_prev && !np.can_next && !np.can_seek);
+        assert_eq!(np.session.aumid, "");
+        assert_eq!(np.session.app_name, "腾讯视频");
+        assert_eq!(np.session.process_id, 4336);
+        assert_eq!(np.session.process_name, "qqlive.exe");
+        assert_eq!(np.session.source, MediaSource::Wasapi);
+    }
+
+    #[test]
+    fn fallback_emits_once_throttles_probes_and_clears_when_silent() {
+        let (sink, rx) = fake_sink();
+        let mut st = fallback_state(whitelist(&["qqlive.exe"]));
+        let t0 = Instant::now();
+        let probes = std::cell::Cell::new(0u32);
+
+        st.poll_fallback(&sink, t0, || {
+            probes.set(probes.get() + 1);
+            Some(qqlive())
+        });
+        match rx.try_recv().expect("首次探测必须广播 NowPlaying") {
+            AppEvent::NowPlaying(np) => {
+                assert_eq!(np.state, PlaybackState::Fallback);
+                assert_eq!(np.session.app_name, "腾讯视频");
+                assert_eq!(np.session.process_name, "qqlive.exe");
+                assert_eq!(np.session.process_id, 4336);
+            }
+            other => panic!("期望 NowPlaying，实际 {other:?}"),
+        }
+        assert!(st.fallback.is_some());
+        assert!(!st.cleared_sent, "兜底广播后 UI 不是空态");
+
+        // 2s 闸内不再探测
+        st.poll_fallback(&sink, at(t0, 1_000), || {
+            panic!("2s 闸内不许再次探测 WASAPI");
+        });
+        assert_eq!(probes.get(), 1);
+
+        // 到点且同一应用 → 探测了，但不重复广播
+        st.poll_fallback(&sink, at(t0, 2_000), || Some(qqlive()));
+        assert!(rx.try_recv().is_err(), "同一兜底应用不许重复广播");
+
+        // 到点且没有在播音频 → SessionCleared，兜底状态清空
+        st.poll_fallback(&sink, at(t0, 4_000), || None);
+        assert!(matches!(rx.try_recv(), Ok(AppEvent::SessionCleared)));
+        assert!(st.fallback.is_none());
+        assert!(st.cleared_sent);
+
+        // 再下一轮仍没有 → 不重复发 SessionCleared
+        st.poll_fallback(&sink, at(t0, 6_000), || None);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn fallback_respects_whitelist_and_blacklist_filters() {
+        let t0 = Instant::now();
+
+        // 白名单模式：名单里没有 qqlive.exe → 不接管、不发事件
+        let (sink, rx) = fake_sink();
+        let mut st = fallback_state(whitelist(&["cloudmusic.exe"]));
+        st.poll_fallback(&sink, t0, || Some(qqlive()));
+        assert!(st.fallback.is_none());
+        assert!(rx.try_recv().is_err(), "白名单外不许兜底显示");
+
+        // 白名单模式：名单里有 qqlive.exe → 接管
+        let (sink, rx) = fake_sink();
+        let mut st = fallback_state(whitelist(&["qqlive.exe"]));
+        st.poll_fallback(&sink, t0, || Some(qqlive()));
+        assert!(st.fallback.is_some());
+        assert!(matches!(rx.try_recv(), Ok(AppEvent::NowPlaying(_))));
+
+        // 黑名单模式：qqlive.exe 在黑名单 → 不接管
+        let black = index_of(MediaConfig {
+            enabled: true,
+            mode: FilterMode::Blacklist,
+            blacklist: vec!["qqlive.exe".to_string()],
+            ..Default::default()
+        });
+        let (sink, rx) = fake_sink();
+        let mut st = fallback_state(black);
+        st.poll_fallback(&sink, t0, || Some(qqlive()));
+        assert!(st.fallback.is_none());
+        assert!(rx.try_recv().is_err(), "黑名单内不许兜底显示");
+
+        // 黑名单模式：空名单放行全部 → 接管
+        let (sink, rx) = fake_sink();
+        let mut st = fallback_state(index_of(MediaConfig {
+            enabled: true,
+            mode: FilterMode::Blacklist,
+            ..Default::default()
+        }));
+        st.poll_fallback(&sink, t0, || Some(qqlive()));
+        assert!(st.fallback.is_some());
+        assert!(matches!(rx.try_recv(), Ok(AppEvent::NowPlaying(_))));
+    }
+
+    #[test]
+    fn fallback_probe_rearms_after_resume_or_refresh() {
+        let (sink, _rx) = fake_sink();
+        let mut st = fallback_state(whitelist(&["qqlive.exe"]));
+        let t0 = Instant::now();
+        st.poll_fallback(&sink, t0, || Some(qqlive()));
+        assert!(st.last_fallback_probe.is_some());
+        st.reset_for_resume(at(t0, 10));
+        assert!(st.last_fallback_probe.is_none(), "Refresh 后必须立刻可重探");
     }
 }

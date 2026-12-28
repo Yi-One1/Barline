@@ -14,7 +14,10 @@
 //! 单次耗时 < 1ms，不会卡消息泵。
 
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
-use windows::Win32::Media::Audio::{eMultimedia, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+use windows::Win32::Media::Audio::{
+    eMultimedia, eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
+    MMDeviceEnumerator,
+};
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
 use windows::core::{Interface, PWSTR};
 
@@ -83,6 +86,97 @@ pub fn toggle_system_mute() -> bool {
         crate::log_warn!("切换静音失败（可能没有默认渲染设备）");
         cur
     }
+}
+
+// ------------------------------------------------------------------ WASAPI 兜底探测
+
+/// 一条处于 Active 状态的音频会话（WASAPI 兜底探测用）。
+///
+/// 只在没有 SMTC 会话时由媒体线程每 2 秒取一次；只读，不修改任何音频状态。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ActiveAudioApp {
+    /// 持有该音频会话的进程 id
+    pub pid: u32,
+    /// 进程映像名（小写、含 `.exe`）
+    pub image: String,
+}
+
+/// 从 Active 音频会话里挑出**唯一**在出声的应用（纯函数，可单测）。
+///
+/// 规则与「唯一出声」兜底同源：
+/// - 空映像名忽略；
+/// - 同一映像名的多个进程 / 会话只算一个应用（浏览器、多进程播放器）；
+/// - 出现两个及以上不同映像名 → 拒绝猜测，返回 `None`。
+fn pick_unique_active_app(sessions: &[ActiveAudioApp]) -> Option<ActiveAudioApp> {
+    let first = sessions.iter().find(|s| !s.image.trim().is_empty())?;
+    let ambiguous = sessions.iter().any(|s| {
+        let image = s.image.trim();
+        !image.is_empty() && !image.eq_ignore_ascii_case(first.image.trim())
+    });
+    if ambiguous {
+        return None;
+    }
+    Some(first.clone())
+}
+
+/// 枚举默认渲染设备上当前处于 Active 状态的音频会话。
+///
+/// 单个会话失败只跳过该会话；拿不到设备 / 会话枚举器时返回空列表（不影响媒体线程）。
+fn active_audio_apps() -> Vec<ActiveAudioApp> {
+    let mut out: Vec<ActiveAudioApp> = Vec::new();
+    // SAFETY: 所有 COM 对象都在本函数作用域内释放；默认渲染设备可能不存在。
+    unsafe {
+        let Ok(enumerator) =
+            CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        else {
+            return out;
+        };
+        let Ok(device) = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) else {
+            return out;
+        };
+        let Ok(mgr) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+            return out;
+        };
+        let Ok(sessions) = mgr.GetSessionEnumerator() else {
+            return out;
+        };
+        let count = sessions.GetCount().unwrap_or(0);
+        for i in 0..count {
+            let Ok(ctrl) = sessions.GetSession(i) else {
+                continue;
+            };
+            // 只认「正在播放（Active）」的会话；暂停 / 停止态为 Inactive，不算在出声。
+            let active = ctrl.GetState().map(|state| state.0 == 1).unwrap_or(false);
+            if !active {
+                continue;
+            }
+            let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                continue;
+            };
+            let Ok(pid) = ctrl2.GetProcessId() else {
+                continue;
+            };
+            if pid == 0 || pid == std::process::id() {
+                continue;
+            }
+            let image = crate::media::launch::process_image_name(pid);
+            if image.is_empty() {
+                continue;
+            }
+            if out.iter().any(|a| a.pid == pid && a.image == image) {
+                continue;
+            }
+            out.push(ActiveAudioApp { pid, image });
+        }
+    }
+    out
+}
+
+/// 当前唯一的在播音频应用；没有或有多个不同应用同时在响时返回 `None`。
+///
+/// 只在媒体线程（MTA）调用，由上层按 2s 闸节流。
+pub(crate) fn unique_active_app() -> Option<ActiveAudioApp> {
+    pick_unique_active_app(&active_audio_apps())
 }
 
 // ------------------------------------------------------------------ 会话音量
@@ -181,7 +275,7 @@ fn session_simple_volume(
     want_aumid: &str,
     allow_audible_fallback: bool,
 ) -> Option<(windows::Win32::Media::Audio::ISimpleAudioVolume, f32)> {
-    use windows::Win32::Media::Audio::{IAudioSessionControl2, IAudioSessionManager2};
+    use windows::Win32::Media::Audio::IAudioSessionManager2;
 
     // v2.2.0：未知播放器的通用兜底——AUMID 反查窗口属性拿进程映像名。
     // 静态表认得的播放器 want_process 非空，不会走到这里。
@@ -425,6 +519,38 @@ mod tests {
         ));
         assert!(!super::identifier_matches("", "cn.toside.music.desktop"));
         assert!(!super::identifier_matches("cn.toside.music.desktop|{guid}", ""));
+    }
+
+    /// 2026-12-28：WASAPI 兜底的唯一应用挑选：同映像名多进程算一个；
+    /// 两个不同映像名同时在响 → 拒绝猜测；空映像名忽略。
+    #[test]
+    fn fallback_picker_requires_a_single_unique_image() {
+        let app = |pid: u32, image: &str| super::ActiveAudioApp {
+            pid,
+            image: image.to_string(),
+        };
+        // 单进程
+        assert_eq!(
+            super::pick_unique_active_app(&[app(10, "qqlive.exe")]),
+            Some(app(10, "qqlive.exe"))
+        );
+        // 同一映像名多个进程（多进程播放器）→ 仍算一个应用，取第一个
+        assert_eq!(
+            super::pick_unique_active_app(&[app(10, "qqlive.exe"), app(11, "QQLive.exe")]),
+            Some(app(10, "qqlive.exe"))
+        );
+        // 空映像名被忽略
+        assert_eq!(
+            super::pick_unique_active_app(&[app(10, "  "), app(12, "qqlive.exe")]),
+            Some(app(12, "qqlive.exe"))
+        );
+        assert_eq!(super::pick_unique_active_app(&[app(10, "  ")]), None);
+        assert_eq!(super::pick_unique_active_app(&[]), None);
+        // 两个不同应用同时在响 → 拒绝猜测
+        assert_eq!(
+            super::pick_unique_active_app(&[app(10, "qqlive.exe"), app(20, "cloudmusic.exe")]),
+            None
+        );
     }
 
     /// v2.2.0 最后一层：只有「唯一进程在出声」才允许接管，多个进程同时响必须拒绝。

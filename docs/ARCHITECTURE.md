@@ -1902,6 +1902,21 @@ sequenceDiagram
 > 增加复杂度与风险），改用 **2 秒轮询**（仅在无 SMTC 会话时启用，此时 CPU 成本可忽略）。
 > PRD P1-08 要求"2 秒内出现"，轮询周期正好 2s，满足。
 >
+> **实现（2026-12-28）**：`wasapi::unique_active_app()` 枚举默认渲染设备上
+> `AudioSessionState == Active` 的会话，按映像名去重；只有一个应用在响才返回（多个不同
+> 应用同时出声拒绝猜测）。媒体线程在没有 SMTC 会话时（含忽略态重查拿不到会话的分支）
+> 每 2s（`limits::MEDIA_FALLBACK_POLL_MS`）探测一次，候选必须通过
+> `MediaIndex::is_filtered(process, "")`；命中则广播 `NowPlaying{ state: Fallback,
+> track: None, session.source: Wasapi, process_id: 音频会话 pid }`（应用名来自
+> `player_map::display_name_for_process`，命中不到用映像名），消失或被名单排除则广播
+> `SessionCleared`。SMTC 会话一出现，兜底立即让位。忽略态的 `GetCurrentSession()` 失败
+> 分支也调用同一探测，避免白名单拦下一条 SMTC 会话后永远挡住兜底。
+>
+> **名字表误认（2026-12-28）**：`msedgewebview2.exe` 是嵌入的 WebView2 子进程，
+> 不是 Edge 浏览器；`player_map` 必须先于 `msedge` 子串条目把它拦下（显示「未知播放器」，
+> 进程身份保留 `msedgewebview2.exe`），否则会被误报成 Edge。`qqlive.exe` 登记为
+> 「腾讯视频」——腾讯视频客户端主播放不报 SMTC（日志实证），是兜底的主要受益者。
+>
 > **「当前播放器」音量（v2.2.0 恢复）**：匹配到会话后直接 `ctrl.cast::<ISimpleAudioVolume>()`，
 > 不再经 `GetSessionIdentifier` 取 GUID 后 `GetSimpleAudioVolume`。旧链路在部分播放器上会
 > 落到「幽灵会话」（读 1.0、写了没效果）；直接取接口读写的始终是同一个会话对象，

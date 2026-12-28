@@ -85,6 +85,9 @@ pub mod limits {
     pub const MEDIA_POLL_TIMELINE_BACKOFF_MS: u64 = 5_000;
     /// 触发时间线退避的连续 (0,0) 次数
     pub const MEDIA_POLL_ZERO_STREAK: u8 = 3;
+    /// WASAPI 兜底探测间隔（毫秒）：只在没有 SMTC 会话时启用，2s 轮询
+    /// （PRD P1-08 要求 2 秒内出现；ARCH A7 拍板用轮询而非 COM 通知）。
+    pub const MEDIA_FALLBACK_POLL_MS: u64 = 2_000;
     /// 「位置回退」判定阈值：比上次读到的位置倒退超过它 → 视为切歌 / 重播，
     /// 立即补读属性（标题 / 歌手）。取 1.5s 是因为正常播放只会前进，
     /// 而真实切歌的位置差通常是几十秒量级，1.5s 不会误伤。
