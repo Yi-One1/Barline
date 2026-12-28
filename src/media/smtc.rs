@@ -1045,11 +1045,10 @@ fn fallback_probe_due(last: Option<Instant>, now: Instant) -> bool {
     }
 }
 
-/// 兜底显示的来源应用名：静态表命中取品牌名，否则原样用进程映像名。
-fn fallback_app_name(image: &str) -> String {
-    player_map::display_name_for_process(image)
-        .map(str::to_string)
-        .unwrap_or_else(|| image.trim().to_string())
+/// 兜底显示的来源应用名：统一走 `appname` 解析（静态品牌 → 宿主 → exe 版本信息 →
+/// 映像名兜底），不再出现「未知播放器」。
+fn fallback_app_name(app: &ActiveAudioApp) -> String {
+    crate::media::appname::display_name_for_process(app.pid, &app.image)
 }
 
 /// 由唯一在播音频应用构造 Fallback 快照（纯函数，可单测）。
@@ -1331,7 +1330,7 @@ impl PollState {
             }
             return;
         };
-        let app_name = fallback_app_name(&app.image);
+        let app_name = fallback_app_name(&app);
         let same = self.fallback.as_ref().is_some_and(|f| {
             f.pid == app.pid && f.image == app.image && f.app_name == app_name
         });
@@ -2514,19 +2513,22 @@ pub struct MediaAppEntry {
     pub source: &'static str,
 }
 
-/// 仅音频会话（无 SMTC 会话）应用的列表行（纯函数，可单测）。
+/// 仅音频会话（无 SMTC 会话）应用的列表行（纯函数骨架，可单测）。
 ///
 /// 这类应用（如腾讯视频客户端）的「进程身份」来自音频会话所属进程的映像名，
 /// 是真实文件名：`playable = true`、`resolved = true`、`source = "audio"`；
-/// 显示名仍走 `player_map`（腾讯视频 → 腾讯视频，未知 → 未知播放器）。
-fn audio_only_entry(image: &str) -> Option<MediaAppEntry> {
+/// 显示名由调用方传入的 `resolve(pid, process)` 解析（生产走 `appname`：
+/// 静态品牌 → 通用容器宿主 → exe 版本信息 → 映像名兜底，避免未知播放器）。
+fn audio_only_entry(
+    pid: u32,
+    image: &str,
+    resolve: &mut dyn FnMut(u32, &str) -> String,
+) -> Option<MediaAppEntry> {
     let process = blacklist::normalize_entry(image).ok()?;
     if process == "barline.exe" {
         return None;
     }
-    let display_name = player_map::display_name_for_process(&process)
-        .unwrap_or(player_map::UNKNOWN.display_name)
-        .to_string();
+    let display_name = resolve(pid, &process);
     Some(MediaAppEntry {
         process,
         display_name,
@@ -2546,6 +2548,7 @@ fn append_audio_only_apps(
     apps: &mut Vec<MediaAppEntry>,
     smtc_aumids: &[String],
     images: &[(u32, String)],
+    resolve: &mut dyn FnMut(u32, &str) -> String,
 ) {
     let mut seen: HashSet<String> = apps
         .iter()
@@ -2553,8 +2556,8 @@ fn append_audio_only_apps(
         .map(|a| a.process.clone())
         .collect();
     let mut audio_rows: Vec<MediaAppEntry> = Vec::new();
-    for (_, image) in images {
-        let Some(row) = audio_only_entry(image) else {
+    for (pid, image) in images {
+        let Some(row) = audio_only_entry(*pid, image, resolve) else {
             continue;
         };
         if seen.contains(&row.process) {
@@ -2605,6 +2608,17 @@ fn media_app_entry(aumid: &str, index: &MediaIndex) -> MediaAppEntry {
         blacklist::IdentitySource::Table => "table",
         _ => "aumid",
     };
+    // 静态表不认识的 SMTC 应用：能按身份键找到真实进程时，用 exe 版本信息 /
+    // 父进程宿主解析显示名（appname），避免检测列表再出现「未知播放器」。
+    let display_name = if resolved_info.display_name == player_map::UNKNOWN.display_name
+        && !id.key.is_empty()
+    {
+        crate::media::appname::find_pid_by_image(&id.key)
+            .map(|pid| crate::media::appname::display_name_for_process(pid, &id.key))
+            .unwrap_or_else(|| resolved_info.display_name.to_string())
+    } else {
+        resolved_info.display_name.to_string()
+    };
     MediaAppEntry {
         playable: !id.key.is_empty(),
         resolved: matches!(
@@ -2612,7 +2626,7 @@ fn media_app_entry(aumid: &str, index: &MediaIndex) -> MediaAppEntry {
             blacklist::IdentitySource::Cache | blacklist::IdentitySource::Table
         ),
         process: id.key,
-        display_name: resolved_info.display_name.to_string(),
+        display_name,
         source,
     }
 }
@@ -2735,9 +2749,10 @@ fn enumerate_apps(mgr: &Manager, index: &MediaIndex) -> MediaAppsSnapshot {
         .collect();
 
     // ---- ④ 仅音频会话应用：无 SMTC 会话、只在 WASAPI 音频会话里出现的应用 ----
-    // 典型：腾讯视频客户端（QQLive.exe）主播放不报 SMTC，但能被音频会话认出来；
-    // 补进列表用户才能把它加进黑名单 / 白名单（兜底同样受筛选管理）。
-    append_audio_only_apps(&mut apps, &smtc_aumids, &images);
+    // 典型：腾讯视频客户端（QQLive.exe → 音频会话在子进程 TMPThumb.exe）不报 SMTC，
+    // 但能被音频会话认出来；补进列表用户才能把它加进黑名单 / 白名单。
+    let mut resolve = crate::media::appname::display_name_for_process;
+    append_audio_only_apps(&mut apps, &smtc_aumids, &images, &mut resolve);
 
     // 出口复核总预算：超了照发结果 + over_budget，只记日志（ARCH-G7 §5.2 检查点 4）
     let elapsed = start.elapsed();
@@ -6654,9 +6669,36 @@ mod wasapi_fallback_tests {
 
     #[test]
     fn fallback_app_name_prefers_brand_then_image_name() {
-        assert_eq!(fallback_app_name("qqlive.exe"), "腾讯视频");
-        assert_eq!(fallback_app_name("QQLive.exe"), "腾讯视频");
-        assert_eq!(fallback_app_name("weird-player.exe"), "weird-player.exe");
+        assert_eq!(fallback_app_name(&qqlive()), "腾讯视频");
+        assert_eq!(
+            fallback_app_name(&ActiveAudioApp {
+                pid: 0,
+                image: "QQLive.exe".to_string()
+            }),
+            "腾讯视频"
+        );
+        assert_eq!(
+            fallback_app_name(&ActiveAudioApp {
+                pid: 0,
+                image: "TMPThumb.exe".to_string()
+            }),
+            "腾讯视频"
+        );
+        assert_eq!(
+            fallback_app_name(&ActiveAudioApp {
+                pid: 0,
+                image: "steam.exe".to_string()
+            }),
+            "Steam"
+        );
+        // 未登记的进程也不能再落回「未知播放器」：映像名去 .exe 兜底
+        assert_eq!(
+            fallback_app_name(&ActiveAudioApp {
+                pid: 0,
+                image: "weird-player.exe".to_string()
+            }),
+            "weird-player"
+        );
     }
 
     #[test]
@@ -6795,23 +6837,29 @@ mod detected_audio_only_tests {
 
     #[test]
     fn audio_only_entry_maps_real_process_names() {
-        let row = audio_only_entry("QQLive.exe").expect("腾讯视频应可加入名单");
+        let mut resolve = |_pid: u32, image: &str| match image {
+            "qqlive.exe" => "腾讯视频".to_string(),
+            "weird-player.exe" => "weird-player".to_string(),
+            other => other.to_string(),
+        };
+        let row = audio_only_entry(10, "QQLive.exe", &mut resolve).expect("腾讯视频应可加入名单");
         assert_eq!(row.process, "qqlive.exe");
         assert_eq!(row.display_name, "腾讯视频");
         assert!(row.playable);
         assert!(row.resolved);
         assert_eq!(row.source, "audio");
 
-        let unknown = audio_only_entry("weird-player.exe").expect("未知应用也能按进程名加入");
+        let unknown =
+            audio_only_entry(20, "weird-player.exe", &mut resolve).expect("未知应用也能按进程名加入");
         assert_eq!(unknown.process, "weird-player.exe");
-        assert_eq!(unknown.display_name, "未知播放器");
+        assert_eq!(unknown.display_name, "weird-player", "不得再显示成未知播放器");
         assert!(unknown.playable && unknown.resolved);
 
         // 自身 / 空 / 非法字符都不进列表
-        assert!(audio_only_entry("barline.exe").is_none());
-        assert!(audio_only_entry("").is_none());
-        assert!(audio_only_entry("   ").is_none());
-        assert!(audio_only_entry("bad*name.exe").is_none());
+        assert!(audio_only_entry(1, "barline.exe", &mut resolve).is_none());
+        assert!(audio_only_entry(1, "", &mut resolve).is_none());
+        assert!(audio_only_entry(1, "   ", &mut resolve).is_none());
+        assert!(audio_only_entry(1, "bad*name.exe", &mut resolve).is_none());
     }
 
     #[test]
@@ -6832,7 +6880,11 @@ mod detected_audio_only_tests {
             (40, "weird-player.exe".to_string()),
             (50, "barline.exe".to_string()),
         ];
-        append_audio_only_apps(&mut apps, &smtc, &images);
+        let mut resolve = |_pid: u32, image: &str| match image {
+            "qqlive.exe" => "腾讯视频".to_string(),
+            other => other.trim_end_matches(".exe").to_string(),
+        };
+        append_audio_only_apps(&mut apps, &smtc, &images, &mut resolve);
 
         let processes: Vec<&str> = apps.iter().map(|a| a.process.as_str()).collect();
         assert_eq!(
@@ -6844,19 +6896,48 @@ mod detected_audio_only_tests {
         assert_eq!(qq.display_name, "腾讯视频");
         assert!(qq.playable && qq.resolved);
         assert_eq!(qq.source, "audio");
+        let weird = apps.iter().find(|a| a.process == "weird-player.exe").unwrap();
+        assert_eq!(weird.display_name, "weird-player");
     }
 
     #[test]
     fn audio_only_apps_still_listed_when_no_smtc_session_exists() {
         let mut apps: Vec<MediaAppEntry> = Vec::new();
+        let mut resolve = |_pid: u32, image: &str| match image {
+            "qqlive.exe" => "腾讯视频".to_string(),
+            other => other.to_string(),
+        };
         append_audio_only_apps(
             &mut apps,
             &[],
             &[(4336, "qqlive.exe".to_string())],
+            &mut resolve,
         );
         assert_eq!(apps.len(), 1);
         assert_eq!(apps[0].process, "qqlive.exe");
         assert_eq!(apps[0].display_name, "腾讯视频");
         assert!(apps[0].playable);
+    }
+
+    /// 验收回归：检测列表里的腾讯视频音频进程是 TMPThumb.exe、Steam 是 steam.exe；
+    /// 真实 appname 解析必须给出品牌名而不是未知播放器 / 映像名。
+    #[test]
+    fn real_audio_processes_resolve_to_brand_names_without_com() {
+        assert_eq!(
+            crate::media::appname::display_name_for_process(0, "tmpthumb.exe"),
+            "腾讯视频"
+        );
+        assert_eq!(
+            crate::media::appname::display_name_for_process(0, "TMPThumbHD.exe"),
+            "腾讯视频"
+        );
+        assert_eq!(
+            crate::media::appname::display_name_for_process(0, "steam.exe"),
+            "Steam"
+        );
+        assert_eq!(
+            crate::media::appname::display_name_for_process(0, "msedgewebview2.exe"),
+            "Microsoft Edge WebView2"
+        );
     }
 }

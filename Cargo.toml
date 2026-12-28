@@ -63,6 +63,8 @@ windows = { version = "0.62.2", features = [
   "Win32_Globalization",
   # v2.2.0：未知播放器按「进程 AUMID」匹配会话（media/appid.rs）
   "Win32_Storage_Packaging_Appx",
+  # 2026-12-28：未知进程显示名解析读取 exe 版本信息（media/appname.rs）
+  "Win32_Storage_FileSystem",
 
   # ---- WinRT ----
   "Foundation",

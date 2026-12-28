@@ -1924,6 +1924,20 @@ sequenceDiagram
 > 的跳过，同一映像名多进程只留一行，新条目按进程名排序。白名单用户据此把
 > `qqlive.exe` 加入名单后，WASAPI 兜底才会接管腾讯视频。
 >
+> **显示名解析 `media/appname.rs`（2026-12-28 验收修正）**：腾讯视频主播放的音频会话
+> 实际在子进程 `TMPThumb.exe`（`QQLive.exe` 的版本子目录内，产品名即「腾讯视频」），
+> 不在 `QQLive.exe`；因此显示名不能只靠静态表。`appname::display_name_for_process(pid, image)`
+> 的解析顺序：① 静态品牌表（新增 `tmpthumb.exe` / `tmpthumbhd.exe` → 腾讯视频、
+> `steam.exe` / `steamwebhelper.exe` → Steam；`msedgewebview2.exe` 改为真实产品名
+> 「Microsoft Edge WebView2」）；② 通用运行时容器（`msedgewebview2.exe`）先沿父进程链
+> 找宿主（腾讯视频里的 WebView2 → 腾讯视频；链上跳过同名进程，遇 `explorer.exe` 等
+> 壳 / 系统进程即停）；③ exe 版本资源 `ProductName` → `FileDescription`（过滤
+> 「Operating System」等系统通用模板，新增 `Win32_Storage_FileSystem` feature）；
+> ④ 父进程链宿主（静态品牌或宿主版本信息）；⑤ 映像名去掉 `.exe` 兜底，不再退回
+> 「未知播放器」。结果按 `(pid, image)` 缓存 300s。WASAPI 兜底应用名与检测列表
+> `audio-only` 行都走它；SMTC 未知 AUMID 在 `media_app_entry` 里按身份键找到真实进程
+> 时也走它。
+>
 > **「当前播放器」音量（v2.2.0 恢复）**：匹配到会话后直接 `ctrl.cast::<ISimpleAudioVolume>()`，
 > 不再经 `GetSessionIdentifier` 取 GUID 后 `GetSimpleAudioVolume`。旧链路在部分播放器上会
 > 落到「幽灵会话」（读 1.0、写了没效果）；直接取接口读写的始终是同一个会话对象，

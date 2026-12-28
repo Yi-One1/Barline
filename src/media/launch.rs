@@ -285,7 +285,7 @@ fn pids_from_audio_sessions(want_process: &str, want_aumid: &str) -> Vec<u32> {
 }
 
 /// 取进程可执行文件完整路径（UTF-16 → String）。失败返回 `None`。
-fn process_image_path(pid: u32) -> Option<String> {
+pub(crate) fn process_image_path(pid: u32) -> Option<String> {
     // SAFETY: OpenProcess 失败返回 Err；句柄在作用域结束前关闭。
     unsafe {
         let handle: HANDLE = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
