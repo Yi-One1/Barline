@@ -8,6 +8,7 @@ pub mod appname;
 pub mod blacklist;
 pub mod cover;
 pub mod launch;
+pub mod shellapps;
 pub mod smtc;
 pub mod wasapi;
 

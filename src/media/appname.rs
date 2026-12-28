@@ -3,13 +3,13 @@
 //! 只用于**展示**（设置页「检测到的应用」、WASAPI 兜底条、SMTC 应用名），
 //! 不参与筛选身份判定——身份键始终是真实进程映像名（小写含 `.exe`）。解析顺序：
 //!
-//! 1. 通用运行时容器（`msedgewebview2.exe`）先沿父进程链找宿主
-//!    （腾讯视频里的 WebView2 → 腾讯视频），没有宿主再用自己的产品名；
-//! 2. 自身 exe 版本信息（`ProductName` → `FileDescription`）——任何新软件
+//! 1. Windows 系统应用目录（开始菜单 / 快捷方式）里的本地化显示名——
+//!    系统在开始菜单、音量合成器里怎么叫它，这里就怎么叫（网易云音乐、汽水音乐…）；
+//! 2. 自身 exe 版本信息（`ProductName` → `FileDescription`）——未登记的新软件
 //!    只要能读到版本资源，就显示它自己的产品名；
-//! 3. 父进程链找宿主（宿主的版本信息）——兜底只有子进程在出声的情况；
-//!    （产品名明显是 Helper / Crashpad 之类组件名的进程也会优先归到宿主品牌）
-//! 4. 映像名去掉 `.exe` 兜底（永不退回「未知播放器」）。
+//! 3. 嵌入运行时 / 助手进程（`msedgewebview2.exe`、WebHelper 等）归属宿主应用；
+//! 4. 父进程链找宿主（宿主的显示名）——兜底只有子进程在出声的情况；
+//! 5. 映像名去掉 `.exe` 兜底（永不退回「未知播放器」）。
 //!
 //! 结果按 `(pid, image)` 缓存 5 分钟：WASAPI 兜底每 2 秒探一次、设置页反复刷新，
 //! 不该反复开进程句柄 / 读版本资源。父进程快照只在缓存未命中时取。
@@ -27,6 +27,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::core::PCWSTR;
 
+use crate::media::shellapps;
 use crate::media::UNKNOWN_APP_NAME;
 
 /// 显示名缓存有效期（毫秒级精度足够：进程退出/换 PID 后最多 5 分钟重查）。
@@ -105,6 +106,47 @@ pub(crate) fn find_pid_by_image(image: &str) -> Option<u32> {
         .map(|(pid, _)| pid)
 }
 
+/// 映像名对应的**唯一**运行进程；没有或有多个同名进程（如几十个 WebView2）返回 `None`。
+/// 用于避免从同名进程里任选一个，导致宿主 / 显示名时对时错。
+pub(crate) fn find_unique_pid_by_image(image: &str) -> Option<u32> {
+    let want = image.trim().to_ascii_lowercase();
+    if want.is_empty() {
+        return None;
+    }
+    let me = std::process::id();
+    let mut found = None;
+    for (pid, row) in process_table() {
+        if pid != 0 && pid != me && row.image == want {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(pid);
+        }
+    }
+    found
+}
+
+/// 嵌入式运行时 / 助手进程 → 它的宿主进程 `(pid, 映像名)`；独立应用返回 `None`。
+///
+/// 判定不写死软件名：通用运行时容器（WebView2）直接归属宿主；其余进程只有自身
+/// 版本名明显是 Helper / Crashpad / Subprocess 组件时才归属宿主。
+pub(crate) fn host_identity_for(pid: u32, image: &str) -> Option<(u32, String)> {
+    if pid == 0 {
+        return None;
+    }
+    let image = image.trim().to_ascii_lowercase();
+    if image.is_empty() {
+        return None;
+    }
+    if !is_generic_container(&image) {
+        let own = own_version_name(pid)?;
+        if !looks_like_helper_label(&own) {
+            return None;
+        }
+    }
+    host_ancestor(pid, &image)
+}
+
 /// 这个进程名是否在本机见过（内存显示名缓存里有，或当前确有同名进程在跑）。
 /// 仅用于 `KeyRecognition::Verified` 的温和提示判定——不依赖任何预设名单。
 pub(crate) fn is_known_process_name(image: &str) -> bool {
@@ -161,29 +203,41 @@ pub(crate) fn display_names_for(entries: &[String]) -> BTreeMap<String, String> 
 }
 
 fn resolve_uncached(pid: u32, image: &str) -> String {
+    let path = if pid != 0 {
+        crate::media::launch::process_image_path(pid)
+    } else {
+        None
+    };
+    // ① 系统应用目录（Windows 开始菜单 / 快捷方式）的本地化名称
+    let shell_name = path
+        .as_deref()
+        .and_then(|p| shellapps::display_name_for_process_path(p, image))
+        .or_else(|| shellapps::display_name_for_image(image));
     if is_generic_container(image) {
         // 通用运行时容器：先沿父进程链找宿主；找不到再用运行时自己的产品名
         // （Microsoft Edge WebView2），绝不显示成 Edge 浏览器或未知播放器。
-        if let Some(host) = host_from_ancestors(pid, image) {
-            return compose_display_name(image, None, Some(&host));
+        let host = host_ancestor(pid, image).and_then(|(hp, hi)| host_display(hp, &hi));
+        return compose_display_name(
+            image,
+            shell_name.as_deref(),
+            own_version_name(pid).as_deref(),
+            host.as_deref(),
+        );
+    }
+    let own = own_version_name(pid);
+    // 助手进程（Steam Client WebHelper / Crashpad 等）的产品名像组件名：
+    // 能读到父进程宿主名时归到宿主品牌，不把「Client WebHelper」当播放器名。
+    if own.as_deref().is_some_and(looks_like_helper_label) {
+        if let Some(host) = host_ancestor(pid, image).and_then(|(hp, hi)| host_display(hp, &hi)) {
+            return compose_display_name(image, shell_name.as_deref(), None, Some(&host));
         }
-        let own = own_version_name(pid);
-        return compose_display_name(image, own.as_deref(), None);
     }
-    if let Some(own) = own_version_name(pid) {
-        // 助手进程（Steam Client WebHelper / Crashpad 等）的产品名像组件名：
-        // 能读到父进程宿主名时归到宿主品牌，不把「Client WebHelper」当播放器名。
-        if looks_like_helper_label(&own) {
-            if let Some(host) = host_from_ancestors(pid, image) {
-                return compose_display_name(image, None, Some(&host));
-            }
+    if own.is_none() {
+        if let Some(host) = host_ancestor(pid, image).and_then(|(hp, hi)| host_display(hp, &hi)) {
+            return compose_display_name(image, shell_name.as_deref(), None, Some(&host));
         }
-        return compose_display_name(image, Some(&own), None);
     }
-    if let Some(host) = host_from_ancestors(pid, image) {
-        return compose_display_name(image, None, Some(&host));
-    }
-    compose_display_name(image, None, None)
+    compose_display_name(image, shell_name.as_deref(), own.as_deref(), None)
 }
 
 /// 产品名是否明显是「组件 / 助手」而不是应用品牌（纯启发式，无任何名单）。
@@ -194,10 +248,11 @@ fn looks_like_helper_label(name: &str) -> bool {
 
 /// 显示名决策（纯函数，可单测）。
 ///
-/// - 通用容器（WebView2）：宿主优先 → 自身版本名 → 映像名去 `.exe`；
-/// - 普通进程：自身版本名优先 → 宿主 → 映像名去 `.exe`。
+/// - 通用容器（WebView2）：宿主优先 → 系统应用目录名 → 自身版本名 → 映像名去 `.exe`；
+/// - 普通进程：系统应用目录名优先 → 自身版本名 → 宿主 → 映像名去 `.exe`。
 fn compose_display_name(
     image: &str,
+    shell_name: Option<&str>,
     own_version: Option<&str>,
     host_name: Option<&str>,
 ) -> String {
@@ -208,10 +263,16 @@ fn compose_display_name(
         if let Some(host) = clean(host_name) {
             return host.to_string();
         }
+        if let Some(name) = clean(shell_name) {
+            return name.to_string();
+        }
         if let Some(version) = clean(own_version) {
             return version.to_string();
         }
         return fallback_image_label(image);
+    }
+    if let Some(name) = clean(shell_name) {
+        return name.to_string();
     }
     if let Some(version) = clean(own_version) {
         return version.to_string();
@@ -222,7 +283,7 @@ fn compose_display_name(
     fallback_image_label(image)
 }
 
-fn is_generic_container(image: &str) -> bool {
+pub(crate) fn is_generic_container(image: &str) -> bool {
     GENERIC_CONTAINERS
         .iter()
         .any(|g| image.eq_ignore_ascii_case(g))
@@ -239,18 +300,36 @@ fn fallback_image_label(image: &str) -> String {
     }
 }
 
-/// 沿父进程链找宿主显示名（跳过同名进程，例如 WebView2 多进程嵌套）。
-fn host_from_ancestors(pid: u32, own_image: &str) -> Option<String> {
+/// 沿父进程链找宿主 `(pid, 映像名)`（跳过同名进程，例如 WebView2 多进程嵌套）。
+fn host_ancestor(pid: u32, own_image: &str) -> Option<(u32, String)> {
     if pid == 0 {
         return None;
     }
     let table = process_table();
-    for (ancestor_pid, _ancestor_image) in ancestor_chain(pid, own_image, &table) {
-        if let Some(version) = own_version_name(ancestor_pid) {
-            return Some(version);
+    ancestor_chain(pid, own_image, &table).into_iter().next()
+}
+
+/// 宿主进程的显示名：系统应用目录本地化名 → 自身版本信息 → 映像名。
+fn host_display(pid: u32, image: &str) -> Option<String> {
+    let path = if pid != 0 {
+        crate::media::launch::process_image_path(pid)
+    } else {
+        None
+    };
+    if let Some(name) = path
+        .as_deref()
+        .and_then(|p| shellapps::display_name_for_process_path(p, image))
+        .or_else(|| shellapps::display_name_for_image(image))
+    {
+        return Some(name);
+    }
+    if let Some(own) = own_version_name(pid) {
+        if let Some(label) = clean_version_label(&own) {
+            return Some(label);
         }
     }
-    None
+    let fallback = fallback_image_label(image);
+    (fallback != UNKNOWN_APP_NAME && !fallback.is_empty()).then_some(fallback)
 }
 
 /// 纯函数：按进程表向上取祖先 `(pid, image)`。
@@ -468,35 +547,46 @@ mod tests {
     }
 
     #[test]
-    fn compose_prefers_version_then_host_then_image() {
-        // 有自身版本信息 → 用自己的产品名（不依赖任何预设表）
+    fn compose_prefers_shell_then_version_then_host_then_image() {
+        // 系统应用目录的本地化名最高优先（网易云音乐 / 汽水音乐这类系统名）
         assert_eq!(
-            compose_display_name("tmpthumb.exe", Some("腾讯视频"), Some("QQLive")),
+            compose_display_name(
+                "cloudmusic.exe",
+                Some("网易云音乐"),
+                Some("NetEase Cloud Music"),
+                None
+            ),
+            "网易云音乐"
+        );
+        // 没有系统名 → 用自身版本信息（新软件不依赖任何预设表）
+        assert_eq!(
+            compose_display_name("tmpthumb.exe", None, Some("腾讯视频"), Some("QQLive")),
             "腾讯视频"
         );
         assert_eq!(
-            compose_display_name("newapp.exe", Some("New App"), Some("Steam")),
+            compose_display_name("newapp.exe", None, Some("New App"), Some("Steam")),
             "New App"
         );
         // 自身无版本信息 → 用宿主产品名
         assert_eq!(
-            compose_display_name("newhelper.exe", None, Some("New App")),
+            compose_display_name("newhelper.exe", None, None, Some("New App")),
             "New App"
         );
         // 都没有 → 映像名去 .exe，绝不退回未知播放器
         assert_eq!(
-            compose_display_name("weird-player.exe", None, None),
+            compose_display_name("weird-player.exe", None, None, None),
             "weird-player"
         );
-        assert_eq!(compose_display_name("", None, None), "未知播放器");
+        assert_eq!(compose_display_name("", None, None, None), "未知播放器");
     }
 
     #[test]
-    fn webview2_prefers_host_app_then_runtime_name() {
+    fn webview2_prefers_host_app_then_shell_then_runtime_name() {
         // 腾讯视频里的 WebView2（带了宿主信息）→ 宿主品牌
         assert_eq!(
             compose_display_name(
                 "msedgewebview2.exe",
+                None,
                 Some("Microsoft Edge WebView2"),
                 Some("腾讯视频")
             ),
@@ -506,17 +596,18 @@ mod tests {
         assert_eq!(
             compose_display_name(
                 "msedgewebview2.exe",
+                None,
                 Some("Microsoft Edge WebView2"),
                 None
             ),
             "Microsoft Edge WebView2"
         );
         assert_eq!(
-            compose_display_name("msedgewebview2.exe", None, Some("腾讯视频")),
+            compose_display_name("msedgewebview2.exe", None, None, Some("腾讯视频")),
             "腾讯视频"
         );
         assert_eq!(
-            compose_display_name("msedgewebview2.exe", None, None),
+            compose_display_name("msedgewebview2.exe", None, None, None),
             "msedgewebview2"
         );
     }
@@ -549,11 +640,15 @@ mod tests {
 
     #[test]
     fn no_table_fallback_only_uses_image_name_without_metadata() {
-        // pid=0 读不到版本信息 / 父进程：只按映像名兜底，证明没有隐藏的对照表
-        assert_eq!(display_name_for_process(0, "tmpthumb.exe"), "tmpthumb");
-        assert_eq!(display_name_for_process(0, "steam.exe"), "steam");
-        assert_eq!(display_name_for_process(0, "qqlive.exe"), "qqlive");
-        assert_eq!(display_name_for_process(0, "CloudMusic.exe"), "cloudmusic");
+        // pid=0 读不到版本信息 / 父进程 / 系统应用目录：只按映像名兜底，证明没有隐藏的对照表
+        assert_eq!(
+            display_name_for_process(0, "zzz-not-installed-player.exe"),
+            "zzz-not-installed-player"
+        );
+        assert_eq!(
+            display_name_for_process(0, "Zzz-Other-Player.EXE"),
+            "zzz-other-player"
+        );
         assert_eq!(display_name_for_process(0, ""), "未知播放器");
         assert_eq!(display_name_for_process(0, "   "), "未知播放器");
     }
