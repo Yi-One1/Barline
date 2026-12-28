@@ -1325,6 +1325,11 @@ struct PollState {
     fallback: Option<FallbackShown>,
     /// 上次 WASAPI 兜底探测时刻（2s 闸；`None` = 下次立刻探测）。
     last_fallback_probe: Option<Instant>,
+    /// 暂停那一刻**已经在出声**的兜底应用映像名（暂停期间不抢焦点——B 方案）。
+    ///
+    /// 它停止出声后清空；之后重新出声才算「新开始播放」，才允许兜底条抢过暂停的
+    /// SMTC 会话。只在显示会话暂停期间有值。
+    fallback_hold: Option<String>,
     /// 用户按下暂停那一刻**已经在播放**的其他 SMTC 会话（AUMID）。
     ///
     /// 「暂停前就在播」不算「新开始播放」：暂停后它们继续响也不抢焦点（保留刚暂停
@@ -1355,6 +1360,7 @@ impl PollState {
             memory: LyricClockMemory::default(),
             fallback: None,
             last_fallback_probe: None,
+            fallback_hold: None,
             suppressed_playing: std::collections::HashSet::new(),
         }
     }
@@ -1482,6 +1488,7 @@ impl PollState {
         self.cover.done = false;
         self.display_session = None;
         self.suppressed_playing.clear();
+        self.fallback_hold = None;
         // ② 复用既有 SessionCleared（UI 侧已会把 playing/lyrics 复位并切成图标态）。
         //    只在「UI 还没被通知过」时发：电平语义，发一次就够。
         if !self.cleared_sent {
@@ -1510,16 +1517,21 @@ impl PollState {
 
     // ------------------------------------------ WASAPI 兜底（PRD P1-08）
 
-    /// 探测一次 WASAPI 兜底（无 SMTC 会话时由 `tick` / `tick_ignored` 调用）。
+    /// 探测一次 WASAPI 兜底（无 SMTC 会话 / 忽略态 / 显示会话暂停时由 `tick` / `tick_ignored` 调用）。
     ///
     /// 2 秒闸；`probe` 注入是为了让状态转移可在无 COM 的单测里跑。只接管
     /// 「唯一在出声的应用」，且必须通过 `MediaIndex::is_filtered`——黑名单 /
     /// 白名单语义与 SMTC 完全一致（白名单模式必须把 qqlive.exe 加进名单）。
+    ///
+    /// `return_to_smtc = true` 表示当前还有一个暂停的 SMTC 会话垫着：兜底停止出声时
+    /// 不发送 `SessionCleared`（由调用方重新发布暂停快照，小组件回到那个暂停会话）；
+    /// `false` 用于没有 SMTC 可显示（无会话 / 忽略态）的路径，兜底结束即图标态。
     fn poll_fallback(
         &mut self,
         sink: &EventSink<AppEvent>,
         now: Instant,
         probe: impl FnOnce() -> Option<ActiveAudioApp>,
+        return_to_smtc: bool,
     ) {
         if !fallback_probe_due(self.last_fallback_probe, now) {
             return;
@@ -1529,15 +1541,23 @@ impl PollState {
             !app.image.trim().is_empty() && !self.index.is_filtered(&app.image, "")
         });
         let Some(app) = chosen else {
+            // 没有在出声的兜底应用：暂停那一刻已在出声的抑制也随之解除（之后再出声算新事件）
+            self.fallback_hold = None;
             if self.fallback.take().is_some() {
                 crate::log_info!("WASAPI 兜底结束：没有可接管的在播音频会话");
-                if !self.cleared_sent {
+                if !return_to_smtc && !self.cleared_sent {
                     sink.send(AppEvent::SessionCleared);
                     self.cleared_sent = true;
                 }
             }
             return;
         };
+        // B 方案：暂停那一刻已经在出声的兜底应用不抢焦点（继续响也不算新开始播放）
+        if self.fallback_hold.as_deref() == Some(app.image.as_str()) {
+            return;
+        }
+        // 新开始出声（或换成另一个应用）→ 抑制解除、正常接管
+        self.fallback_hold = None;
         let app_name = fallback_app_name(&app);
         let same = self.fallback.as_ref().is_some_and(|f| {
             f.pid == app.pid && f.image == app.image && f.app_name == app_name
@@ -1551,8 +1571,9 @@ impl PollState {
             image: app.image.clone(),
             app_name: app_name.clone(),
         });
-        // 兜底不是 SMTC 快照：清掉 last（SMTC 再次出现时从全量重新比较），
+        // 兜底不是 SMTC 快照：先记住暂停的歌的歌词钟，再清掉 last（回到 SMTC 时从全量重新比较），
         // 并标记 UI 已有东西可显示（cleared_sent=false）。
+        self.remember_leaving(None, now);
         self.last = None;
         self.cleared_sent = false;
         if self.last_ignored.take().is_some() {
@@ -1658,6 +1679,7 @@ impl PollState {
         self.display_session = Some(session);
         // 换了显示对象：上一轮暂停留下的「已抑制在播集合」不再适用（B 方案）
         self.suppressed_playing.clear();
+        self.fallback_hold = None;
         // 「当前应用」现在就是这个正在显示的会话 → 清掉托盘/设置页的忽略态，
         // 与 app.rs 的 `state.playing.session` 单一口径对齐（G8-① 约束 5）。
         if self.last_ignored.take().is_some() {
@@ -1673,6 +1695,7 @@ impl PollState {
     fn clear_display_snapshot(&mut self, sink: &EventSink<AppEvent>, now: Instant) -> bool {
         self.display_session = None;
         self.suppressed_playing.clear();
+        self.fallback_hold = None;
         if self.last_ignored.take().is_some() {
             sink.send(AppEvent::IgnoredSession(None));
         }
@@ -1802,7 +1825,7 @@ impl PollState {
         // 忽略态也要定期探 WASAPI 兜底：系统当前 SMTC 会话被白名单/黑名单挡下时，
         // 仍可能有「不报 SMTC、只在出声」的名单内应用（如腾讯视频 / Steam 内置视频）。
         // poll_fallback 自带 2s 闸；命中后由下面的分支保留兜底、不再进入空态。
-        self.poll_fallback(sink, now, active_audio_probe);
+        self.poll_fallback(sink, now, active_audio_probe, false);
         if !(forced || plan.props) {
             return;
         }
@@ -2031,6 +2054,13 @@ impl PollState {
         self.suppressed_playing = suppressed_at_pause(&self.parts.aumid, &candidates);
         // 刚枚举过：1s 闸从现在起算，下一轮复核不会重复枚举
         self.last_session_scan = Some(now);
+        // 暂停这一刻已经在出声的兜底应用：继续响也不抢焦点（B 方案），停止后再响才算新事件
+        self.last_fallback_probe = Some(now);
+        self.fallback_hold = active_audio_probe()
+            .filter(|app| {
+                !app.image.trim().is_empty() && !self.index.is_filtered(&app.image, "")
+            })
+            .map(|app| app.image);
     }
 
     /// 显示会话**正在播放**时，看系统当前会话是否换成了另一个「正常且在播」的会话
@@ -2166,7 +2196,7 @@ impl PollState {
                 // 会话没了 → 丢弃显示快照（先记住歌词钟），由 WASAPI 兜底接管。
                 self.clear_display_snapshot(sink, now);
                 // 没有 SMTC 会话 → 走 WASAPI 兜底（PRD P1-08）：只认唯一在播音频应用。
-                self.poll_fallback(sink, now, active_audio_probe);
+                self.poll_fallback(sink, now, active_audio_probe, false);
                 return;
             }
         };
@@ -2213,6 +2243,7 @@ impl PollState {
         if resumed_playing {
             // 恢复播放：上一轮暂停留下的「已抑制在播集合」作废
             self.suppressed_playing.clear();
+            self.fallback_hold = None;
         }
         if entered_pause {
             // 暂停这一刻：记下已经在播的其它会话（它们不算「新开始播放」，不抢焦点）
@@ -2237,6 +2268,13 @@ impl PollState {
             && self.follow_new_playing_while_paused(mgr, sink, now)
         {
             return self.tick(mgr, sink, now, Plan::full());
+        }
+
+        // 暂停中的正常 SMTC 会话：也按 2s 闸探 WASAPI 兜底——正在出声且名单放行的
+        // 唯一应用压过暂停的 SMTC 会话（问题 1：优先显示真正在播放的播放器）。
+        // 暂停那一刻已经在出声的兜底应用记在 fallback_hold 里，不抢焦点（B 方案）。
+        if self.display_session.is_some() && self.parts.state != PlaybackState::Playing {
+            self.poll_fallback(sink, now, active_audio_probe, true);
         }
 
         // ---- 中层：时间线（时长 + 位置）----
@@ -2352,6 +2390,12 @@ impl PollState {
             if self.rescan_sessions(mgr, sink, now) {
                 return self.tick(mgr, sink, now, Plan::full());
             }
+            return;
+        }
+
+        // 暂停的 SMTC 会话 + 正在显示的 WASAPI 兜底条：暂停快照不得覆盖兜底；
+        // 等兜底结束（poll_fallback 已清掉 fallback）或 SMTC 恢复播放后再发布。
+        if self.fallback.is_some() && self.parts.state != PlaybackState::Playing {
             return;
         }
 
@@ -7121,7 +7165,7 @@ mod wasapi_fallback_tests {
         st.poll_fallback(&sink, t0, || {
             probes.set(probes.get() + 1);
             Some(qqlive())
-        });
+        }, false);
         match rx.try_recv().expect("首次探测必须广播 NowPlaying") {
             AppEvent::NowPlaying(np) => {
                 assert_eq!(np.state, PlaybackState::Fallback);
@@ -7137,21 +7181,21 @@ mod wasapi_fallback_tests {
         // 2s 闸内不再探测
         st.poll_fallback(&sink, at(t0, 1_000), || {
             panic!("2s 闸内不许再次探测 WASAPI");
-        });
+        }, false);
         assert_eq!(probes.get(), 1);
 
         // 到点且同一应用 → 探测了，但不重复广播
-        st.poll_fallback(&sink, at(t0, 2_000), || Some(qqlive()));
+        st.poll_fallback(&sink, at(t0, 2_000), || Some(qqlive()), false);
         assert!(rx.try_recv().is_err(), "同一兜底应用不许重复广播");
 
         // 到点且没有在播音频 → SessionCleared，兜底状态清空
-        st.poll_fallback(&sink, at(t0, 4_000), || None);
+        st.poll_fallback(&sink, at(t0, 4_000), || None, false);
         assert!(matches!(rx.try_recv(), Ok(AppEvent::SessionCleared)));
         assert!(st.fallback.is_none());
         assert!(st.cleared_sent);
 
         // 再下一轮仍没有 → 不重复发 SessionCleared
-        st.poll_fallback(&sink, at(t0, 6_000), || None);
+        st.poll_fallback(&sink, at(t0, 6_000), || None, false);
         assert!(rx.try_recv().is_err());
     }
 
@@ -7162,14 +7206,14 @@ mod wasapi_fallback_tests {
         // 白名单模式：名单里没有 qqlive.exe → 不接管、不发事件
         let (sink, rx) = fake_sink();
         let mut st = fallback_state(whitelist(&["cloudmusic.exe"]));
-        st.poll_fallback(&sink, t0, || Some(qqlive()));
+        st.poll_fallback(&sink, t0, || Some(qqlive()), false);
         assert!(st.fallback.is_none());
         assert!(rx.try_recv().is_err(), "白名单外不许兜底显示");
 
         // 白名单模式：名单里有 qqlive.exe → 接管
         let (sink, rx) = fake_sink();
         let mut st = fallback_state(whitelist(&["qqlive.exe"]));
-        st.poll_fallback(&sink, t0, || Some(qqlive()));
+        st.poll_fallback(&sink, t0, || Some(qqlive()), false);
         assert!(st.fallback.is_some());
         assert!(matches!(rx.try_recv(), Ok(AppEvent::NowPlaying(_))));
 
@@ -7182,7 +7226,7 @@ mod wasapi_fallback_tests {
         });
         let (sink, rx) = fake_sink();
         let mut st = fallback_state(black);
-        st.poll_fallback(&sink, t0, || Some(qqlive()));
+        st.poll_fallback(&sink, t0, || Some(qqlive()), false);
         assert!(st.fallback.is_none());
         assert!(rx.try_recv().is_err(), "黑名单内不许兜底显示");
 
@@ -7193,7 +7237,7 @@ mod wasapi_fallback_tests {
             mode: FilterMode::Blacklist,
             ..Default::default()
         }));
-        st.poll_fallback(&sink, t0, || Some(qqlive()));
+        st.poll_fallback(&sink, t0, || Some(qqlive()), false);
         assert!(st.fallback.is_some());
         assert!(matches!(rx.try_recv(), Ok(AppEvent::NowPlaying(_))));
     }
@@ -7203,7 +7247,7 @@ mod wasapi_fallback_tests {
         let (sink, _rx) = fake_sink();
         let mut st = fallback_state(whitelist(&["qqlive.exe"]));
         let t0 = Instant::now();
-        st.poll_fallback(&sink, t0, || Some(qqlive()));
+        st.poll_fallback(&sink, t0, || Some(qqlive()), false);
         assert!(st.last_fallback_probe.is_some());
         st.reset_for_resume(at(t0, 10));
         assert!(st.last_fallback_probe.is_none(), "Refresh 后必须立刻可重探");
@@ -7221,6 +7265,126 @@ mod wasapi_fallback_tests {
         );
         assert!(src.contains("WASAPI 兜底退出：SMTC 会话已接管"));
         assert!(src.contains("WASAPI 兜底退出：SMTC 会话恢复正常（忽略态重查）"));
+    }
+
+    fn paused_smtc_snapshot(t0: Instant) -> NowPlaying {
+        let track = Track {
+            title: "晴天".to_string(),
+            artist: "周杰伦".to_string(),
+            ..Default::default()
+        };
+        let track_id = fnv1a64(track.key().as_bytes());
+        NowPlaying {
+            track_id,
+            track: Some(track),
+            session: MediaSessionInfo {
+                aumid: "cloudmusic.exe".to_string(),
+                process_name: "cloudmusic.exe".to_string(),
+                app_name: "网易云音乐".to_string(),
+                source: MediaSource::Smtc,
+                ..Default::default()
+            },
+            state: PlaybackState::Paused,
+            position_ms: 42_000,
+            position_at: t0,
+            ..Default::default()
+        }
+    }
+
+    /// 问题 1 核心：暂停的 SMTC 会话（网易云）不再压住在出声的兜底应用（腾讯视频）；
+    /// 兜底结束回到暂停会话时不能发 SessionCleared（tick 会重新发布暂停快照），
+    /// 且兜底接管前要记住暂停会话的歌词钟。
+    #[test]
+    fn paused_smtc_yields_to_audible_fallback_and_returns_without_clearing() {
+        let (sink, rx) = fake_sink();
+        let mut st = fallback_state(whitelist(&["qqlive.exe", "cloudmusic.exe"]));
+        let t0 = Instant::now();
+        st.parts.state = PlaybackState::Paused;
+        let snap = paused_smtc_snapshot(t0);
+        let track_id = snap.track_id;
+        st.last = Some(snap);
+
+        // 腾讯视频新开始出声 → 兜底条接管
+        st.poll_fallback(&sink, t0, || Some(qqlive()), true);
+        match rx.try_recv().expect("应广播兜底 NowPlaying") {
+            AppEvent::NowPlaying(np) => assert_eq!(np.state, PlaybackState::Fallback),
+            other => panic!("期望 Fallback NowPlaying，实际 {other:?}"),
+        }
+        assert!(st.fallback.is_some());
+        assert!(st.last.is_none(), "兜底接管时清掉 SMTC 快照（last）");
+        assert_eq!(
+            st.memory.restore("cloudmusic.exe", track_id, at(t0, 1_000)),
+            Some(RestoredClock {
+                position_ms: 42_000,
+                leave_state: PlaybackState::Paused
+            }),
+            "接管前先记住暂停的 SMTC 歌词钟"
+        );
+
+        // 2s 后腾讯视频停止出声 → 清掉兜底，但不发 SessionCleared
+        st.poll_fallback(&sink, at(t0, 2_000), || None, true);
+        assert!(st.fallback.is_none());
+        assert!(!st.cleared_sent, "回到暂停的 SMTC 会话，不应进入空态");
+        assert!(rx.try_recv().is_err(), "不应发 SessionCleared / 其它事件");
+    }
+
+    /// 问题 2 / B 方案（兜底应用）：暂停那一刻已经在出声的兜底应用继续响也不抢焦点；
+    /// 它停止出声后再重新出声，才算新开始播放、接管显示。
+    #[test]
+    fn pause_hold_blocks_already_audible_fallback_until_it_stops_and_restarts() {
+        let (sink, rx) = fake_sink();
+        let mut st = fallback_state(whitelist(&["qqlive.exe"]));
+        let t0 = Instant::now();
+        st.fallback_hold = Some("qqlive.exe".to_string()); // 模拟 begin_pause_hold 的记录
+
+        st.poll_fallback(&sink, t0, || Some(qqlive()), true);
+        assert!(st.fallback.is_none());
+        assert!(rx.try_recv().is_err(), "暂停前已在出声的兜底应用不抢焦点");
+        assert_eq!(
+            st.fallback_hold.as_deref(),
+            Some("qqlive.exe"),
+            "继续响 → 抑制保持"
+        );
+
+        // 2s 后它停止出声 → 抑制解除
+        st.poll_fallback(&sink, at(t0, 2_000), || None, true);
+        assert!(st.fallback_hold.is_none(), "停止出声后抑制解除");
+        assert!(rx.try_recv().is_err());
+
+        // 再过 2s 重新开始出声 → 算新开始播放，接管显示
+        st.poll_fallback(&sink, at(t0, 4_000), || Some(qqlive()), true);
+        assert!(st.fallback.is_some());
+        assert!(matches!(rx.try_recv(), Ok(AppEvent::NowPlaying(_))));
+    }
+
+    /// 接线锁：暂停的正常 SMTC 会话也要 2s 探兜底；兜底显示期间暂停 SMTC 快照不得
+    /// 覆盖它（发布点提前 return）；恢复播放清掉兜底抑制；暂停时刻记录已在出声的兜底应用。
+    #[test]
+    fn paused_smtc_probes_fallback_and_does_not_let_paused_snapshot_overwrite_it() {
+        const SRC: &str = include_str!("smtc.rs");
+        let start = SRC.find("    fn tick(&mut self").expect("tick 必须存在");
+        let rest = &SRC[start..];
+        let end = rest.find("\n    }\n").map(|i| i + 7).unwrap_or(rest.len());
+        let body = &rest[..end];
+        assert!(
+            body.contains("self.poll_fallback(sink, now, active_audio_probe, true);"),
+            "暂停的正常 SMTC 会话也必须探 WASAPI 兜底（问题 1）"
+        );
+        assert!(
+            body.contains("if self.fallback.is_some() && self.parts.state != PlaybackState::Playing"),
+            "兜底显示期间暂停的 SMTC 快照不得覆盖兜底"
+        );
+        assert!(
+            body.contains("self.fallback_hold = None;"),
+            "恢复播放 / 暂停抑制生命周期必须清 fallback_hold"
+        );
+
+        let bph = &SRC[SRC.find("    fn begin_pause_hold(").expect("begin_pause_hold 必须存在")..];
+        let bph_end = bph.find("\n    }\n").unwrap_or(bph.len());
+        assert!(
+            bph[..bph_end].contains("self.fallback_hold = active_audio_probe()"),
+            "暂停时刻必须记录已经在出声的兜底应用（B 方案）"
+        );
     }
 }
 
@@ -7553,7 +7717,7 @@ mod smtc_identity_tests {
             .unwrap_or(prod.len());
         let ignored = &prod[start..end];
         assert!(
-            ignored.contains("self.poll_fallback(sink, now, active_audio_probe);"),
+            ignored.contains("self.poll_fallback(sink, now, active_audio_probe, false);"),
             "忽略态必须定期探测 WASAPI 兜底，否则白名单里的非 SMTC 应用永远不会显示"
         );
         assert!(

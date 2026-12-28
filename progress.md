@@ -52,14 +52,22 @@
 
 ### 1.1.1 本轮未发布改动（2026-12-28 开始，待验收）
 
-**问题 2：暂停不换台（第 1 组，已完成）**
+**问题 2：暂停不换台（第 1 组，已完成，`fc9a484`）**
 
 - 显示模型从「每轮盲从 `GetCurrentSession()`」改为**显示锁定**：正常会话读通属性后钉住 `display_session`，暂停后系统当前会话漂移（或变空）不再换台 / 清空；播控命令与热键继续打向锁定的会话。
 - 只有另一个普通 SMTC 会话**新开始播放**才切过去；暂停那一刻已经在播放的其它普通会话记入 `suppressed_playing`，继续响也不抢焦点（B 方案，用户 2026-12-28 确认），停过再播才算新事件。
 - 当前显示会话退出 / 被过滤 / 消失时才回退到其它正常会话或清空；黑名单 / 白名单过滤语义不变。
 - 正常播放路径仍**不枚举** `GetSessions()`；暂停态按 1s 闸复核（`scan_gate(filtered, displayed_paused)`），并即时检查系统当前会话是否有新开始播放的会话；`ScanDecision::Release` / `apply_release` 已删除，无正常会话时由 `clear_display_snapshot` 统一清空并记住歌词钟。
-- 测试：`-Task test` **923 passed / 0 failed / 1 ignored**；`-Task clippy` 0 警告（新增显示锁定真值表、抑制集合生命周期、接线锁等测试）。
+
+**问题 1：正在播放优先（第 2 组，已完成）**
+
+- 显示着暂停 / 停止的正常 SMTC 会话时，`tick` 同样按 2s 闸探测 WASAPI 兜底：唯一在出声且名单放行的应用显示兜底条「正在播放 + 应用名」，暂停的 SMTC 快照不再覆盖它（发布点提前 return）。
+- SMTC 恢复播放后立即切回完整信息（兜底让位）；兜底应用停止出声后回到之前暂停的 SMTC 会话（`return_to_smtc=true`，不发 `SessionCleared`，由同一轮重新发布暂停快照），没有暂停会话才回图标态；兜底接管前先记住暂停会话的歌词钟。
+- 两个同时在响时完整的 SMTC 播放器优先于兜底条；B 方案同样适用于兜底：暂停时刻已在出声的兜底应用记入 `fallback_hold`，继续响不抢焦点，停止出声后再出声才算新事件；SMTC 恢复 / 切换会话 / 进入忽略态 / 清空显示时清掉 `fallback_hold`。
+- 测试：`-Task test` **926 passed / 0 failed / 1 ignored**；`-Task clippy` 0 警告（新增显示锁定真值表、抑制集合生命周期、暂停 SMTC 让位兜底与返回、兜底抑制生命周期、接线锁等测试）。
 - 文档：`README.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、本文件已同步。
+
+**待用户验收**：两组均已本地提交；验收通过（回复「没问题」）后再按用户安排做收尾（版本号、CHANGELOG、全量回归、打包 / tag / Release 等）。
 
 ### 1.2 历史版本（详见 CHANGELOG.md 与 GitHub Releases）
 

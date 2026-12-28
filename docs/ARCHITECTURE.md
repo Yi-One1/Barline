@@ -1902,20 +1902,29 @@ sequenceDiagram
 | 会话事件 | `mgr2.RegisterSessionNotification(IAudioSessionNotification impl)` | 需要自己实现 COM 接口（`windows::core::implement`），**本项目改用 2s 轮询**，避免实现 COM 类的复杂度与体积 |
 
 > **设计决策**：WASAPI 兜底**不实现 `IAudioSessionNotification`**（需 `#[implement]` 宏 + 手写 vtable，
-> 增加复杂度与风险），改用 **2 秒轮询**（仅在无 SMTC 会话时启用，此时 CPU 成本可忽略）。
+> 增加复杂度与风险），改用 **2 秒轮询**（无 SMTC 会话 / 忽略态 / 显示会话暂停时启用）。
 > PRD P1-08 要求"2 秒内出现"，轮询周期正好 2s，满足。
 >
 > **实现（2026-12-28）**：`wasapi::unique_active_app()` 枚举默认渲染设备上
 > `AudioSessionState == Active` 且音频峰值 ≥ `AUDIBLE_PEAK`（0.003）的会话（有的播放器暂停时
 > 仍保持 Active 但峰值 0，不算在出声），先经 `appname::host_identity_for` 把助手 / 嵌入式
 > 运行时进程归到宿主（如 `steamwebhelper.exe` → `steam.exe`），再按映像名去重；只有一个
-> 应用在响才返回（多个不同应用同时出声拒绝猜测）。媒体线程在没有 SMTC 会话时**以及忽略态
-> （当前 SMTC 会话被筛选挡下）**都每 2s（`limits::MEDIA_FALLBACK_POLL_MS`）探测一次；命中后
+> 应用在响才返回（多个不同应用同时出声拒绝猜测）。媒体线程在**没有 SMTC 会话时、忽略态
+> （当前 SMTC 会话被筛选挡下）以及显示会话暂停时**都每 2s（`limits::MEDIA_FALLBACK_POLL_MS`）探测一次；命中后
 > 兜底画面保持，不因其它被过滤的 SMTC 会话身份翻转而发 `SessionCleared`；忽略态只有在
 > SMTC 会话恢复为正常会话或兜底本身结束时才让位。候选必须通过 `MediaIndex::is_filtered(process, "")`；
 > 命中则广播 `NowPlaying{ state: Fallback, track: None, session.source: Wasapi, process_id: 音频会话 pid }`
 > （应用名来自 `appname::display_name_for_process`），消失或被名单排除则清空；正常 SMTC
 > 快照成功发布时才清掉兜底。忽略态的 `GetCurrentSession()` 失败分支同样依赖这次探测。
+>
+> **正在播放优先（2026-12-28 问题 1 修复）**：显示着暂停 / 停止的正常 SMTC 会话时，`tick`
+> 仍调用 `poll_fallback(..., return_to_smtc = true)`：唯一在出声且名单放行的兜底应用压过暂停
+> 的 SMTC 会话；`fallback` 存在且 SMTC 未恢复播放时，发布点提前 return，暂停的 SMTC 快照
+> 不得覆盖兜底。兜底接管前先 `remember_leaving()` 记住暂停会话的歌词钟；兜底结束且
+> `return_to_smtc = true` 时不发 `SessionCleared`，由同一轮 `tick` 重新发布暂停快照。B 方案
+> 同样适用于兜底：暂停时刻 `begin_pause_hold` 把已经在出声的兜底应用记入 `fallback_hold`，
+> 它继续响不抢焦点，停止出声后清空、之后再出声才算新事件；SMTC 恢复播放 / 切换会话 /
+> 进入忽略态 / 清空显示时都清掉 `fallback_hold`。
 >
 > **显示锁定与暂停粘性（2026-12-28 问题 2 修复）**：正常会话读通属性后把句柄钉进
 > `display_session`（`tick` 的 `Ok(props)` 分支），`acquire_session` 之后始终读它，不再每轮
