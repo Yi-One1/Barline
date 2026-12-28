@@ -192,6 +192,28 @@ pub(crate) fn unique_active_app() -> Option<ActiveAudioApp> {
     pick_unique_active_app(&active_audio_apps())
 }
 
+/// 默认渲染设备上当前所有正在出声的应用（宿主归并、按 pid 去重）。
+///
+/// 暂停抑制集合用：暂停那一刻可能同时有多个应用在响（如被暂停的播放器尾音 +
+/// 另一个仍在播放的播放器），不能只取「唯一在出声」——需要全部映像名。
+pub(crate) fn audible_apps() -> Vec<ActiveAudioApp> {
+    active_audio_apps()
+}
+
+/// 从一份在出声列表拆出：唯一在出声应用（多个不同映像名 → `None`）与全部映像名
+/// （小写、去重）。`unique` 用于兜底显示，`images` 用于暂停抑制集合。
+pub(crate) fn summarize_audible(apps: &[ActiveAudioApp]) -> (Option<ActiveAudioApp>, Vec<String>) {
+    let unique = pick_unique_active_app(apps);
+    let mut images: Vec<String> = Vec::new();
+    for app in apps {
+        let image = app.image.trim().to_ascii_lowercase();
+        if !image.is_empty() && !images.contains(&image) {
+            images.push(image);
+        }
+    }
+    (unique, images)
+}
+
 /// 一条音频会话所属的应用进程（设置页「检测到的应用」用，覆盖所有活动播放设备）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AudioSessionApp {
@@ -634,6 +656,24 @@ mod tests {
             super::pick_unique_active_app(&[app(10, "qqlive.exe"), app(20, "cloudmusic.exe")]),
             None
         );
+    }
+
+    /// 2026-12-28：暂停抑制集合需要「全部在出声映像名」，即使多个应用同时响
+    /// （unique 为 None）也要把它们都收进列表（小写、去重、忽略空名）。
+    #[test]
+    fn summarize_audible_keeps_all_images_even_when_not_unique() {
+        let app = |pid: u32, image: &str| super::ActiveAudioApp {
+            pid,
+            image: image.to_string(),
+        };
+        let (unique, images) = super::summarize_audible(&[
+            app(10, "QQLive.exe"),
+            app(20, "cloudmusic.exe"),
+            app(21, "QQLive.exe"),
+            app(30, "  "),
+        ]);
+        assert_eq!(unique, None, "两个不同应用同时在响 → 不猜唯一应用");
+        assert_eq!(images, vec!["qqlive.exe", "cloudmusic.exe"]);
     }
 
     /// v2.2.0 最后一层：只有「唯一进程在出声」才允许接管，多个进程同时响必须拒绝。

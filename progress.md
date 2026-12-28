@@ -67,7 +67,19 @@
 - 测试：`-Task test` **926 passed / 0 failed / 1 ignored**；`-Task clippy` 0 警告（新增显示锁定真值表、抑制集合生命周期、暂停 SMTC 让位兜底与返回、兜底抑制生命周期、接线锁等测试）。
 - 文档：`README.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、本文件已同步。
 
-**待用户验收**：两组均已本地提交；验收通过（回复「没问题」）后再按用户安排做收尾（版本号、CHANGELOG、全量回归、打包 / tag / Release 等）。
+**验收修复：兜底误接管与新播放不切换（第 3 组，已完成，待重新验收）**
+
+用户真机验收反馈：① 同时播放汽水音乐 / 网易云并暂停网易云，几秒后切到汽水且没有歌名 / 歌词 / 封面 / 进度、播控不可点；同时播放腾讯视频 / 网易云并暂停网易云，也会几秒后切到腾讯视频。② 网易云在播时直接开始播放汽水，小组件停留在网易云。
+
+根因与修复：
+
+- **暂停时 WASAPI 兜底把有 SMTC 会话的应用（汽水）当成兜底条**：暂停的正常 SMTC 会话也会探兜底，汽水正在出声 → `poll_fallback` 误接管显示成没有元数据 / 播控的极简条。现在 `PollState::smtc_images` 由 1s 全会话复核刷新（非 ignored 候选的进程映像名，小写），`poll_fallback` 排除这些应用——有完整 SMTC 快照的应用绝不走兜底。
+- **暂停抑制集合在多个应用同时出声时失效**：原 `begin_pause_hold` 用 `unique_active_app()` 只取「唯一在出声」应用；暂停瞬间网易云尾音 + 腾讯视频同时在响 → 唯一应用为 None → `fallback_hold=None` → 2s 后腾讯视频被当成新出声抢焦点。现在 `wasapi::audible_apps()` + `summarize_audible()` 返回全部在出声应用映像名，`fallback_hold` 改为集合；每次 2s 探测按当前全部在出声映像名 `retain`，停止出声的应用移除、之后再出声才算新事件。
+- **正在播放时无法感知另一个播放器新开始播放**：旧实现只在暂停 / 过滤时枚举 `GetSessions()`，正在播放时只看 `GetCurrentSession()`；Windows 不会因汽水开始播放而可靠切当前会话 → 一直停在网易云。现在主循环**所有状态**都按 1s 闸（`session_scan_due(last_scan, now)`）调用 `rescan_sessions`；`known_playing` 保存上一次复核时正在播放的普通会话 AUMID 作为基线，`scan_decision` 只要发现不在旧基线里的新在播普通会话（且不是显示自己）就切过去——正在播放时也切换；暂停前已在播的已在基线里，继续响不抢焦点（B 方案），停过再播重新算新事件。删除 `scan_gate` 与 `follow_new_playing*`（不再依赖 `GetCurrentSession()` 猜新播放），`suppressed_at_pause` / `prune_suppressed` 由 `playing_normal_aumids` 基线取代。
+- 测试：`-Task test` **928 passed / 0 failed / 1 ignored**（929 个，1 个 lrclib 联网 ignored）；`-Task clippy` 0 警告（新增 / 改写：基线新播放真值表、兜底排除有 SMTC 会话应用、`fallback_hold` 全量在出声集合与移除、`summarize_audible`、1s 全面复核接线锁等）。
+- 文档：`README.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、本文件已同步。
+
+**待用户验收**：三组均已本地提交；验收通过（回复「没问题」）后再按用户安排做收尾（版本号、CHANGELOG、全量回归、打包 / tag / Release 等）。
 
 ### 1.2 历史版本（详见 CHANGELOG.md 与 GitHub Releases）
 
@@ -119,7 +131,7 @@ v2.6.1 及更早的资产与 SHA-256 记录见 GitHub Releases 对应页面与 C
 5. **位置锚点 `position_at`**：本轮读了时间线 → 用读取时刻；没读但 `track_id` 变了 → 用检测时刻；其余 → 沿用上一份锚点。绝不退回陈旧 `timeline_at`。
 6. **歌词钟连续性**：`timeline_at` 只表示「`parts.position_ms` 是什么时候采到的」；写位置必同写时刻、不写位置不许刷时刻；`LyricClockMemory` 按 `(aumid, track_id)` 记忆（TTL 30min / CAP 16）。
 7. **歌词层序与落盘**：`lyrics.local_first` 默认 false；`false → [Mem, Disk, Local]`、`true → [Local, Mem, Disk]`；目录顺序 = `lyrics.dirs` 数组顺序；`locate::search_dirs` 严格按序，不隐式追加；落盘只认 `kind = download`。
-8. **媒体筛选**：判定三级回退「缓存 → 运行时真实进程名 → AUMID 末段」（**无静态对照表**，2026-12-28 已删除 `player_map.rs`）；枚举只许「进入分区」+「手点刷新」；`media.mode = Blacklist | Whitelist`，黑名单空表放行全部、白名单空表一个都不接管；空 AUMID 会话在枚举列表显示为一行合并的灰态行（`playable=false`）；检测列表 = 所有活动播放设备音频会话（只收正在出声 / 本次运行发过声的应用）∪ 系统媒体会话，按真实进程去重为一软件一行（嵌入式运行时 / 助手进程归并宿主不单列，幽灵会话不单列），应用名取 Windows 开始菜单应用目录本地化名 → exe 版本信息 → 宿主 → 映像名；忽略态（当前 SMTC 会话被筛选挡下）也必须每 2s 继续探 WASAPI 兜底，兜底显示期间不得被被过滤会话的空态擦掉；**显示锁定**（2026-12-28 问题 2）：正常会话读通属性后钉住 `display_session`，暂停不因 `GetCurrentSession()` 漂移换台，只有普通会话**新开始播放**（暂停前已在播的进入 `suppressed_playing`，停过再播才算）或当前会话消失 / 被过滤才切换；正在播放的正常路径仍不枚举 `GetSessions()`（`scan_gate(false,false)=false`），暂停 / 过滤态按 1s 闸复核。
+8. **媒体筛选**：判定三级回退「缓存 → 运行时真实进程名 → AUMID 末段」（**无静态对照表**，2026-12-28 已删除 `player_map.rs`）；枚举只许「进入分区」+「手点刷新」；`media.mode = Blacklist | Whitelist`，黑名单空表放行全部、白名单空表一个都不接管；空 AUMID 会话在枚举列表显示为一行合并的灰态行（`playable=false`）；检测列表 = 所有活动播放设备音频会话（只收正在出声 / 本次运行发过声的应用）∪ 系统媒体会话，按真实进程去重为一软件一行（嵌入式运行时 / 助手进程归并宿主不单列，幽灵会话不单列），应用名取 Windows 开始菜单应用目录本地化名 → exe 版本信息 → 宿主 → 映像名；忽略态（当前 SMTC 会话被筛选挡下）也必须每 2s 继续探 WASAPI 兜底，兜底显示期间不得被被过滤会话的空态擦掉；**显示锁定**（2026-12-28 问题 2）：正常会话读通属性后钉住 `display_session`，暂停不因 `GetCurrentSession()` 漂移换台，只有普通会话**新开始播放**（上一次 1s 全会话复核时在播的普通会话记入 `known_playing` 基线，暂停前已在播的继续响不算；停过再播重新算新事件）或当前会话消失 / 被过滤才切换；每 1 秒做一次全会话复核（`GetSessions()`，正在播放 / 暂停 / 过滤态都跑，旧「正在播放不枚举」红线取消）以及时发现新开始播放的播放器。WASAPI 兜底排除有正常 SMTC 会话的应用（`smtc_images`），暂停抑制集合记录暂停那一刻**全部**在出声的兜底应用（`fallback_hold` 集合），停止出声后移除、之后再出声才算新事件。
 9. **当前播放器识别**：四级回退（名单/进程名 → 窗口 AUMID → 全进程 AUMID / 会话标识 → 唯一出声）；第四级必须「SMTC 播放中 + 唯一进程出声」，多进程同时出声拒绝猜测。AUMID → 真实进程的通用关联见 `media/shellapps.rs`（系统应用目录 / 快捷方式目标 exe）与 `media/appname.rs`（运行时显示名）；无任何静态对照表。
 10. **窗口宿主**：默认挂成 `Shell_TrayWnd` 的 `WS_CHILD` 子窗口；`BARLINE_WIDGET_HOST=popup` 回退旧顶层窗口；Explorer 重启靠 1s 心跳自愈；单实例互斥体 `Local\Barline.SingleInstance.v1`。
 11. **自动更新安全**：只接受本仓库 Release 资产、文件名精确匹配、版本必须更高；校验优先 digest，缺失才回退 `.sha256`；校验失败删半成品并拒绝执行。
