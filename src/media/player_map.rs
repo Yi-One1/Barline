@@ -25,7 +25,7 @@ pub const UNKNOWN: PlayerInfo = PlayerInfo {
     process_name: "",
 };
 
-/// 静态映射表（25 条，覆盖国内主流 + 国际主流 + 浏览器）。
+/// 静态映射表（27 条，覆盖国内主流 + 国际主流 + 浏览器）。
 ///
 /// 字段顺序：`(aumid 关键字, 进程名关键字, PlayerInfo)`
 pub const TABLE: &[(&str, &str, PlayerInfo)] = &[
@@ -51,6 +51,16 @@ pub const TABLE: &[(&str, &str, PlayerInfo)] = &[
         PlayerInfo {
             display_name: "QQ 音乐",
             process_name: "qqmusic.exe",
+        },
+    ),
+    (
+        // 2026-12-28（腾讯视频）：客户端进程名是 QQLive.exe，主播放不报 SMTC，
+        // 走 WASAPI 兜底时靠进程名查这张表拿品牌名（实测）。
+        "qqlive",
+        "qqlive.exe",
+        PlayerInfo {
+            display_name: "腾讯视频",
+            process_name: "qqlive.exe",
         },
     ),
     (
@@ -175,6 +185,19 @@ pub const TABLE: &[(&str, &str, PlayerInfo)] = &[
         PlayerInfo {
             display_name: "电影和电视",
             process_name: "video.ui.exe",
+        },
+    ),
+    (
+        // 2026-12-28（腾讯视频实测）：WebView2 子进程的 AUMID/进程名就是
+        // msedgewebview2.exe，它不是 Edge 浏览器，却会被下面的 "msedge" 子串
+        // 命中而误报成 Edge（腾讯视频客户端内置网页的广告片段就是这种会话）。
+        // 必须排在 Edge 条目之前拦下：显示名记「未知播放器」，进程身份保留
+        // 真实的 msedgewebview2.exe，筛选 / 黑名单仍可按它匹配。
+        "msedgewebview2",
+        "msedgewebview2.exe",
+        PlayerInfo {
+            display_name: "未知播放器",
+            process_name: "msedgewebview2.exe",
         },
     ),
     (
@@ -371,6 +394,48 @@ mod tests {
             "lx-music-desktop.exe",
             "",
             "cn.toside.music.desktop"
+        ));
+    }
+
+    /// 2026-12-28（腾讯视频）：QQLive.exe → 腾讯视频。
+    #[test]
+    fn resolves_tencent_video_qqlive() {
+        let p = resolve("QQLive.exe");
+        assert_eq!(p.display_name, "腾讯视频");
+        assert_eq!(p.process_name, "qqlive.exe");
+        assert_eq!(resolve("qqlive").display_name, "腾讯视频");
+        assert_eq!(resolve_by_process("QQLive.exe").display_name, "腾讯视频");
+        assert_eq!(display_name_for_process("qqlive.exe"), Some("腾讯视频"));
+        assert_eq!(
+            display_names().get("qqlive.exe").map(String::as_str),
+            Some("腾讯视频")
+        );
+    }
+
+    /// 2026-12-28：msedgewebview2.exe 是嵌入的 WebView2 子进程，不该被 "msedge"
+    /// 子串命中成 Edge；Edge 本身与音量匹配链路不受影响。
+    #[test]
+    fn msedgewebview2_is_not_misidentified_as_edge() {
+        let p = resolve("msedgewebview2.exe");
+        assert_ne!(p.display_name, "Edge");
+        assert_eq!(p.display_name, UNKNOWN.display_name);
+        assert_eq!(p.process_name, "msedgewebview2.exe");
+        assert_eq!(
+            resolve_by_process("msedgewebview2.exe").display_name,
+            UNKNOWN.display_name
+        );
+        assert_eq!(
+            display_name_for_process("msedgewebview2.exe"),
+            Some(UNKNOWN.display_name)
+        );
+        // Edge 浏览器本体不受影响
+        assert_eq!(resolve("MSEdge").display_name, "Edge");
+        assert_eq!(resolve("msedge.exe").display_name, "Edge");
+        // 音频会话侧仍需按原始 AUMID 认得出这个进程
+        assert!(crate::media::session_matches(
+            "msedgewebview2.exe",
+            "",
+            "msedgewebview2.exe"
         ));
     }
 
