@@ -1773,7 +1773,7 @@ mod tests {
         let body: String = INDEX_HTML[fstart..].chars().take(2500).collect();
         assert!(
             body.contains("state.mediaNames"),
-            "列表必须读 state.mediaNames（Rust 从 player_map 静态表下发）"
+            "列表必须读 state.mediaNames（Rust 运行时解析下发）"
         );
         assert!(
             body.contains("names[entry] || entry"),

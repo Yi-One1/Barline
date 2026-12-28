@@ -610,7 +610,7 @@ pub struct MediaConfig {
     pub app_names: std::collections::BTreeMap<String, String>,
     /// 名单条目**别名**（v2.2.0）：`进程名（小写、含 .exe） → 用户自定义显示名`。
     ///
-    /// **只影响显示**，绝不参与筛选判定；空表 = 全部用静态表品牌名 / 进程名。
+    /// **只影响显示**，绝不参与筛选判定；空表 = 全部用运行时解析的应用名 / 进程名。
     /// 与 `blacklist`/`whitelist` 解耦：同一应用在两份名单里共用同一个别名。
     /// `Config::load` 会做归一化（非法键/值丢弃、超长截断到上限、满时淘汰字典序最小键）。
     pub aliases: std::collections::BTreeMap<String, String>,

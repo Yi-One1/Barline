@@ -1896,7 +1896,7 @@ function renderFilterList() {
     return;
   }
   const removePath = white ? "media.whitelist_remove" : "media.blacklist_remove";
-  /* v1.21.0（G1）：名单行显示品牌名（`mediaNames` 由 Rust 从 player_map 静态表下发），
+  /* v1.21.0（G1）：名单行显示应用名（`mediaNames` 由 Rust 运行时解析下发，无静态表），
      真实进程名放进行悬停提示；表里没有的进程原样显示用户填的名字，
      绝不替换成「未知应用」——否则用户认不出自己加的是哪一条。 */
   const names = (state && state.mediaNames) || {};

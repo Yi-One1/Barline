@@ -18,7 +18,6 @@ use std::sync::{Arc, Mutex};
 
 use crate::config::defaults::limits;
 use crate::config::{FilterMode, MediaConfig};
-use crate::media::player_map;
 
 // ---------------------------------------------------------------- 错误与身份
 
@@ -38,8 +37,8 @@ pub enum NormError {
 pub enum IdentitySource {
     /// ① 缓存（实测真实名；来自 `config.media.app_names` 的同源只读副本）
     Cache,
-    /// ② player_map 静态表
-    Table,
+    /// ② 运行时确认的真实进程名（appname / 音频会话 / AUMID 反查得到）
+    Process,
     /// ③ AUMID 末段兜底（可能是猜的）
     AumidSegment,
     /// ④ 无法解析（永不可命中）
@@ -222,8 +221,7 @@ pub fn normalize_aliases(raw: &BTreeMap<String, String>) -> BTreeMap<String, Str
 ///
 /// 返回「真的有新增/变化」——调用方据此决定要不要落盘（`SaveConfig`）。
 ///
-/// 写入缓存那一刻若发现静态表与实测不符，打一条 `WARN`
-/// （"表该更新了"的唯一发现途径，成本为零：只在学新名字时打一次）。
+/// 写入缓存时记录「AUMID → 真实进程名」的实测事实（不再与任何静态表比对）。
 pub fn merge_learned(
     cache: &mut BTreeMap<String, String>,
     learned: &[(String, String)],
@@ -235,10 +233,6 @@ pub fn merge_learned(
         };
         if cache.get(&k) == Some(&v) {
             continue; // 已知且一致 → 无变化
-        }
-        let table = player_map::resolve(&k).process_name;
-        if !table.is_empty() && table != v {
-            crate::log_warn!("静态表与实测不符：aumid={k} 表={table} 实测={v}（缓存以实测为准）");
         }
         if !cache.contains_key(&k) && cache.len() >= limits::APP_NAME_CACHE_MAX {
             // 满 64 → 删字典序最小键（确定性 + 自愈：被淘汰条目下次枚举重新学到）
@@ -258,23 +252,24 @@ pub fn merge_learned(
 
 /// **身份解析的唯一实现**（三级回退，ARCH-G7 §3.2）。纯内存，无任何跨进程调用。
 ///
-/// 顺序即优先级：① 内存缓存命中 → ② 静态表命中 → ③ AUMID 末段兜底（可能是猜的）
+/// 顺序即优先级：① AUMID 缓存命中 → ② 运行时给出的真实进程名（来自 appname /
+/// 音频会话 / AUMID 反查，没有静态对照表）→ ③ AUMID 末段兜底（可能是猜的）
 /// → ④ 全空（永不可命中）。
 pub fn identity(
     cache: &BTreeMap<String, String>,
     process_name: &str,
     aumid: &str,
 ) -> Identity {
-    // ① 缓存：本次会话内实测的真实名，最高优先（与静态表冲突时以实测为准）
+    // ① 缓存：本次会话内实测的真实名，最高优先（与运行时新解析冲突时以缓存为准）
     if let Some(a) = normalize_aumid(aumid) {
         if let Some(name) = cache.get(&a) {
             return Identity { key: name.clone(), source: IdentitySource::Cache };
         }
     }
-    // ② 静态表：player_map 的权威值
+    // ② 真实进程名（运行时解析结果；不是猜测）
     let p = process_name.trim().to_ascii_lowercase();
     if !p.is_empty() {
-        return Identity { key: with_exe(&p), source: IdentitySource::Table };
+        return Identity { key: with_exe(&p), source: IdentitySource::Process };
     }
     // ③ AUMID 末段：可能是猜的（`!` `|` `\` `/` 之后）
     let seg = with_exe(aumid_last_segment(aumid).trim().to_ascii_lowercase().as_str());
@@ -418,10 +413,9 @@ impl MediaIndex {
         merge_learned(&mut cache, learned);
     }
 
-    /// 缓存里是否存在这个真实名（`KeyRecognition::Verified` 的判据之一）。
-    /// 同时查静态表——判据：`index.knows_process(key)` **或**
-    /// `player_map::TABLE` 任一条 `process_name` 的主干等于该键的主干。
-    /// 纯内存，UI 线程可直接算；**不查运行时 AUMID**（那要跨进程）。
+    /// 这个进程名是否在本机出现过（`KeyRecognition::Verified` 的判据）：
+    /// ① `app_names` 缓存值里有它；② 运行时显示名缓存里有它；③ 当前确有同名进程在跑。
+    /// 纯内存判断（最多一次进程快照），**不查任何静态表**。
     pub fn knows_process(&self, key: &str) -> bool {
         let want = stem_of(key);
         if want.is_empty() {
@@ -436,9 +430,7 @@ impl MediaIndex {
         {
             return true;
         }
-        player_map::TABLE
-            .iter()
-            .any(|(_, _, info)| stem_of(info.process_name) == want)
+        crate::media::appname::is_known_process_name(key)
     }
 }
 
@@ -646,9 +638,12 @@ mod tests {
         let id = identity(&cache, "", "Publisher.App_hash!AppId");
         assert_eq!(id, Identity { key: "real.exe".into(), source: IdentitySource::Cache });
 
-        // ② 静态表（process_name 非空、aumid 不在缓存）
+        // ② 运行时真实进程名（process_name 非空、aumid 不在缓存）
         let id = identity(&cache, "CloudMusic.exe", "whatever");
-        assert_eq!(id, Identity { key: "cloudmusic.exe".into(), source: IdentitySource::Table });
+        assert_eq!(
+            id,
+            Identity { key: "cloudmusic.exe".into(), source: IdentitySource::Process }
+        );
 
         // ③ AUMID 末段（两者都查不到）
         let id = identity(&cache, "", "SomeVendor.Player_abc!MainExe");
@@ -662,32 +657,14 @@ mod tests {
         assert_eq!(id.source, IdentitySource::None, "末段为空 → 全空");
     }
 
-    /// d：缓存优先于表——同 AUMID 两处都有且不一致 → 返回 Cache 的值。
+    /// d：缓存优先于运行时进程名——同 AUMID 两处都有且不一致 → 返回 Cache 的值。
     #[test]
-    fn identity_cache_beats_table() {
+    fn identity_cache_beats_process_name() {
         let mut cache = BTreeMap::new();
-        // player_map 表内条目：AUMID 含 "msedge" → 表给 msedge.exe；缓存给实测值
         cache.insert("msedge".to_string(), "msedge_real.exe".to_string());
         let id = identity(&cache, "msedge.exe", "MSEdge");
         assert_eq!(id.source, IdentitySource::Cache);
         assert_eq!(id.key, "msedge_real.exe", "冲突时以实测缓存为准");
-    }
-
-    /// g：`player_map::TABLE` 每条 `process_name` 都能被 identity() 的非 None
-    /// 路径解析（表覆盖护栏；R6 的守门测试）。
-    #[test]
-    fn player_map_table_all_resolvable_via_table_tier() {
-        let cache = BTreeMap::new();
-        for (_, _, info) in player_map::TABLE {
-            let id = identity(&cache, info.process_name, "");
-            assert_eq!(
-                id.source,
-                IdentitySource::Table,
-                "表内进程名 {} 必须走 Table 级",
-                info.process_name
-            );
-            assert_eq!(id.key, info.process_name);
-        }
     }
 
     // ---------------------------------------------- matches_entry
@@ -758,7 +735,7 @@ mod tests {
 
     // ---------------------------------------------- MediaIndex
 
-    /// index.matches 三级路径（缓存 / 表 / 末段各一条）。
+    /// index.matches 三级路径（缓存 / 运行时真实进程名 / 末段各一条），无静态表。
     #[test]
     fn media_index_matches_three_tiers() {
         // ① 缓存级：aumid 在缓存 → real.exe → 命中
@@ -770,8 +747,7 @@ mod tests {
         assert!(idx.is_filtered("", "Publisher.App!ID"));
         assert!(!idx.is_filtered("", "Other.App!ID"));
 
-        // ② 表级：网易云在静态表（真实调用路径里 process_name 来自 player_map::resolve）
-        let resolved = player_map::resolve("NeteaseCloudMusic!App");
+        // ② 运行时真实进程名：process_name 来自 appname/反查，主干命中
         let cfg = MediaConfig {
             enabled: true,
             blacklist: vec!["cloudmusic".into()],
@@ -779,14 +755,13 @@ mod tests {
         };
         let idx = MediaIndex::new(&cfg);
         assert!(
-            idx.is_filtered(resolved.process_name, "NeteaseCloudMusic!App"),
-            "表级：player_map 给出 cloudmusic.exe → 主干命中"
+            idx.is_filtered("cloudmusic.exe", "NeteaseCloudMusic!App"),
+            "真实进程名 cloudmusic.exe → 主干命中"
         );
-        // 表外应用：player_map 返回空 process_name → 只剩 AUMID 末段 "app"，
-        // 与黑名单 "cloudmusic" 主干不等 → 不命中
+        // 没有进程名、且 AUMID 末段 "app" 与黑名单主干不等 → 不命中
         assert!(!idx.is_filtered("", "UnknownPlayer!App"));
 
-        // ③ 末段级：表外 win32，AUMID 就是 exe 名
+        // ③ 末段级：AUMID 就是 exe 名
         let cfg = MediaConfig {
             enabled: true,
             blacklist: vec!["foo.exe".into()],
@@ -1093,13 +1068,15 @@ mod tests {
 
     // ---------------------------------------------- knows_process
 
-    /// `KeyRecognition` 判据：表内 → Verified；缓存值命中 → Verified；否则 Unverified。
+    /// `KeyRecognition` 判据：缓存值命中 / 运行中出现过同名进程 → Verified；否则 Unverified。
+    /// 不再有静态对照表可依赖。
     #[test]
-    fn knows_process_uses_cache_and_table() {
+    fn knows_process_uses_cache_and_runtime_evidence() {
         let idx = MediaIndex::new(&MediaConfig::default());
-        assert!(idx.knows_process("CloudMusic"), "player_map 表内 → Verified");
-        assert!(idx.knows_process("cloudmusic.exe"));
-        assert!(!idx.knows_process("zzz-never-seen.exe"), "两处都查不到 → Unverified");
+        assert!(
+            !idx.knows_process("zzz-never-seen.exe"),
+            "没缓存、没同名进程 → Unverified"
+        );
         assert!(!idx.knows_process(""), "空键恒 Unverified");
 
         let mut cfg = MediaConfig::default();
@@ -1108,6 +1085,11 @@ mod tests {
         assert!(idx.knows_process("seen"), "缓存值命中 → Verified");
         assert!(idx.knows_process("seen.exe"));
         assert!(!idx.knows_process("other"));
+
+        // 内存显示名缓存里解析过的映像名也算已知（运行时解析结果）
+        let name = crate::media::appname::display_name_for_process(0, "knowntest.exe");
+        assert_eq!(name, "knowntest");
+        assert!(idx.knows_process("knowntest.exe"));
     }
 
     // ---------------------------------------------- AUMID 末段 / with_exe

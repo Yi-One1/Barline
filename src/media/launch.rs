@@ -220,7 +220,7 @@ fn resolve_pids(session: &MediaSessionInfo) -> Vec<u32> {
 /// 枚举音频会话，返回与进程名 / AUMID 匹配的**全部** PID。
 ///
 /// 这是 T09 指定的主路径：`IAudioSessionControl2::GetProcessId`。
-/// v1.1.15：改用 [`crate::media::session_matches`]（含 player_map 反查），
+/// v1.1.15：改用 [`crate::media::session_matches`]（原始进程名 / AUMID 双向匹配），
 /// 并收集全部命中——浏览器/多进程播放器的音频会话不止一个。
 fn pids_from_audio_sessions(want_process: &str, want_aumid: &str) -> Vec<u32> {
     let mut out = Vec::new();

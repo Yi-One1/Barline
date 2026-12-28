@@ -429,8 +429,8 @@ debug     = 1            # 行号级调试信息，不进 release
     │   ├── wasapi.rs                 # 会话枚举兜底 + 系统/应用音量 + peak 门控
     │   ├── cover.rs                  # SMTC 缩略图 → BGRA + 主色提取
     │   ├── launch.rs                 # 点击封面：激活播放器窗口
-    │   ├── player_map.rs             # AUMID / 进程名 → 播放器信息映射表（快路径）
-    │   └── appid.rs                  # 未知播放器：窗口 AUMID → 进程映像名（v2.2.0）
+    │   ├── appname.rs               # 运行时显示名解析（exe 版本信息 / 父进程宿主 / 映像名，无静态表）
+    │   └── appid.rs                  # AUMID → (pid, 进程映像名) 运行时反查（v2.2.0 / 2026-12-28）
     │
     ├── taskbar/
     │   ├── mod.rs                    # TaskbarService 门面
@@ -498,7 +498,8 @@ debug     = 1            # 行号级调试信息，不进 release
 | `media/wasapi.rs` | 会话枚举、`GetProcessId` → 进程名、peak 门控、系统/应用音量设置 | 300 |
 | `media/cover.rs` | `IRandomAccessStreamReference::OpenReadAsync().join()` → `DataReader` → `Vec<u8>` → WIC 缩放解码 → BGRA + 主色 | 240 |
 | `media/launch.rs` | AUMID/进程名 → 枚举顶层窗口（`EnumWindows` + `GetWindowThreadProcessId`）→ `ShowWindow(SW_RESTORE)` + `SetForegroundWindow`；失败 → Bing | 200 |
-| `media/player_map.rs` | 静态映射表（AUMID、进程名、显示名、回退 URL） | 120 |
+| `media/appname.rs` | 运行时显示名解析：通用容器宿主 → exe 版本资源 `ProductName`/`FileDescription` → 父进程宿主 → 映像名；`(pid,image)` 缓存 300s；`mediaNames` 动态生成 | 330 |
+| `media/appid.rs` | AUMID → `(pid, 映像名)`：窗口属性 `PKEY_AppUserModel.ID` + 进程 AUMID 扫描，30s 缓存 | 270 |
 | `taskbar/geometry.rs` | 纯函数 `probe() -> Option<TaskbarGeometry>`（含四方位、自动隐藏、DPI、多屏） | 260 |
 | `taskbar/host.rs` | 窗口类注册、`CreateWindowExW`、`UpdateLayeredWindow` 呈现、定位、显隐、z-order 维持 | 320 |
 | `taskbar/watcher.rs` | `SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE)` + `SetTimer(500ms)` + `TaskbarCreated` 处理 | 220 |
@@ -751,7 +752,7 @@ impl Track {
 pub struct MediaSessionInfo {
     /// SMTC 的 SourceAppUserModelId，例如 "CloudMusic.exe"
     pub aumid: String,
-    /// 由 player_map 解析出的显示名，例如 "网易云音乐"
+    /// 运行时解析出的应用显示名（appname：exe 版本信息 / 父进程宿主 / 映像名）
     pub app_name: String,
     /// 进程 id（WASAPI 兜底时必填；SMTC 时由 aumid 反查，可能为 0）
     pub process_id: u32,
@@ -1879,7 +1880,7 @@ sequenceDiagram
 | 能力探测 | `playback_info.Controls()?` → `IsPlayPauseToggleEnabled()` / `IsNextEnabled()` / `IsPreviousEnabled()` / `IsShuffleEnabled()` / `IsRepeatEnabled()` | 用于置灰按钮（PRD P1-04） |
 | 随机/循环 | `playback_info.IsShuffleActive() -> Result<IReference<bool>>`；`AutoRepeatMode() -> Result<IReference<MediaPlaybackAutoRepeatMode>>`；`MediaPlaybackAutoRepeatMode::{None, Track, List}` | `IReference` 用 `Value()?` 取值 |
 | 播控 | `session.TryPlayAsync()` / `TryPauseAsync()` / `TryTogglePlayPauseAsync()` / `TrySkipNextAsync()` / `TrySkipPreviousAsync()` / `TryChangePlaybackPositionAsync(position: i64 /*100ns*/) -> Result<IAsyncOperation<bool>>` | 全部 `.join()`，返回 `bool` 表示播放器是否接受 |
-| 来源 AUMID | `session.SourceAppUserModelId() -> Result<HSTRING>` | 用于 player_map |
+| 来源 AUMID | `session.SourceAppUserModelId() -> Result<HSTRING>` | 用于运行时身份解析（`appid` 反查进程 + `appname` 显示名） |
 | 封面流 | `props.Thumbnail()?.OpenReadAsync()?.join()?` → `IRandomAccessStreamWithContentType` → `DataReader::CreateDataReader(&stream)?` → `reader.LoadAsync(size)?.join()` → `reader.ReadBytes(&mut buf)` | 见 §9.7 |
 
 ### 9.5 WASAPI
@@ -1908,62 +1909,66 @@ sequenceDiagram
 > 每 2s（`limits::MEDIA_FALLBACK_POLL_MS`）探测一次，候选必须通过
 > `MediaIndex::is_filtered(process, "")`；命中则广播 `NowPlaying{ state: Fallback,
 > track: None, session.source: Wasapi, process_id: 音频会话 pid }`（应用名来自
-> `player_map::display_name_for_process`，命中不到用映像名），消失或被名单排除则广播
+> `appname::display_name_for_process`，命中不到用映像名），消失或被名单排除则广播
 > `SessionCleared`。SMTC 会话一出现，兜底立即让位。忽略态的 `GetCurrentSession()` 失败
 > 分支也调用同一探测，避免白名单拦下一条 SMTC 会话后永远挡住兜底。
 >
-> **名字表误认（2026-12-28）**：`msedgewebview2.exe` 是嵌入的 WebView2 子进程，
-> 不是 Edge 浏览器；`player_map` 必须先于 `msedge` 子串条目把它拦下（显示「未知播放器」，
-> 进程身份保留 `msedgewebview2.exe`），否则会被误报成 Edge。`qqlive.exe` 登记为
-> 「腾讯视频」——腾讯视频客户端主播放不报 SMTC（日志实证），是兜底的主要受益者。
+> **WebView2 误认（2026-12-28）**：`msedgewebview2.exe` 是嵌入的 WebView2 子进程，
+> 不是 Edge 浏览器。删除静态表后它靠自身版本信息显示「Microsoft Edge WebView2」；
+> 若能沿父进程链找到宿主（如腾讯视频），则显示宿主名。与旧静态表下的 `msedge`
+> 字符串包含匹配彻底无关。
 >
 > **检测列表补全（2026-12-28）**：`enumerate_apps` 复用同一次 WASAPI 音频会话遍历，
 > 通过 `audio_only_entry` / `append_audio_only_apps` 把「没有 SMTC 会话、只在音频会话
 > 里出现」的应用补到「检测到的应用」末尾（身份为真实映像名，`resolved = true`、
 > `source = "audio"`）；与已有 SMTC 条目同进程或 `session_matches` 能对上 SMTC AUMID
 > 的跳过，同一映像名多进程只留一行，新条目按进程名排序。白名单用户据此把
-> `qqlive.exe` 加入名单后，WASAPI 兜底才会接管腾讯视频。
+> `TMPThumb.exe` 加入名单后，WASAPI 兜底才会接管腾讯视频。
 >
-> **显示名解析 `media/appname.rs`（2026-12-28 验收修正）**：腾讯视频主播放的音频会话
-> 实际在子进程 `TMPThumb.exe`（`QQLive.exe` 的版本子目录内，产品名即「腾讯视频」），
-> 不在 `QQLive.exe`；因此显示名不能只靠静态表。`appname::display_name_for_process(pid, image)`
-> 的解析顺序：① 静态品牌表（新增 `tmpthumb.exe` / `tmpthumbhd.exe` → 腾讯视频、
-> `steam.exe` / `steamwebhelper.exe` → Steam；`msedgewebview2.exe` 改为真实产品名
-> 「Microsoft Edge WebView2」）；② 通用运行时容器（`msedgewebview2.exe`）先沿父进程链
-> 找宿主（腾讯视频里的 WebView2 → 腾讯视频；链上跳过同名进程，遇 `explorer.exe` 等
-> 壳 / 系统进程即停）；③ exe 版本资源 `ProductName` → `FileDescription`（过滤
-> 「Operating System」等系统通用模板，新增 `Win32_Storage_FileSystem` feature）；
-> ④ 父进程链宿主（静态品牌或宿主版本信息）；⑤ 映像名去掉 `.exe` 兜底，不再退回
-> 「未知播放器」。结果按 `(pid, image)` 缓存 300s。WASAPI 兜底应用名与检测列表
-> `audio-only` 行都走它；SMTC 未知 AUMID 在 `media_app_entry` 里按身份键找到真实进程
-> 时也走它。
->
-> **SMTC 通用运行时识别（2026-12-28 第二轮）**：静态品牌表 `player_map` 只作可选覆盖，
-> 不再是识别前提。`resolve_smtc_identity(aumid)` 被 `tick` / `tick_ignored` /
-> `collect_candidates` / `switch_display_session` / `media_app_entry` 共用，顺序：
-> ① 静态品牌命中（直接用表内品牌与规范进程名）→ ② `appid::process_entry_for_aumid`
-> （窗口属性 `PKEY_AppUserModel.ID` / 进程 AUMID 扫描，30s 缓存，现在返回 `(pid, 映像名)`）
-> → ③ AUMID 本身以 `.exe` 结尾时按映像名找进程（`appname::find_pid_by_image`）→
-> ④ `appname::display_name_for_process(pid, image)`（父进程宿主 / exe 版本信息 / 映像名）
-> → ⑤ 仅剩 AUMID 时取末段（去掉 `.exe`）作展示名；只有空 AUMID 才回退「未知播放器」。
-> 解析出的 `parts.process_name` 是真实进程映像名，所以新软件的音量、筛选身份与检测
-> 列表加入都能直接对上，不需要事先登记到任何表。只有静态表命中才完全不碰运行时探测。
+> **显示名与身份全部运行时解析（2026-12-28 最终方案，已删除 `player_map.rs`）**：
+> 源码中**不存在任何按软件名 / AUMID 查静态表的逻辑**。全部走运行时链路：
+> - **SMTC 身份** `resolve_smtc_identity(aumid)`（被 `tick` / `tick_ignored` /
+>   `collect_candidates` / `switch_display_session` / `media_app_entry` 共用）：
+>   ① `appid::process_entry_for_aumid`（窗口属性 `PKEY_AppUserModel.ID` / 进程 AUMID
+>   扫描，30s 缓存，返回 `(pid, 映像名)`) → ② AUMID 本身以 `.exe` 结尾时按映像名找
+>   进程（`appname::find_pid_by_image`）→ ③ `appname::display_name_for_process(pid, image)`
+>   → ④ 仅剩 AUMID 时取末段（去 `.exe`）作展示名；只有空 AUMID / 空映像名才回退
+>   「未知播放器」。解析出的 `parts.process_name` 是真实进程映像名：新软件的音量、
+>   筛选身份与检测列表加入直接对上，无需预先登记。
+> - **显示名** `media/appname.rs::display_name_for_process(pid, image)`：
+>   ① 通用运行时容器（`msedgewebview2.exe`）先沿父进程链找宿主（腾讯视频里的 WebView2
+>   → 腾讯视频；链上跳过同名进程，遇 `explorer.exe` / `barline.exe` 等壳或系统进程即停）；
+>   ② 自身 exe 版本资源 `ProductName` → `FileDescription`（过滤「Operating System」
+>   等系统通用模板与过长描述；新增 `Win32_Storage_FileSystem` feature）；产品名明显像
+>   `Helper` / `Crashpad` 等组件名时优先归到父进程宿主品牌；③ 父进程链宿主（读宿主
+>   exe 版本信息）；④ 映像名去掉 `.exe` 兜底，不再退回「未知播放器」。结果按
+>   `(pid, image)` 缓存 300s。所有调用方都传真实 pid：TMPThumb.exe 的产品名本身就是
+>   「腾讯视频」，steam.exe 是「Steam」，msedgewebview2.exe 是「Microsoft Edge WebView2」，
+>   均无任何特判条目。
+> - `enumerate_apps` 的 SMTC 条目同样走上述运行时链路（缓存 → 运行时进程 → AUMID 末段）；
+>   `MediaIndex::identity()` 三级回退改为「缓存 → 运行时真实进程名 → AUMID 末段」
+>   （`IdentitySource::Process`）；`knows_process()` 只用 `app_names` 缓存、`appname`
+>   运行时显示名缓存与当前运行进程判断，不再查静态表。设置页 `mediaNames` 由
+>   `appname::display_names_for(配置中的进程名)` 动态生成。
+> - 兜底应用名同样来自 `appname::display_name_for_process`；检测列表 `audio-only` 行
+>   也传真实 pid，所以 `TMPThumb.exe` / `steam.exe` 等由自身版本信息直接得到正确名称。
 >
 > **「当前播放器」音量（v2.2.0 恢复）**：匹配到会话后直接 `ctrl.cast::<ISimpleAudioVolume>()`，
 > 不再经 `GetSessionIdentifier` 取 GUID 后 `GetSimpleAudioVolume`。旧链路在部分播放器上会
 > 落到「幽灵会话」（读 1.0、写了没效果）；直接取接口读写的始终是同一个会话对象，
 > 找不到可调会话就如实返回 `None`，由调用方保持「不动系统音量、不弹 HUD」。
 >
-> **未知播放器的自动桥（v2.2.0）**：静态 `player_map` 只是快路径，不是唯一手段。
+> **未知播放器的自动桥（v2.2.0）**：运行时解析是识别唯一手段，没有任何静态表快路径。
 > SMTC 不给进程名时，`media/appid.rs` 枚举顶层窗口比对 `PKEY_AppUserModel.ID`
 > 反查 PID → 进程映像名（成功 / 失败统一缓存 30s），再退到全进程 AUMID 扫描；
 > 还会比对会话标识 / 会话进程的 AUMID。身份完全对不上时，若此刻正在播放且
 > **只有一个进程在出声**（`GetPeakValue ≥ 0.003`），接管该会话；多个进程同时
 > 出声则拒绝猜测。
 >
-> **显示名仍是静态表的职责**：Windows 没有「AUMID → 品牌名」接口，
-> `GetFileVersionInfo` 对 LX Music 这类 Electron 应用也只给出 `lx-music-desktop`。
-> 表外应用在设置页显示「未知播放器」，但音量链路照常工作。
+> **显示名不再依赖静态表**：exe 版本资源 `GetFileVersionInfo` 的 `ProductName` /
+> `FileDescription` 在绝大多数软件上就是真实产品名（LX Music 等 Electron 应用可能是
+> `lx-music-desktop`，也仍可识别）；读不到时依次落到父进程宿主与映像名。
+> 仅当完全没有进程信息且 AUMID 为空时才显示「未知播放器」。
 
 ### 9.6 WinHTTP / 注册表 / 热键 / 事件钩子
 
@@ -3221,19 +3226,12 @@ Shell_NotifyIconW(NIM_ADD, &NOTIFYICONDATAW {
 ### 14.5 点击封面激活播放器（R3 拍板，PRD P0-11）
 
 ```text
-1. 取 session.aumid（如 "CloudMusic.exe"）与 session.process_name
-2. player_map 双路匹配（AUMID 优先，进程名兜底）：
-     网易云音乐  CloudMusic.exe              / cloudmusic.exe     → 网易云音乐
-     QQ 音乐     QQMusic.exe / Tencent.QQMusic / qqmusic.exe       → QQ 音乐
-     Spotify     Spotify.exe / SpotifyABBuild / Spotify.exe        → Spotify
-     汽水音乐    SodaMusic.exe / 汽水音乐                          → 汽水音乐
-     LX Music    cn.toside.music.desktop / lx-music-desktop.exe     → LX Music
-     酷狗        KuGou.exe                                         → 酷狗音乐
-     酷我        KuwoMusic.exe / KWMusic.exe                       → 酷我音乐
-     Foobar2000  foobar2000.exe                                    → Foobar2000
-     PotPlayer   PotPlayerMini64.exe / PotPlayerMini.exe           → PotPlayer
-     Edge        MSEdge.exe / MicrosoftEdge                        → Edge
-     默认        —                                                 → 未知
+1. 取 session.aumid 与 session.process_name（运行时身份解析得到的真实进程名）
+2. 运行时身份解析（无任何静态对照表）：
+     AUMID → appid::process_entry_for_aumid（窗口属性 / 进程 AUMID 反查）
+           → AUMID 本身以 .exe 结尾时按映像名找进程
+           → appname::display_name_for_process（exe ProductName / 父进程宿主 / 映像名）
+           → 仅剩 AUMID 时取末段作展示名；空身份才是「未知播放器」
 3. 激活策略（按序尝试；v2.2.1）：
    a. resolve_pids：session.process_id → 音频会话枚举 → Toolhelp 快照，去重保序；
       会话 PID 是 Electron 且已有主窗口时直接返回，跳过音频会话与快照

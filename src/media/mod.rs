@@ -8,9 +8,12 @@ pub mod appname;
 pub mod blacklist;
 pub mod cover;
 pub mod launch;
-pub mod player_map;
 pub mod smtc;
 pub mod wasapi;
+
+/// 完全没有任何身份信息（空 AUMID、空映像名）时的唯一占位名。
+/// 只要拿到进程名，显示名必须走 [`appname`] 的运行时解析，不再使用静态对照表。
+pub const UNKNOWN_APP_NAME: &str = "未知播放器";
 
 use std::sync::mpsc::{SendError, Sender};
 use std::sync::Arc;
@@ -89,7 +92,7 @@ impl Track {
 pub struct MediaSessionInfo {
     /// SMTC 的 SourceAppUserModelId，例如 "CloudMusic.exe"
     pub aumid: String,
-    /// 由 player_map 解析出的显示名，例如 "网易云音乐"
+    /// 运行时解析出的应用显示名（appname：exe 版本信息 / 父进程宿主 / 映像名）
     pub app_name: String,
     /// 进程 id（WASAPI 兜底时必填；SMTC 时由 aumid 反查，可能为 0）
     pub process_id: u32,
@@ -199,65 +202,43 @@ impl NowPlaying {
 /// 「SMTC 会话 ↔ 音频会话」匹配判定（v1.1.15 问题 6/7 共用）。
 ///
 /// `image_name` 是音频会话所在进程的可执行文件名（小写）；`want_process` /
-/// `want_aumid` 来自 SMTC 会话。匹配键：
-/// 1. 原始进程名 / AUMID 本身（双向 contains）；
-/// 2. [`player_map`] 反查出的**权威进程名**（如 AUMID `...MSEDGE!...` →
-///    `msedge.exe`）——UWP 打包应用的 AUMID 与进程名差异大，靠查表对上。
+/// `want_aumid` 来自 SMTC 会话（`want_process` 已由运行时身份解析得到真实映像名）。
+/// 匹配键就是**原始映像名 / AUMID 字符串本身**（双向 contains）；不查任何静态表。
 pub fn session_matches(image_name: &str, want_process: &str, want_aumid: &str) -> bool {
-    let name = image_name.to_ascii_lowercase();
+    let name = image_name.trim().to_ascii_lowercase();
     if name.is_empty() {
         return false;
     }
-    let mut keys: Vec<String> = Vec::new();
-    for k in [want_process, want_aumid] {
-        let k = k.trim().to_ascii_lowercase();
-        if !k.is_empty() {
-            keys.push(k);
+    for raw in [want_process, want_aumid] {
+        let key = raw.trim().to_ascii_lowercase();
+        if key.is_empty() {
+            continue;
+        }
+        if name.contains(&key) || key.contains(&name) {
+            return true;
         }
     }
-    for r in [
-        player_map::resolve_by_process(want_process),
-        player_map::resolve(want_aumid),
-    ] {
-        let p = r.process_name.trim().to_ascii_lowercase();
-        if !p.is_empty() {
-            keys.push(p);
-        }
-    }
-    keys.iter()
-        .any(|k| name.contains(k.as_str()) || k.contains(&name))
+    false
 }
 
 #[cfg(test)]
 mod match_tests {
     use super::*;
 
-    /// v1.1.15（问题 6/7）：SMTC 会话 ↔ 音频会话匹配。
+    /// 原始进程名 / AUMID 字符串双向包含匹配；大小写不敏感；空键不命中。
     #[test]
     fn session_matches_process_and_aumid() {
         // 直查进程名
         assert!(session_matches("cloudmusic.exe", "cloudmusic.exe", ""));
         assert!(session_matches("CloudMusic.exe", "CLOUDMUSIC.EXE", ""), "大小写不敏感");
-        // player_map 反查：AUMID 是 UWP 形态也能翻出权威进程名
-        assert!(
-            session_matches(
-                "msedge.exe",
-                "",
-                "Microsoft.MicrosoftEdge.Stable_8wekyb3d8bbwe!MSEDGE"
-            ),
-            "Edge AUMID → msedge.exe"
-        );
-        assert!(session_matches("sodamusic.exe", "", "com.sesame.qishui.desktop"), "汽水（v1.1.16：真实进程 SodaMusic.exe）");
-        assert!(session_matches("SodaMusic.exe", "", "SodaMusic.exe"), "汽水直查");
-        assert!(session_matches("cloudmusic.exe", "", "NeteaseCloudMusic!App"), "网易云");
-        // 未知播放器：进程名直查兜底
+        // 运行时身份解析拿到的真实进程名（如 Edge → msedge.exe）直接命中
+        assert!(session_matches("msedge.exe", "msedge.exe", "MSEdge"));
+        assert!(session_matches("sodamusic.exe", "sodamusic.exe", "汽水音乐"));
+        // AUMID 本身就带 exe 名时也能兜底命中
+        assert!(session_matches("cloudmusic.exe", "", "CloudMusic.exe"));
         assert!(session_matches("foobar2000.exe", "foobar2000.exe", ""));
         // 不相关进程不能命中
-        assert!(!session_matches(
-            "chrome.exe",
-            "",
-            "Microsoft.MicrosoftEdge.Stable_8wekyb3d8bbwe!MSEDGE"
-        ));
+        assert!(!session_matches("chrome.exe", "", "MSEdge"));
         assert!(!session_matches("chrome.exe", "", ""));
         assert!(!session_matches("", "cloudmusic.exe", ""), "空进程名不匹配");
     }
@@ -269,7 +250,7 @@ mod match_tests {
 pub struct IgnoredSessionInfo {
     pub process_name: String,
     pub aumid: String,
-    /// player_map 显示名；可能 "未知播放器"
+    /// 运行时解析的显示名（appname）；空身份时为「未知播放器」
     pub app_name: String,
 }
 

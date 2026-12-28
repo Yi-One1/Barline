@@ -238,7 +238,7 @@ fn take_pwstr(pw: PWSTR) -> String {
 /// 会话标识是否携带目标 AUMID（大小写不敏感包含）。
 ///
 /// 会话标识通常是 `应用标识|会话 GUID`；UWP 与设了显式 AUMID 的运行时，
-/// 前半段就是 AUMID。这是「静态表不认识、窗口属性也查不到」时的最后一层
+/// 前半段就是 AUMID。这是「进程名对不上、窗口属性也查不到」时的最后一层
 /// 确定性匹配——宁可多一次字符串比较，也不要漏掉能自动对上的机会。
 fn identifier_matches(identifier: &str, want_aumid: &str) -> bool {
     let want = want_aumid.trim();
@@ -259,8 +259,8 @@ fn identifier_matches(identifier: &str, want_aumid: &str) -> bool {
 /// 「会话音量不可用」的根因面。会话控制对象本身就实现了 `ISimpleAudioVolume`，
 /// 一次 `cast` 拿到的就是当前会话的真实音量，少一次枚举、少一段字符串解析。
 ///
-/// 匹配是**四级自动回退**（静态表只是最快的一级，不是唯一手段）：
-/// 1. 进程名 / AUMID / `player_map` 反查（[`crate::media::session_matches`]）；
+/// 匹配是**四级自动回退**（运行时真实进程名只是最快的一级，不是唯一手段）：
+/// 1. 进程名 / AUMID 原始字符串双向匹配（[`crate::media::session_matches`]）；
 /// 2. SMTC 没给进程名时，用窗口属性 `System.AppUserModel.ID` 反查进程映像名
 ///    （[`crate::media::appid`]，30s 缓存）；
 /// 3. 仍不中时，看音频会话标识 / 会话进程自身的 AUMID 是否等于 SMTC 的 AUMID；
@@ -278,7 +278,7 @@ fn session_simple_volume(
     use windows::Win32::Media::Audio::IAudioSessionManager2;
 
     // v2.2.0：未知播放器的通用兜底——AUMID 反查窗口属性拿进程映像名。
-    // 静态表认得的播放器 want_process 非空，不会走到这里。
+    // SMTC 身份已知时 want_process 非空，不会走到这里。
     let derived = if want_process.trim().is_empty() && !want_aumid.trim().is_empty() {
         crate::media::appid::process_for_aumid(want_aumid)
     } else {

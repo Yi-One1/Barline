@@ -98,6 +98,13 @@ fn state_json_with_section_impl(
         .iter()
         .map(|(action, code)| json!({ "action": action, "code": code }))
         .collect();
+    let media_entries: Vec<String> = cfg
+        .media
+        .blacklist
+        .iter()
+        .chain(cfg.media.whitelist.iter())
+        .cloned()
+        .collect();
     let mut payload = json!({
         "config": cfg,
         "version": version,
@@ -124,9 +131,9 @@ fn state_json_with_section_impl(
         "downloadDir": crate::platform::download_dir().to_string_lossy(),
         // v1.16.0（G6）：是否安装版（决定「立即更新」还是「打开发布页」）
         "installed": crate::update::is_installed(),
-        // v1.21.0（G1）：进程名 → 品牌显示名。设置页名单行只显示「网易云音乐」
-        // 这类名字，真实进程名走悬停提示；未知进程由 JS 原样回落。
-        "mediaNames": crate::media::player_map::display_names(),
+        // 进程名 → 运行时解析出的显示名（appname：exe 版本信息 / 父进程宿主）。
+        // 不依赖任何静态表；名单里的进程当前没在跑且没缓存过时，前端原样回落显示进程名。
+        "mediaNames": crate::media::appname::display_names_for(&media_entries),
     });
     if let Some(section) = open_section {
         payload["openSection"] = json!(section);
@@ -173,8 +180,8 @@ pub fn media_apps_json(snap: &crate::media::MediaAppsSnapshot) -> String {
 /// 这个键"能不能被识别"——U1=B 要求桥接层回传的状态，**别只回 ok**。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyRecognition {
-    /// 该进程名在本机的内存缓存（`MediaIndex.app_names` 的值里）或
-    /// `player_map::TABLE` 里出现过 → 下次它开播时**保证**命中
+    /// 该进程名在本机的内存缓存（`app_names` 的值）、运行时显示名缓存里出现过，
+    /// 或当前确有同名进程在跑 → 下次它开播时**保证**命中（纯运行时证据，无静态表）
     Verified,
     /// 两处都查不到：可能有效（若它的 AUMID 末段恰好等于这个值），也可能永不命中
     /// → 添加成功，但必须温和提示用户"从「检测到的应用」点加入更稳"
@@ -208,9 +215,9 @@ pub enum BlacklistOutcome {
 /// 「重复 / 非法 / 超长 / 已满 / **未能验证**」五种结果给不同 toast，`bool` 表达不了。
 ///
 /// `index` 用于 `KeyRecognition` 判据（纯内存，UI 线程可直接算）：
-/// `Verified` ⟺ `index.knows_process(key)`——它同时查内存缓存值与
-/// `player_map::TABLE` 的进程名主干。**不查运行时 AUMID**（那要跨进程），
-/// 所以 `Unverified` 不等于"一定不生效"，只是"不能保证"——文案必须这么写。
+/// `Verified` ⟺ `index.knows_process(key)`——缓存值 / 运行时显示名缓存 /
+/// 当前运行中的同名进程，均已在本机出现过。**不查任何静态表**，
+/// 也不额外枚举 AUMID，所以 `Unverified` 不等于"一定不生效"，只是"不能保证"。
 pub fn apply_blacklist(
     cfg: &mut Config,
     path: &str,
@@ -1586,20 +1593,22 @@ mod tests {
         assert!(v["payload"]["installed"].is_boolean());
     }
 
-    /// **v1.21.0（G1）**：设置页名单行要显示品牌名，state 必须带上
-    /// 「进程名 → 品牌名」映射；键一律是归一化后的 `.exe` 小写形式。
+    /// 名单行显示名由运行时解析（无静态表）：state 里带上运行时 mediaNames 映射。
     #[test]
     fn state_json_carries_media_display_names() {
+        // 默认无任何已知进程 → mediaNames 至少是对象
         let s = state_json(&Config::default(), "1.21.1", &[]);
         let v: Value = serde_json::from_str(&s).expect("state 不是合法 JSON");
-        let names = &v["payload"]["mediaNames"];
-        assert_eq!(names["cloudmusic.exe"], "网易云音乐");
-        assert_eq!(names["qqmusic.exe"], "QQ 音乐");
-        assert_eq!(names["sodamusic.exe"], "汽水音乐");
-        assert!(
-            names.as_object().map(|o| !o.is_empty()).unwrap_or(false),
-            "mediaNames 不能是空对象：前端会全部回落到进程名"
-        );
+        assert!(v["payload"]["mediaNames"].is_object());
+
+        // 运行时解析过的进程名（这里用 pid=0 的映像名兜底验证缓存）会被下发
+        let image = "appnametest.exe";
+        let resolved = crate::media::appname::display_name_for_process(0, image);
+        let mut cfg = Config::default();
+        cfg.media.whitelist = vec![image.to_string()];
+        let s = state_json(&cfg, "1.21.1", &[]);
+        let v: Value = serde_json::from_str(&s).expect("state 不是合法 JSON");
+        assert_eq!(v["payload"]["mediaNames"][image], resolved);
     }
 
     // ------------------------------------------------ v1.9.0（G7）黑名单桥接
@@ -1675,11 +1684,13 @@ mod tests {
         assert_eq!(second["resolved"], false);
     }
 
-    /// add：表内进程名（CloudMusic）→ `Added(Verified)`；大小写/路径/无后缀都归一化。
+    /// add：本机已见过的进程名（缓存/运行中）→ `Added(Verified)`；大小写/路径/无后缀都归一化。
     #[test]
-    fn apply_blacklist_add_verified_for_table_process() {
+    fn apply_blacklist_add_verified_for_known_process() {
         let cfg = &mut Config::default();
-        let idx = crate::media::blacklist::MediaIndex::new(&crate::config::MediaConfig::default());
+        let mut media = crate::config::MediaConfig::default();
+        media.app_names.insert("demo!cloud".into(), "cloudmusic.exe".into());
+        let idx = crate::media::blacklist::MediaIndex::new(&media);
         let out = apply_blacklist(cfg, "media.blacklist_add", &json!("  CloudMusic  "), &idx);
         assert_eq!(out, BlacklistOutcome::Added(KeyRecognition::Verified));
         assert_eq!(cfg.media.blacklist, vec!["cloudmusic.exe".to_string()]);
@@ -1799,7 +1810,9 @@ mod tests {
     #[test]
     fn apply_whitelist_add_remove_clear() {
         let mut cfg = Config::default();
-        let idx = crate::media::blacklist::MediaIndex::new(&crate::config::MediaConfig::default());
+        let mut media = crate::config::MediaConfig::default();
+        media.app_names.insert("demo!cloud".into(), "cloudmusic.exe".into());
+        let idx = crate::media::blacklist::MediaIndex::new(&media);
 
         // add：归一化 + Verified，只动白名单不动黑名单
         let out = apply_blacklist(&mut cfg, "media.whitelist_add", &json!("  CloudMusic  "), &idx);
@@ -1837,7 +1850,10 @@ mod tests {
     /// 变得做不到——而这恰恰是切模式时的常见用法。
     #[test]
     fn whitelist_and_blacklist_may_overlap() {
-        let idx = crate::media::blacklist::MediaIndex::new(&crate::config::MediaConfig::default());
+        let mut media = crate::config::MediaConfig::default();
+        media.app_names.insert("demo!cloud".into(), "cloudmusic.exe".into());
+        media.app_names.insert("demo!spotify".into(), "spotify.exe".into());
+        let idx = crate::media::blacklist::MediaIndex::new(&media);
         let mut cfg = Config::default();
 
         // 黑 → 白：同一应用（不同写法，归一化后同形）不该被拒

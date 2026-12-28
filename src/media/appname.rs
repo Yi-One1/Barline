@@ -1,20 +1,20 @@
-//! 进程显示名解析：给「未知播放器」兜底一个面向用户的真实名字。
+//! 进程显示名解析：完全运行时解析，**不依赖任何静态对照表**。
 //!
-//! 只用于**展示**（设置页「检测到的应用」、WASAPI 兜底条），不参与筛选身份判定
-//! ——身份键始终是真实进程映像名（小写含 `.exe`）。解析顺序：
+//! 只用于**展示**（设置页「检测到的应用」、WASAPI 兜底条、SMTC 应用名），
+//! 不参与筛选身份判定——身份键始终是真实进程映像名（小写含 `.exe`）。解析顺序：
 //!
-//! 1. 静态品牌表 `player_map`（qqlive / tmpthumb → 腾讯视频、steam → Steam…）；
-//! 2. 通用运行时容器（`msedgewebview2.exe`）先沿父进程链找宿主
+//! 1. 通用运行时容器（`msedgewebview2.exe`）先沿父进程链找宿主
 //!    （腾讯视频里的 WebView2 → 腾讯视频），没有宿主再用自己的产品名；
-//! 3. 自身 exe 版本信息（`ProductName` → `FileDescription`）——新播放器 /
-//!    新工具即使没进静态表，只要能读到版本信息就不会显示「未知播放器」；
-//! 4. 父进程链找宿主（静态品牌或宿主的版本信息）——兜底只有子进程在出声的情况；
-//! 5. 映像名去掉 `.exe` 兜底（永不退回「未知播放器」）。
+//! 2. 自身 exe 版本信息（`ProductName` → `FileDescription`）——任何新软件
+//!    只要能读到版本资源，就显示它自己的产品名；
+//! 3. 父进程链找宿主（宿主的版本信息）——兜底只有子进程在出声的情况；
+//!    （产品名明显是 Helper / Crashpad 之类组件名的进程也会优先归到宿主品牌）
+//! 4. 映像名去掉 `.exe` 兜底（永不退回「未知播放器」）。
 //!
 //! 结果按 `(pid, image)` 缓存 5 分钟：WASAPI 兜底每 2 秒探一次、设置页反复刷新，
 //! 不该反复开进程句柄 / 读版本资源。父进程快照只在缓存未命中时取。
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -27,7 +27,7 @@ use windows::Win32::System::Diagnostics::ToolHelp::{
 };
 use windows::core::PCWSTR;
 
-use crate::media::player_map;
+use crate::media::UNKNOWN_APP_NAME;
 
 /// 显示名缓存有效期（毫秒级精度足够：进程退出/换 PID 后最多 5 分钟重查）。
 const CACHE_TTL: Duration = Duration::from_secs(300);
@@ -76,7 +76,7 @@ fn cache() -> &'static Mutex<NameCache> {
 pub(crate) fn display_name_for_process(pid: u32, image: &str) -> String {
     let image = image.trim().to_ascii_lowercase();
     if image.is_empty() {
-        return player_map::UNKNOWN.display_name.to_string();
+        return UNKNOWN_APP_NAME.to_string();
     }
     if let Ok(guard) = cache().lock() {
         if let Some((name, at)) = guard.get(&(pid, image.clone())) {
@@ -105,32 +105,99 @@ pub(crate) fn find_pid_by_image(image: &str) -> Option<u32> {
         .map(|(pid, _)| pid)
 }
 
+/// 这个进程名是否在本机见过（内存显示名缓存里有，或当前确有同名进程在跑）。
+/// 仅用于 `KeyRecognition::Verified` 的温和提示判定——不依赖任何预设名单。
+pub(crate) fn is_known_process_name(image: &str) -> bool {
+    let want = image.trim().to_ascii_lowercase();
+    if want.is_empty() {
+        return false;
+    }
+    let want_stem = want.strip_suffix(".exe").unwrap_or(&want);
+    if let Ok(guard) = cache().lock() {
+        if guard.keys().any(|(_, cached)| {
+            let stem = cached.strip_suffix(".exe").unwrap_or(cached);
+            stem.eq_ignore_ascii_case(want_stem)
+        }) {
+            return true;
+        }
+    }
+    let exe = if want.ends_with(".exe") {
+        want
+    } else {
+        format!("{want}.exe")
+    };
+    find_pid_by_image(&exe).is_some()
+}
+
+/// 设置页名单行用的「进程名 → 显示名」映射（运行时生成，无静态表）：
+/// 先取显示名缓存里的全部已知映像名，再对配置里出现的进程名即时解析正在运行的进程。
+pub(crate) fn display_names_for(entries: &[String]) -> BTreeMap<String, String> {
+    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    if let Ok(guard) = cache().lock() {
+        for ((_, image), (name, at)) in guard.iter() {
+            if at.elapsed() < CACHE_TTL {
+                out.entry(image.clone()).or_insert_with(|| name.clone());
+            }
+        }
+    }
+    let mut table: Option<HashMap<u32, ProcRow>> = None;
+    for entry in entries {
+        let image = entry.trim().to_ascii_lowercase();
+        if image.is_empty() || out.contains_key(&image) {
+            continue;
+        }
+        let tbl = table.get_or_insert_with(process_table);
+        let Some(pid) = tbl
+            .iter()
+            .find(|(pid, row)| **pid != 0 && row.image == image)
+            .map(|(pid, _)| *pid)
+        else {
+            continue;
+        };
+        let name = display_name_for_process(pid, &image);
+        out.insert(image, name);
+    }
+    out
+}
+
 fn resolve_uncached(pid: u32, image: &str) -> String {
-    let brand = static_brand(image);
     if is_generic_container(image) {
-        // 通用运行时容器：先找宿主；找不到再用运行时自己的产品名
+        // 通用运行时容器：先沿父进程链找宿主；找不到再用运行时自己的产品名
         // （Microsoft Edge WebView2），绝不显示成 Edge 浏览器或未知播放器。
         if let Some(host) = host_from_ancestors(pid, image) {
-            return compose_display_name(image, brand, None, Some(&host));
+            return compose_display_name(image, None, Some(&host));
         }
         let own = own_version_name(pid);
-        return compose_display_name(image, brand, own.as_deref(), None);
+        return compose_display_name(image, own.as_deref(), None);
     }
-    if brand.is_some() {
-        return compose_display_name(image, brand, None, None);
+    if let Some(own) = own_version_name(pid) {
+        // 助手进程（Steam Client WebHelper / Crashpad 等）的产品名像组件名：
+        // 能读到父进程宿主名时归到宿主品牌，不把「Client WebHelper」当播放器名。
+        if looks_like_helper_label(&own) {
+            if let Some(host) = host_from_ancestors(pid, image) {
+                return compose_display_name(image, None, Some(&host));
+            }
+        }
+        return compose_display_name(image, Some(&own), None);
     }
-    let own = own_version_name(pid);
-    if own.is_some() {
-        return compose_display_name(image, None, own.as_deref(), None);
+    if let Some(host) = host_from_ancestors(pid, image) {
+        return compose_display_name(image, None, Some(&host));
     }
-    let host = host_from_ancestors(pid, image);
-    compose_display_name(image, None, None, host.as_deref())
+    compose_display_name(image, None, None)
+}
+
+/// 产品名是否明显是「组件 / 助手」而不是应用品牌（纯启发式，无任何名单）。
+fn looks_like_helper_label(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("helper") || lower.contains("crashpad") || lower.contains("subprocess")
 }
 
 /// 显示名决策（纯函数，可单测）。
+///
+/// - 通用容器（WebView2）：宿主优先 → 自身版本名 → 映像名去 `.exe`；
+/// - 普通进程：自身版本名优先 → 宿主 → 映像名去 `.exe`。
 fn compose_display_name(
     image: &str,
-    brand: Option<&str>,
     own_version: Option<&str>,
     host_name: Option<&str>,
 ) -> String {
@@ -141,16 +208,10 @@ fn compose_display_name(
         if let Some(host) = clean(host_name) {
             return host.to_string();
         }
-        if let Some(brand) = clean(brand) {
-            return brand.to_string();
-        }
         if let Some(version) = clean(own_version) {
             return version.to_string();
         }
         return fallback_image_label(image);
-    }
-    if let Some(brand) = clean(brand) {
-        return brand.to_string();
     }
     if let Some(version) = clean(own_version) {
         return version.to_string();
@@ -167,17 +228,12 @@ fn is_generic_container(image: &str) -> bool {
         .any(|g| image.eq_ignore_ascii_case(g))
 }
 
-fn static_brand(image: &str) -> Option<&'static str> {
-    player_map::display_name_for_process(image)
-        .filter(|name| *name != player_map::UNKNOWN.display_name)
-}
-
 /// 最后兜底：映像名去掉 `.exe`；空映像名才退回「未知播放器」。
 fn fallback_image_label(image: &str) -> String {
     let lower = image.trim().to_ascii_lowercase();
     let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
     if stem.is_empty() {
-        player_map::UNKNOWN.display_name.to_string()
+        UNKNOWN_APP_NAME.to_string()
     } else {
         stem.to_string()
     }
@@ -189,10 +245,7 @@ fn host_from_ancestors(pid: u32, own_image: &str) -> Option<String> {
         return None;
     }
     let table = process_table();
-    for (ancestor_pid, ancestor_image) in ancestor_chain(pid, own_image, &table) {
-        if let Some(brand) = static_brand(&ancestor_image) {
-            return Some(brand.to_string());
-        }
+    for (ancestor_pid, _ancestor_image) in ancestor_chain(pid, own_image, &table) {
         if let Some(version) = own_version_name(ancestor_pid) {
             return Some(version);
         }
@@ -415,32 +468,27 @@ mod tests {
     }
 
     #[test]
-    fn compose_prefers_brand_then_version_then_host_then_image() {
-        // 静态品牌最高优先
+    fn compose_prefers_version_then_host_then_image() {
+        // 有自身版本信息 → 用自己的产品名（不依赖任何预设表）
         assert_eq!(
-            compose_display_name("tmpthumb.exe", Some("腾讯视频"), Some("Other"), Some("Host")),
+            compose_display_name("tmpthumb.exe", Some("腾讯视频"), Some("QQLive")),
             "腾讯视频"
         );
         assert_eq!(
-            compose_display_name("steam.exe", Some("Steam"), None, None),
-            "Steam"
-        );
-        // 未登记的新应用：自身版本信息优先于宿主（游戏被 Steam 启动也不该叫 Steam）
-        assert_eq!(
-            compose_display_name("newapp.exe", None, Some("New App"), Some("Steam")),
+            compose_display_name("newapp.exe", Some("New App"), Some("Steam")),
             "New App"
         );
-        // 自身无版本信息时用宿主
+        // 自身无版本信息 → 用宿主产品名
         assert_eq!(
-            compose_display_name("newhelper.exe", None, None, Some("New App")),
+            compose_display_name("newhelper.exe", None, Some("New App")),
             "New App"
         );
         // 都没有 → 映像名去 .exe，绝不退回未知播放器
         assert_eq!(
-            compose_display_name("weird-player.exe", None, None, None),
+            compose_display_name("weird-player.exe", None, None),
             "weird-player"
         );
-        assert_eq!(compose_display_name("", None, None, None), "未知播放器");
+        assert_eq!(compose_display_name("", None, None), "未知播放器");
     }
 
     #[test]
@@ -449,7 +497,6 @@ mod tests {
         assert_eq!(
             compose_display_name(
                 "msedgewebview2.exe",
-                Some("Microsoft Edge WebView2"),
                 Some("Microsoft Edge WebView2"),
                 Some("腾讯视频")
             ),
@@ -460,14 +507,17 @@ mod tests {
             compose_display_name(
                 "msedgewebview2.exe",
                 Some("Microsoft Edge WebView2"),
-                Some("Microsoft Edge WebView2"),
                 None
             ),
             "Microsoft Edge WebView2"
         );
         assert_eq!(
-            compose_display_name("msedgewebview2.exe", None, Some("Microsoft Edge WebView2"), None),
-            "Microsoft Edge WebView2"
+            compose_display_name("msedgewebview2.exe", None, Some("腾讯视频")),
+            "腾讯视频"
+        );
+        assert_eq!(
+            compose_display_name("msedgewebview2.exe", None, None),
+            "msedgewebview2"
         );
     }
 
@@ -498,18 +548,23 @@ mod tests {
     }
 
     #[test]
-    fn static_brands_resolve_without_any_io() {
-        assert_eq!(display_name_for_process(0, "qqlive.exe"), "腾讯视频");
-        assert_eq!(display_name_for_process(0, "tmpthumb.exe"), "腾讯视频");
-        assert_eq!(display_name_for_process(0, "TMPThumbHD.exe"), "腾讯视频");
-        assert_eq!(display_name_for_process(0, "steam.exe"), "Steam");
-        assert_eq!(display_name_for_process(0, "steamwebhelper.exe"), "Steam");
-        assert_eq!(
-            display_name_for_process(0, "msedgewebview2.exe"),
-            "Microsoft Edge WebView2"
-        );
+    fn no_table_fallback_only_uses_image_name_without_metadata() {
+        // pid=0 读不到版本信息 / 父进程：只按映像名兜底，证明没有隐藏的对照表
+        assert_eq!(display_name_for_process(0, "tmpthumb.exe"), "tmpthumb");
+        assert_eq!(display_name_for_process(0, "steam.exe"), "steam");
+        assert_eq!(display_name_for_process(0, "qqlive.exe"), "qqlive");
+        assert_eq!(display_name_for_process(0, "CloudMusic.exe"), "cloudmusic");
         assert_eq!(display_name_for_process(0, ""), "未知播放器");
         assert_eq!(display_name_for_process(0, "   "), "未知播放器");
+    }
+
+    #[test]
+    fn helper_labels_are_detected_heuristically() {
+        assert!(looks_like_helper_label("Steam Client WebHelper"));
+        assert!(looks_like_helper_label("Foo Helper"));
+        assert!(looks_like_helper_label("Crashpad Handler"));
+        assert!(!looks_like_helper_label("腾讯视频"));
+        assert!(!looks_like_helper_label("Steam"));
     }
 
     #[test]

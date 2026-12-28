@@ -3,10 +3,9 @@
 //! ## 为什么需要它
 //!
 //! SMTC 只告诉我们「谁在播放」的 AUMID，**不给 PID**；而 WASAPI 的会话音量
-//! 只能按进程 / 会话来定位。静态映射表（[`crate::media::player_map`]）能覆盖
-//! 已知播放器，但不可能穷举：Electron 系应用（如 LX Music）上报的 AUMID 是
-//! 反向域名 `cn.toside.music.desktop`，与音频会话进程 `lx-music-desktop.exe`
-//! 没有任何公共子串——新播放器一出，静态表就漏。
+//! 只能按进程 / 会话来定位。项目**不使用静态对照表**，所以任何表外应用都能靠
+//! 这段运行时反查拿到真实进程（Electron 系应用的 AUMID 往往是反向域名
+//! `cn.toside.music.desktop`，与音频会话进程 `lx-music-desktop.exe` 没有任何公共子串）：
 //!
 //! ## 怎么桥
 //!
@@ -25,7 +24,7 @@
 //!
 //! ## 成本
 //!
-//! 只在「SMTC 没给进程名、静态表也不认识」时才走这条路（未知播放器），
+//! 只要 SMTC 还在、AUMID 反查不到进程时就走这条路（未知播放器），
 //! 并且结果缓存 30 秒（含失败结果），滚轮连发不会反复枚举窗口。
 
 use std::sync::{Mutex, OnceLock};
@@ -79,7 +78,7 @@ pub(crate) fn process_for_aumid(aumid: &str) -> Option<String> {
 ///
 /// 与 [`process_for_aumid`] 共用同一条 30 秒缓存；多返回 pid 是为了让调用方
 /// 能用 [`crate::media::appname`] 读真实进程的版本信息 / 父进程宿主来生成显示名
-/// （不再依赖静态品牌表）。
+/// （纯运行时解析，无静态对照表）。
 pub(crate) fn process_entry_for_aumid(aumid: &str) -> Option<(u32, String)> {
     let key = aumid.trim().to_ascii_lowercase();
     if key.is_empty() {
