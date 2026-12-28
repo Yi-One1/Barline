@@ -8,7 +8,7 @@
 | 上游输入 | `docs/PRD.md`（543 行 / 30 条需求 / P0 16 条） |
 | 下游产出 | `docs/TASKS.md`（20 个任务 / 5 个里程碑） |
 | 语言/框架 | Rust 2021 + `windows` 0.62.2 + `webview2-com` 0.39.1 |
-| 交付形态 | **per-user 安装版（NSIS）+ 便携版单 exe**；便携版目标 ≤ 8 MB，硬上限 10 MB，常驻 ≤ 40 MB |
+| 交付形态 | **per-user 安装版（NSIS）+ 便携版 zip**（根目录 `barline.exe` / `README.txt` / `LICENSE.txt`）；`barline.exe` 目标 ≤ 8 MB，硬上限 10 MB，常驻 ≤ 40 MB |
 
 > 本文档中所有 Win32 / WinRT / COM 签名均已在 **windows 0.62.2 与 webview2-com-sys 0.39.1 的
 > 真实源码**中逐条核对（见 §2.3 验证清单），不是凭记忆书写。标注 `【实测】` 的结论有编译/运行证据。
@@ -49,7 +49,7 @@
 | D4 | 设置主页面 | WebView2 + 本地 HTML/CSS（Fluent 风格，中英双语） |
 | D5 | 媒体识别 | SMTC 为主 + WASAPI 会话枚举兜底 |
 | D6 | 歌词 | 本地 .lrc 优先 → lrclib.net → 行内插值逐字 |
-| D7 | 交付 | 便携版单 exe，≤ 8 MB（硬上限 10 MB），常驻 ≤ 40 MB |
+| D7 | 交付 | 便携版 zip（根目录 `barline.exe` / `README.txt` / `LICENSE.txt`），`barline.exe` ≤ 8 MB（硬上限 10 MB），常驻 ≤ 40 MB |
 | D8 | 开机自启 | HKCU Run 键（Win32 Registry API，**不用 `reg.exe`**） |
 | D9 | 快捷键 | `RegisterHotKey`，6 组可自定义 |
 
