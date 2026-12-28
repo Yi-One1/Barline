@@ -16,7 +16,7 @@
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
     eMultimedia, eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
-    MMDeviceEnumerator,
+    MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_ALL};
 use windows::core::{Interface, PWSTR};
@@ -177,6 +177,76 @@ fn active_audio_apps() -> Vec<ActiveAudioApp> {
 /// 只在媒体线程（MTA）调用，由上层按 2s 闸节流。
 pub(crate) fn unique_active_app() -> Option<ActiveAudioApp> {
     pick_unique_active_app(&active_audio_apps())
+}
+
+/// 一条音频会话所属的应用进程（设置页「检测到的应用」用，覆盖所有活动播放设备）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AudioSessionApp {
+    pub pid: u32,
+    /// 进程映像名（小写、含 `.exe`）
+    pub image: String,
+    /// 该进程在任一播放设备上是否有正在出声（Active）的会话
+    pub active: bool,
+}
+
+/// 枚举**所有活动播放设备**上的音频会话（含 Voicemeeter 这类虚拟声卡）。
+///
+/// 音量合成器就是按这个范围列应用的；只看默认设备会漏掉输出到其它设备的应用。
+/// 同一 pid 的多个会话 / 多个设备合并为一条，`active` 取或；读不到进程名的跳过。
+/// 只在媒体线程调用；单个会话 / 设备失败只跳过，不影响整体。
+pub(crate) fn audio_session_apps() -> Vec<AudioSessionApp> {
+    let mut out: Vec<AudioSessionApp> = Vec::new();
+    let mut by_pid: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+    // SAFETY: 所有 COM 对象都在本函数作用域内释放；只读枚举，不修改音频状态。
+    unsafe {
+        let Ok(enumerator) =
+            CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+        else {
+            return out;
+        };
+        let Ok(devices) = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) else {
+            return out;
+        };
+        let device_count = devices.GetCount().unwrap_or(0);
+        for di in 0..device_count {
+            let Ok(device) = devices.Item(di) else {
+                continue;
+            };
+            let Ok(mgr) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+                continue;
+            };
+            let Ok(sessions) = mgr.GetSessionEnumerator() else {
+                continue;
+            };
+            let count = sessions.GetCount().unwrap_or(0);
+            for i in 0..count {
+                let Ok(ctrl) = sessions.GetSession(i) else {
+                    continue;
+                };
+                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
+                let Ok(pid) = ctrl2.GetProcessId() else {
+                    continue;
+                };
+                if pid == 0 || pid == std::process::id() {
+                    continue;
+                }
+                let active = ctrl.GetState().map(|state| state.0 == 1).unwrap_or(false);
+                if let Some(&idx) = by_pid.get(&pid) {
+                    out[idx].active |= active;
+                    continue;
+                }
+                let image = crate::media::launch::process_image_name(pid);
+                if image.is_empty() {
+                    continue;
+                }
+                by_pid.insert(pid, out.len());
+                out.push(AudioSessionApp { pid, image, active });
+            }
+        }
+    }
+    out
 }
 
 // ------------------------------------------------------------------ 会话音量

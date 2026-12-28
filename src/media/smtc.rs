@@ -59,7 +59,6 @@
 //!    同 App 换歌再换回来时，只要本轮拿不到可信位置就续接记忆里的位置，
 //!    而不是从 0 重唱；真正没听过的歌仍然 `Reset` 归零。
 
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -76,13 +75,6 @@ use windows::Media::Control::{
     MediaPropertiesChangedEventArgs, PlaybackInfoChangedEventArgs,
     SessionsChangedEventArgs, TimelinePropertiesChangedEventArgs,
 };
-use windows::Win32::Media::Audio::{
-    eMultimedia, eRender, IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2,
-    IMMDeviceEnumerator, MMDeviceEnumerator,
-};
-use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
-use windows::core::Interface;
-
 use crate::config::defaults::limits;
 use crate::event::{AppEvent, MediaCommand, MediaCommandKind};
 use crate::media::blacklist::{self, MediaIndex};
@@ -1083,9 +1075,9 @@ struct SmtcAppIdentity {
     display_name: String,
     /// 真实进程映像名（小写含 `.exe`）；解析不到时为空串，由调用方按 AUMID 兜底
     process_name: String,
-    /// "process"（运行时反查到真实进程） | "aumid"（仅 AUMID 末段）
+    /// "cache"（已学到的映射）| "process"（运行时反查到真实进程）| "aumid"（仅 AUMID 末段）
     source: &'static str,
-    /// true = 进程名是真实映像名（运行时反查得到）
+    /// true = 进程名是真实映像名（运行时反查 / 唯一出声应用 / 系统应用目录 / 快捷方式）
     resolved: bool,
 }
 
@@ -1128,47 +1120,123 @@ fn image_from_aumid(aumid: &str) -> Option<String> {
 
 /// AUMID → `(pid, 映像名)` 的运行时探测（不依赖任何静态品牌表）：
 /// ① 窗口属性 / 进程 AUMID 精确反查（Electron / 显式 AUMID 应用）；
-/// ② AUMID 本身带 `.exe` 时按映像名找进程。
+/// ② AUMID 本身带 `.exe` 时按映像名找进程（通用容器不任选同名进程，pid 记 0）。
 fn process_probe_for_aumid(aumid: &str) -> Option<(u32, String)> {
     if let Some(found) = crate::media::appid::process_entry_for_aumid(aumid) {
         return Some(found);
     }
     let image = image_from_aumid(aumid)?;
-    let pid = crate::media::appname::find_pid_by_image(&image)?;
+    let pid = if crate::media::appname::is_generic_container(&image) {
+        crate::media::appname::find_unique_pid_by_image(&image).unwrap_or(0)
+    } else {
+        crate::media::appname::find_pid_by_image(&image).unwrap_or(0)
+    };
     Some((pid, image))
 }
 
-/// 纯函数决策（可单测）：**没有静态对照表**，只有运行时反查 + AUMID 兜底。
-fn resolve_smtc_identity_generic(
+/// 系统应用目录（含快捷方式目标）给出的 AUMID → 真实 exe 映像名；
+/// 只有该 exe 当前确实在运行才采信（避免把快捷方式指向的启动器当成播放进程）。
+fn live_shell_image_for_aumid(aumid: &str) -> Option<String> {
+    let image = crate::media::shellapps::image_for_aumid(aumid)?;
+    crate::media::appname::find_pid_by_image(&image).map(|_| image)
+}
+
+/// 身份解析决策（纯函数，可单测）：系统应用目录名 → 运行时探测 → AUMID 末段。
+fn resolve_smtc_identity_with(
     aumid: &str,
+    shell_name: Option<String>,
     probe: impl FnOnce() -> Option<(u32, String)>,
+    shell_image: impl FnOnce() -> Option<String>,
+    active_app: impl FnOnce() -> Option<(u32, String)>,
     name_of: impl FnOnce(u32, &str) -> String,
 ) -> SmtcAppIdentity {
+    let resolved = |process_name: String, pid: u32| SmtcAppIdentity {
+        display_name: shell_name
+            .clone()
+            .unwrap_or_else(|| name_of(pid, &process_name)),
+        process_name,
+        source: "process",
+        resolved: true,
+    };
     if let Some((pid, image)) = probe() {
-        let display_name = name_of(pid, &image);
-        return SmtcAppIdentity {
-            display_name,
-            process_name: image,
-            source: "process",
-            resolved: true,
-        };
+        return resolved(image, pid);
+    }
+    if let Some(image) = shell_image() {
+        let pid = crate::media::appname::find_unique_pid_by_image(&image)
+            .or_else(|| crate::media::appname::find_pid_by_image(&image))
+            .unwrap_or(0);
+        return resolved(image, pid);
+    }
+    if let Some((pid, image)) = active_app() {
+        return resolved(image, pid);
     }
     SmtcAppIdentity {
-        display_name: display_from_aumid(aumid),
+        display_name: shell_name.unwrap_or_else(|| display_from_aumid(aumid)),
         process_name: String::new(),
         source: "aumid",
         resolved: false,
     }
 }
 
-/// 生产入口：运行时反查真实进程 → `appname` 读版本信息 / 父进程宿主；再不行用
-/// AUMID 末段，不再报「未知播放器」（仅空 AUMID 使用未知占位）。
+/// 生产入口：先查已学到的 AUMID→真实进程映射，再走运行时解析：
+/// ① 系统应用目录名称；② 窗口/进程 AUMID 反查；③ 系统应用目录 AppID / 快捷方式目标 exe；
+/// ④ AUMID 本身带 `.exe`；⑤ 当前唯一在出声的音频应用；⑥ AUMID 末段兜底。
 fn resolve_smtc_identity(aumid: &str) -> SmtcAppIdentity {
-    resolve_smtc_identity_generic(
+    let shell_name = crate::media::shellapps::display_name_for_aumid(aumid);
+    let shell_for_audio = shell_name.clone();
+    let audio_guess = || {
+        // ① 当前唯一在出声的音频应用（「唯一出声」原则）
+        if let Some(a) = wasapi::unique_active_app() {
+            return Some((a.pid, a.image));
+        }
+        // ② 非出声但要保持身份：音频会话应用的系统显示名与 SMTC 系统应用名完全一致
+        //    （如汽水音乐 AUMID 就是显示名：暂停时仍能对上 sodamusic.exe）
+        let want = shell_for_audio.as_deref()?;
+        wasapi::audio_session_apps()
+            .into_iter()
+            .find(|a| {
+                crate::media::appname::display_name_for_process(a.pid, &a.image)
+                    .eq_ignore_ascii_case(want)
+            })
+            .map(|a| (a.pid, a.image))
+    };
+    resolve_smtc_identity_with(
         aumid,
+        shell_name,
         || process_probe_for_aumid(aumid),
+        || live_shell_image_for_aumid(aumid),
+        audio_guess,
         crate::media::appname::display_name_for_process,
     )
+}
+
+/// 带已知映射缓存的解析（媒体线程与枚举共用）：
+/// 已学到的 `AUMID → 真实进程` 优先（暂停 / 不报位置时身份也不漂移）；新解析到真实
+/// 进程就立刻写进内存索引，后续判定与枚举直接命中。
+fn resolve_identity_with_cache(aumid: &str, index: &MediaIndex) -> SmtcAppIdentity {
+    let cached = index.identity("", aumid);
+    if cached.source == blacklist::IdentitySource::Cache && !cached.key.is_empty() {
+        let process = cached.key;
+        let pid = if crate::media::appname::is_generic_container(&process) {
+            0
+        } else {
+            crate::media::appname::find_pid_by_image(&process).unwrap_or(0)
+        };
+        let shell_name = crate::media::shellapps::display_name_for_aumid(aumid);
+        let display_name = shell_name
+            .unwrap_or_else(|| crate::media::appname::display_name_for_process(pid, &process));
+        return SmtcAppIdentity {
+            display_name,
+            process_name: process,
+            source: "cache",
+            resolved: true,
+        };
+    }
+    let ident = resolve_smtc_identity(aumid);
+    if ident.resolved && !ident.process_name.is_empty() && !aumid.trim().is_empty() {
+        index.learn(&[(aumid.to_string(), ident.process_name.clone())]);
+    }
+    ident
 }
 
 /// 媒体线程的全部可变状态。
@@ -1496,7 +1564,7 @@ impl PollState {
                 .SourceAppUserModelId()
                 .map(|h| h.to_string())
                 .unwrap_or_default();
-            let process_name = resolve_smtc_identity(&aumid).process_name;
+            let process_name = resolve_identity_with_cache(&aumid, &self.index).process_name;
             // `MediaIndex::identity` 是纯内存三级回退（缓存 → 运行时真实进程名 → AUMID 末段），
             // 这里零 IO / 零 COM，与 G7 的判定口径完全同源。
             // v1.12.0：`ignored` 的语义是「永不选中」——白名单非空时名单外同样
@@ -1536,7 +1604,7 @@ impl PollState {
         self.parts = SessionParts::default();
         self.parts.aumid = c.aumid.clone();
         self.parts.process_name = c.process_name.clone();
-        self.parts.app_name = resolve_smtc_identity(&c.aumid).display_name;
+        self.parts.app_name = resolve_identity_with_cache(&c.aumid, &self.index).display_name;
         self.cadence = Cadence::default();
         self.cover = CoverMemo::default();
         self.session_events = None; // Drop 会反注册旧订阅；按新 AUMID 重新挂
@@ -1628,7 +1696,8 @@ impl PollState {
                 if let Some(c) = candidates.iter().find(|c| c.ignored) {
                     self.parts.aumid = c.aumid.clone();
                     self.parts.process_name = c.process_name.clone();
-                    self.parts.app_name = resolve_smtc_identity(&c.aumid).display_name;
+                    self.parts.app_name =
+                        resolve_identity_with_cache(&c.aumid, &self.index).display_name;
                 }
                 self.display_session = None;
                 // 1s 闸下会反复走到这里：只在「忽略身份真的变了 / 刚进入空态」
@@ -1713,7 +1782,7 @@ impl PollState {
             .SourceAppUserModelId()
             .map(|h| h.to_string())
             .unwrap_or_default();
-        let resolved = resolve_smtc_identity(&aumid);
+        let resolved = resolve_identity_with_cache(&aumid, &self.index);
         // 身份字段照常刷新（ARCH-G7 §4.5：不改 parts 字段语义，
         // process_name 还被 session_matches / has_changed 消费）
         self.parts.aumid = aumid;
@@ -1998,7 +2067,7 @@ impl PollState {
                 .unwrap_or_default();
             // 身份解析一次，过滤判定与下面两支赋值共用（运行时真实进程 +
             // appname → AUMID 兜底；探测自带缓存，无任何静态对照表）。
-            let identity = resolve_smtc_identity(&aumid);
+            let identity = resolve_identity_with_cache(&aumid, &self.index);
             if self.index.is_filtered(&identity.process_name, &aumid) {
                 self.parts.aumid = aumid;
                 self.parts.app_name = identity.display_name.clone();
@@ -2602,75 +2671,122 @@ pub struct MediaAppEntry {
     pub playable: bool,
     /// true = 名字是**真实进程名**（来自缓存或运行时反查）；false = AUMID 末段兜底（可能是猜的）
     pub resolved: bool,
-    /// "cache" | "process" | "aumid" | "audio"（诊断 + 前端软提示用；"audio" = 仅音频会话应用）
+    /// "cache" | "process" | "aumid" | "audio"（诊断 + 前端软提示用；"audio" = 来自音频会话的真实进程行）
     pub source: &'static str,
 }
 
-/// 仅音频会话（无 SMTC 会话）应用的列表行（纯函数骨架，可单测）。
+/// 音频会话行装配用的回调类型（宿主进程查找 / 显示名解析）。
+type HostOf<'a> = &'a dyn Fn(u32, &str) -> Option<(u32, String)>;
+type NameOf<'a> = &'a dyn Fn(u32, &str) -> String;
+
+/// 音频会话应用 → 列表行（纯函数，可单测）。
 ///
-/// 这类应用（如腾讯视频客户端）的「进程身份」来自音频会话所属进程的映像名，
-/// 是真实文件名：`playable = true`、`resolved = true`、`source = "audio"`；
-/// 显示名由调用方传入的 `resolve(pid, process)` 解析（生产走 `appname`：
-/// 通用容器宿主 → exe 版本信息 → 映像名兜底，避免未知播放器；无静态表）。
-fn audio_only_entry(
-    pid: u32,
-    image: &str,
-    resolve: &mut dyn FnMut(u32, &str) -> String,
-) -> Option<MediaAppEntry> {
-    let process = blacklist::normalize_entry(image).ok()?;
-    if process == "barline.exe" {
-        return None;
+/// 每个真实进程一条：同一映像名的多个进程 / 多个播放设备上的会话合并；
+/// 嵌入式运行时 / 助手进程（`host_of` 返回宿主）归并到宿主身份，不单独成行。
+fn collect_audio_app_rows(
+    sessions: &[wasapi::AudioSessionApp],
+    host_of: HostOf<'_>,
+    name_of: NameOf<'_>,
+) -> Vec<MediaAppEntry> {
+    let mut rows: Vec<MediaAppEntry> = Vec::new();
+    for s in sessions {
+        let (pid, image) = host_of(s.pid, &s.image).unwrap_or((s.pid, s.image.clone()));
+        let process = image.trim().to_ascii_lowercase();
+        if process.is_empty() || process == "barline.exe" {
+            continue;
+        }
+        if rows.iter().any(|r| r.process == process) {
+            continue;
+        }
+        let display_name = name_of(pid, &process);
+        rows.push(MediaAppEntry {
+            process,
+            display_name,
+            playable: true,
+            resolved: true,
+            source: "audio",
+        });
     }
-    let display_name = resolve(pid, &process);
-    Some(MediaAppEntry {
-        process,
-        display_name,
-        playable: true,
-        resolved: true,
-        source: "audio",
-    })
+    rows
 }
 
-/// 把「没有 SMTC 会话、只在音频会话里出现」的应用补到枚举列表末尾（纯函数）。
+/// 媒体会话 → 列表行（纯函数，可单测）。
 ///
-/// - 镜像名先归一化（小写、补 `.exe`），空 / 非法直接丢弃；
-/// - 与已有 SMTC 条目同进程（主干相等）或能通过 `session_matches` 对上某个
-///   SMTC AUMID 的跳过——同一个应用不该出现两行；
-/// - 同一镜像名的多个 pid 只留一行；新补条目按进程名排序，顺序稳定。
-fn append_audio_only_apps(
-    apps: &mut Vec<MediaAppEntry>,
-    smtc_aumids: &[String],
-    images: &[(u32, String)],
-    resolve: &mut dyn FnMut(u32, &str) -> String,
-) {
-    let mut seen: HashSet<String> = apps
-        .iter()
-        .filter(|a| !a.process.is_empty())
-        .map(|a| a.process.clone())
-        .collect();
-    let mut audio_rows: Vec<MediaAppEntry> = Vec::new();
-    for (pid, image) in images {
-        let Some(row) = audio_only_entry(*pid, image, resolve) else {
-            continue;
-        };
-        if seen.contains(&row.process) {
+/// 只有解析到**真实进程**、且不是嵌入式运行时容器的会话才进列表；解析不到真实进程
+/// 的幽灵会话直接跳过（不再出现「进程名未能验证」的假条目）。空 AUMID 只置标记，
+/// 由调用方补一条灰态行。
+fn collect_smtc_rows(
+    aumids: &[String],
+    resolve: &dyn Fn(&str) -> SmtcAppIdentity,
+    is_container: &dyn Fn(&str) -> bool,
+) -> (Vec<MediaAppEntry>, Vec<(String, String)>, bool) {
+    let mut rows: Vec<MediaAppEntry> = Vec::new();
+    let mut learned: Vec<(String, String)> = Vec::new();
+    let mut has_empty = false;
+    for aumid in aumids {
+        if aumid.trim().is_empty() {
+            has_empty = true;
             continue;
         }
-        if smtc_aumids.iter().any(|aumid| {
-            !aumid.trim().is_empty() && crate::media::session_matches(image, "", aumid)
-        }) {
+        let ident = resolve(aumid);
+        if !ident.resolved || ident.process_name.trim().is_empty() {
             continue;
         }
-        if !seen.insert(row.process.clone()) {
+        let process = ident.process_name.trim().to_ascii_lowercase();
+        if process == "barline.exe" || is_container(&process) {
             continue;
         }
-        audio_rows.push(row);
+        if !learned.iter().any(|(a, _)| a == aumid) {
+            learned.push((aumid.clone(), process.clone()));
+        }
+        if let Some(row) = rows.iter_mut().find(|r| r.process == process) {
+            if !ident.display_name.is_empty() {
+                row.display_name = ident.display_name;
+            }
+            continue;
+        }
+        rows.push(MediaAppEntry {
+            process,
+            display_name: ident.display_name,
+            playable: true,
+            resolved: true,
+            source: ident.source,
+        });
     }
-    audio_rows.sort_by(|a, b| a.process.cmp(&b.process));
-    if !audio_rows.is_empty() {
-        crate::log_debug!("枚举：补入仅音频会话应用 {} 条", audio_rows.len());
+    (rows, learned, has_empty)
+}
+
+/// 两路结果按真实进程合并去重（纯函数，可单测）：同一进程只留一行；
+/// 媒体会话给出的系统应用名（开始菜单名）覆盖到该行，显示名与系统一致。
+fn merge_detected_apps(
+    audio_rows: Vec<MediaAppEntry>,
+    smtc_rows: Vec<MediaAppEntry>,
+) -> Vec<MediaAppEntry> {
+    let mut out = audio_rows;
+    for row in smtc_rows {
+        if row.process.is_empty() {
+            continue;
+        }
+        if let Some(existing) = out.iter_mut().find(|r| r.process == row.process) {
+            if !row.display_name.is_empty() {
+                existing.display_name = row.display_name;
+            }
+        } else {
+            out.push(row);
+        }
     }
-    apps.extend(audio_rows);
+    out.sort_by(|a, b| a.process.cmp(&b.process));
+    out
+}
+
+fn empty_aumid_row() -> MediaAppEntry {
+    MediaAppEntry {
+        process: String::new(),
+        display_name: crate::media::UNKNOWN_APP_NAME.to_string(),
+        playable: false,
+        resolved: false,
+        source: "aumid",
+    }
 }
 
 /// 收集阶段的纯函数（D2）：保留每个非空 AUMID；空 AUMID 的会话没有任何
@@ -2691,69 +2807,28 @@ fn collapse_unknown_aumids(raw: Vec<String>) -> Vec<String> {
     out
 }
 
-/// finish 阶段的单行装配（纯函数，无 COM）：缓存 → 运行时真实进程 → AUMID 末段。
-/// 不使用任何静态对照表；空 AUMID 会得到 `playable=false` 的灰态行。
-fn media_app_entry(aumid: &str, index: &MediaIndex) -> MediaAppEntry {
-    let id = index.identity("", aumid);
-    // ① 枚举缓存里已学到真实进程（app_names 按 AUMID 记过）
-    if id.source == blacklist::IdentitySource::Cache && !id.key.is_empty() {
-        let display_name = match crate::media::appname::find_pid_by_image(&id.key) {
-            Some(pid) => crate::media::appname::display_name_for_process(pid, &id.key),
-            None => crate::media::appname::display_name_for_process(0, &id.key),
-        };
-        return MediaAppEntry {
-            playable: true,
-            resolved: true,
-            process: id.key,
-            display_name,
-            source: "cache",
-        };
-    }
-    // ② AUMID → 真实进程（窗口属性 / 进程 AUMID / 带 .exe 的 AUMID），
-    //    显示名走 appname（父进程宿主 / exe 版本信息 / 映像名兜底）
-    let runtime = resolve_smtc_identity(aumid);
-    if runtime.resolved {
-        return MediaAppEntry {
-            playable: !runtime.process_name.is_empty(),
-            resolved: true,
-            process: runtime.process_name,
-            display_name: runtime.display_name,
-            source: runtime.source,
-        };
-    }
-    // ③ 实在反查不到进程：保留 AUMID 末段身份（可加入名单），显示 AUMID 末段而非未知
-    MediaAppEntry {
-        playable: !id.key.is_empty(),
-        resolved: false,
-        process: id.key,
-        display_name: runtime.display_name,
-        source: "aumid",
-    }
-}
 
 /// 枚举一次（**必须跑在媒体线程**：`Manager` 是 MTA 对象，反查含 `OpenProcess`）。
 ///
-/// 三步（ARCH-G7 §5.1）：① collect（`GetSessions` → 逐会话 AUMID）
-/// → ② reverse（只对表未命中且缓存未命中的条目做 WASAPI 反查）
-/// → ③ finish（`identity()` 三级回退定 process / resolved / source）。
+/// 两路来源按**真实进程**合并去重：
+/// 1. 所有活动播放设备上的音频会话（与系统音量合成器同范围，含虚拟声卡）→ 真实进程行；
+/// 2. 系统媒体会话（SMTC）→ 解析到真实进程的才加入（可覆盖到同一进程行，并带上
+///    Windows 开始菜单里的本地化应用名）；解析不到真实进程的幽灵会话不单列。
+///
+/// 嵌入式运行时容器（WebView2 等）不算独立应用：音频会话侧归并到宿主进程，
+/// 媒体会话侧直接跳过，避免从同名进程里任选一个取名导致时对时错。
 ///
 /// **读取白名单（§5.4，超出的都是 bug）**：`GetSessions` / `GetAt` /
-/// `SourceAppUserModelId` / WASAPI 会话枚举 + `GetProcessId` +
+/// `SourceAppUserModelId` / WASAPI 会话枚举 + `GetProcessId` /
 /// `launch::process_image_name` / `session_matches`（纯内存）。
 /// **禁止** `TryGetMediaPropertiesAsync` / `GetTimelineProperties` /
 /// `GetPlaybackInfo` / 封面读取 / `Manager::RequestAsync().join()` / 任何文件写。
-///
-/// G8-①：这里枚举的是**全部**会话，而不是只看 `GetCurrentSession()`——
-/// 与「黑名单应用是当前会话时改显示其它正常会话」的多会话口径一致；
-/// 设置页「检测到的应用」因此能列出所有候选，用户从列表加入最稳。
-///
-/// D2：空 AUMID 的会话不丢弃，合并成一条灰态行（`playable=false`）。
 fn enumerate_apps(mgr: &Manager, index: &MediaIndex) -> MediaAppsSnapshot {
     let start = Instant::now();
     let _sp = Span::with_threshold("smtc.enumerate", perf::SMTC_SLOW_MS);
 
-    // ---- ① collect：SMTC 会话 → aumid 列表（空 AUMID 合并成一条灰态行） ----
-    let sessions: Vec<String> = match mgr.GetSessions() {
+    // ---- ① 系统媒体会话 → AUMID 列表（空 AUMID 合并成一条灰态行） ----
+    let aumids: Vec<String> = match mgr.GetSessions() {
         Ok(view) => {
             // windows-rs 0.62：IVectorView 的取元素方法是 GetAt(i)，
             // 大小属性方法名是 Size()（ARCH 文档里的 GetCount 是笔误口径）
@@ -2788,65 +2863,30 @@ fn enumerate_apps(mgr: &Manager, index: &MediaIndex) -> MediaAppsSnapshot {
         }
     };
 
-    // 内存缓存未命中的条目才做 WASAPI 反向学习
-    let mut over_budget = false;
-    let mut learned: Vec<(String, String)> = Vec::new();
-    let targets: Vec<(usize, String)> = sessions
-        .iter()
-        .enumerate()
-        .filter(|(_, aumid)| {
-            let id = index.identity("", aumid);
-            !id.key.is_empty() && id.source != blacklist::IdentitySource::Cache
-        })
-        .map(|(i, aumid)| (i, aumid.clone()))
-        .collect();
-
-    // ---- ② reverse：一次 WASAPI 遍历，拿「音频会话 pid → 真实镜像名」----
-    // 同时供 ④「仅音频会话应用」列表补全复用，不再二次枚举。
-    let (images, budget_hit) = {
+    // ---- ② 音频会话（所有活动播放设备）→ 真实进程行 ----
+    let sessions = {
         let _lp = Span::with_threshold("smtc.lookup", perf::SMTC_SLOW_MS);
-        collect_audio_session_images()
+        wasapi::audio_session_apps()
     };
-    if budget_hit {
-        over_budget = true;
+    let audio_rows = collect_audio_app_rows(
+        &sessions,
+        &crate::media::appname::host_identity_for,
+        &crate::media::appname::display_name_for_process,
+    );
+
+    // ---- ③ 媒体会话 → 解析到真实进程的才成行，并按真实进程合并 ----
+    let (smtc_rows, learned, has_empty) = collect_smtc_rows(
+        &aumids,
+        &|aumid| resolve_identity_with_cache(aumid, index),
+        &crate::media::appname::is_generic_container,
+    );
+    let mut apps = merge_detected_apps(audio_rows, smtc_rows);
+    if has_empty {
+        apps.push(empty_aumid_row());
     }
-    if !targets.is_empty() {
-        let mut learned_set: HashSet<String> = HashSet::new();
-        for (_, want_aumid) in &targets {
-            // 对得上音频会话 → 真实进程名；对不上 → 留给 ③ 级兜底（失败不静默）
-            if let Some((_, image)) = images
-                .iter()
-                .find(|(_, image)| crate::media::session_matches(image, "", want_aumid))
-            {
-                if learned_set.insert(want_aumid.clone()) {
-                    learned.push((want_aumid.clone(), image.clone()));
-                }
-            }
-        }
-        if !learned.is_empty() {
-            // 反查成功后**立刻**写内存副本（本轮 tick 即生效；配置落盘由 UI 线程做）
-            index.learn(&learned);
-        }
-    }
-
-    // ---- ③ finish：缓存 → 运行时真实进程 → AUMID 末段 ----
-    let smtc_aumids = sessions.clone();
-    let mut apps: Vec<MediaAppEntry> = sessions
-        .iter()
-        .map(|aumid| media_app_entry(aumid, index))
-        .collect();
-
-    // ---- ④ 仅音频会话应用：无 SMTC 会话、只在 WASAPI 音频会话里出现的应用 ----
-    // 典型：腾讯视频客户端（QQLive.exe → 音频会话在子进程 TMPThumb.exe）不报 SMTC，
-    // 但能被音频会话认出来；补进列表用户才能把它加进黑名单 / 白名单。
-    let mut resolve = crate::media::appname::display_name_for_process;
-    append_audio_only_apps(&mut apps, &smtc_aumids, &images, &mut resolve);
-
-    // 出口复核总预算：超了照发结果 + over_budget，只记日志（ARCH-G7 §5.2 检查点 4）
-    let elapsed = start.elapsed();
-    if elapsed > Duration::from_millis(limits::ENUM_TOTAL_BUDGET_MS) {
-        over_budget = true;
-        crate::log_warn!("枚举超出总预算 {}ms", elapsed.as_millis());
+    let over_budget = start.elapsed() > Duration::from_millis(limits::ENUM_TOTAL_BUDGET_MS);
+    if over_budget {
+        crate::log_warn!("枚举超出总预算 {}ms", start.elapsed().as_millis());
     }
     MediaAppsSnapshot {
         apps,
@@ -2854,83 +2894,6 @@ fn enumerate_apps(mgr: &Manager, index: &MediaIndex) -> MediaAppsSnapshot {
         learned,
         over_budget,
     }
-}
-
-/// WASAPI 反查的采集步：**一次** `CoCreateInstance` → `GetDefaultAudioEndpoint`
-/// → `Activate(IAudioSessionManager2)` → `GetSessionEnumerator`，遍历音频会话取
-/// `(pid, 镜像名)`。三道闸门：会话数 ≤ `limits::ENUM_MAX_AUDIO_SESSIONS`、
-/// 进程镜像名查询 ≤ `limits::ENUM_MAX_LOOKUPS` 且每次调用**之前**查
-/// `limits::ENUM_LOOKUP_BUDGET_MS` deadline、pid 去重（浏览器每标签一个会话）。
-/// 返回 `(去重后的 (pid, 镜像名) 列表, 是否撞了闸门)`。
-///
-/// **单次失败只跳过、绝不 `?` 提前返回整个枚举**（wasapi.rs 的既有教训）。
-/// `OpenProcess` / `QueryFullProcessImageNameW` 是同步系统调用、不可中断——
-/// 兜底只能是"调用前查预算 + 失败即降级"，不许写伪超时。
-fn collect_audio_session_images() -> (Vec<(u32, String)>, bool) {
-    let deadline = Instant::now() + Duration::from_millis(limits::ENUM_LOOKUP_BUDGET_MS);
-    let mut over_budget = false;
-    let chain: windows::core::Result<IAudioSessionEnumerator> = (|| {
-        // SAFETY: 所有 COM 对象在闭包作用域内释放；CLSID 是系统注册的进程内组件。
-        unsafe {
-            let enumerator: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-            let device = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
-            let mgr: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
-            mgr.GetSessionEnumerator()
-        }
-    })();
-    let sessions = match chain {
-        Ok(s) => s,
-        Err(e) => {
-            crate::log_warn!("音频会话不可用，反查跳过：{e}");
-            return (Vec::new(), false);
-        }
-    };
-    // SAFETY: sessions 是活的 COM 对象，以下调用全部在作用域内。
-    let count = unsafe { sessions.GetCount().unwrap_or(0) };
-    let mut images: Vec<(u32, String)> = Vec::new();
-    let mut seen_pids: HashSet<u32> = HashSet::new();
-    let mut visited = 0usize;
-    for i in 0..count {
-        if visited >= limits::ENUM_MAX_AUDIO_SESSIONS {
-            over_budget = true;
-            break;
-        }
-        visited += 1;
-        // SAFETY: 同上。
-        let Ok(ctrl) = (unsafe { sessions.GetSession(i) }) else {
-            continue;
-        };
-        let Ok(ctl2) = ctrl.cast::<IAudioSessionControl2>() else {
-            continue;
-        };
-        // SAFETY: ctl2 有效。
-        let Ok(pid) = (unsafe { ctl2.GetProcessId() }) else {
-            continue;
-        };
-        if pid == 0 || pid == std::process::id() {
-            continue;
-        }
-        if !seen_pids.insert(pid) {
-            continue; // pid 去重：同一进程的多个音频会话只查一次镜像名
-        }
-        if Instant::now() >= deadline || images.len() >= limits::ENUM_MAX_LOOKUPS {
-            over_budget = true;
-            crate::log_warn!(
-                "枚举反查超上限：会话={visited} 进程={}（上限 {} / {}）",
-                images.len(),
-                limits::ENUM_MAX_AUDIO_SESSIONS,
-                limits::ENUM_MAX_LOOKUPS
-            );
-            break;
-        }
-        let name = crate::media::launch::process_image_name(pid);
-        if name.is_empty() {
-            continue; // 权限 / 进程已退出 → 该进程降级，不影响其它
-        }
-        images.push((pid, name));
-    }
-    (images, over_budget)
 }
 
 /// 当前时刻的 epoch 毫秒（`at` 字段；JS 用 `new Date(at)` 格式化）。
@@ -3779,21 +3742,12 @@ mod g7_blacklist_regression {
             "全是无身份会话时也只合并成一行"
         );
 
-        let idx = MediaIndex::new(&crate::config::MediaConfig::default());
-        let unknown = media_app_entry("", &idx);
+        let unknown = empty_aumid_row();
         assert!(!unknown.playable, "空 AUMID 不可加入名单");
         assert!(!unknown.resolved);
         assert!(unknown.process.is_empty());
         assert_eq!(unknown.display_name, "未知播放器");
         assert_eq!(unknown.source, "aumid");
-
-        // 非空 AUMID 即使没有进程信息，也显示 AUMID 末段而不是「未知播放器」
-        let unnamed = media_app_entry("Vendor.NewPlayer!Main", &idx);
-        assert!(unnamed.playable);
-        assert!(!unnamed.resolved);
-        assert_eq!(unnamed.process, "main.exe");
-        assert_eq!(unnamed.display_name, "Main");
-        assert_eq!(unnamed.source, "aumid");
     }
 }
 
@@ -6775,11 +6729,9 @@ mod wasapi_fallback_tests {
 
     #[test]
     fn fallback_app_name_without_metadata_uses_image_name_not_table() {
-        // pid=0 读不到版本信息 / 宿主：只按映像名兜底（证明没有隐藏对照表）
+        // pid=0 读不到版本信息 / 宿主 / 系统应用目录：只按映像名兜底（证明没有隐藏对照表）
         for (image, want) in [
-            ("QQLive.exe", "qqlive"),
-            ("TMPThumb.exe", "tmpthumb"),
-            ("steam.exe", "steam"),
+            ("zzz-player.exe", "zzz-player"),
             ("weird-player.exe", "weird-player"),
         ] {
             assert_eq!(
@@ -6924,93 +6876,166 @@ mod wasapi_fallback_tests {
 }
 
 #[cfg(test)]
-mod detected_audio_only_tests {
+mod detected_apps_tests {
     use super::*;
 
-    #[test]
-    fn audio_only_entry_maps_real_process_names() {
-        let mut resolve = |_pid: u32, image: &str| match image {
-            "qqlive.exe" => "腾讯视频".to_string(),
-            "weird-player.exe" => "weird-player".to_string(),
-            other => other.to_string(),
-        };
-        let row = audio_only_entry(10, "QQLive.exe", &mut resolve).expect("腾讯视频应可加入名单");
-        assert_eq!(row.process, "qqlive.exe");
-        assert_eq!(row.display_name, "腾讯视频");
-        assert!(row.playable);
-        assert!(row.resolved);
-        assert_eq!(row.source, "audio");
+    fn audio_session(pid: u32, image: &str) -> wasapi::AudioSessionApp {
+        wasapi::AudioSessionApp {
+            pid,
+            image: image.to_string(),
+            active: false,
+        }
+    }
 
-        let unknown =
-            audio_only_entry(20, "weird-player.exe", &mut resolve).expect("未知应用也能按进程名加入");
-        assert_eq!(unknown.process, "weird-player.exe");
-        assert_eq!(unknown.display_name, "weird-player", "不得再显示成未知播放器");
-        assert!(unknown.playable && unknown.resolved);
-
-        // 自身 / 空 / 非法字符都不进列表
-        assert!(audio_only_entry(1, "barline.exe", &mut resolve).is_none());
-        assert!(audio_only_entry(1, "", &mut resolve).is_none());
-        assert!(audio_only_entry(1, "   ", &mut resolve).is_none());
-        assert!(audio_only_entry(1, "bad*name.exe", &mut resolve).is_none());
+    fn ident(display: &str, process: &str, source: &'static str, resolved: bool) -> SmtcAppIdentity {
+        SmtcAppIdentity {
+            display_name: display.to_string(),
+            process_name: process.to_string(),
+            source,
+            resolved,
+        }
     }
 
     #[test]
-    fn audio_only_rows_dedupe_against_smtc_and_each_other() {
-        let mut apps = vec![MediaAppEntry {
-            process: "msedge.exe".to_string(),
-            display_name: "Edge".to_string(),
-            playable: true,
-            resolved: true,
-            source: "process",
-        }];
-        let smtc = vec!["MSEdge".to_string(), "msedgewebview2.exe".to_string()];
-        let images = vec![
-            (10, "msedge.exe".to_string()),
-            (20, "QQLive.exe".to_string()),
-            (21, "qqlive.exe".to_string()), // 同一应用另一个进程 → 不重复
-            (30, "msedgewebview2.exe".to_string()), // 对上 SMTC AUMID → 不重复
-            (40, "weird-player.exe".to_string()),
-            (50, "barline.exe".to_string()),
+    fn audio_rows_use_real_process_names_and_merge_helpers_into_host() {
+        let sessions = vec![
+            audio_session(20, "QQLive.exe"),
+            audio_session(21, "qqlive.exe"), // 同映像名另一个进程 → 一行
+            audio_session(30, "msedgewebview2.exe"),
+            audio_session(1, "barline.exe"), // 自身不进列表
+            audio_session(40, "weird-player.exe"),
         ];
-        let mut resolve = |_pid: u32, image: &str| match image {
+        let host_of = |_pid: u32, image: &str| {
+            (image.eq_ignore_ascii_case("msedgewebview2.exe"))
+                .then(|| (100u32, "qqlive.exe".to_string()))
+        };
+        let name_of = |_pid: u32, image: &str| match image {
             "qqlive.exe" => "腾讯视频".to_string(),
             other => other.trim_end_matches(".exe").to_string(),
         };
-        append_audio_only_apps(&mut apps, &smtc, &images, &mut resolve);
-
-        let processes: Vec<&str> = apps.iter().map(|a| a.process.as_str()).collect();
-        assert_eq!(
-            processes,
-            vec!["msedge.exe", "qqlive.exe", "weird-player.exe"],
-            "已有 SMTC 条目保留在前，新增条目按进程名排序且去重"
-        );
-        let qq = apps.iter().find(|a| a.process == "qqlive.exe").unwrap();
+        let rows = collect_audio_app_rows(&sessions, &host_of, &name_of);
+        let processes: Vec<&str> = rows.iter().map(|r| r.process.as_str()).collect();
+        assert_eq!(processes, vec!["qqlive.exe", "weird-player.exe"]);
+        let qq = &rows[0];
         assert_eq!(qq.display_name, "腾讯视频");
         assert!(qq.playable && qq.resolved);
         assert_eq!(qq.source, "audio");
-        let weird = apps.iter().find(|a| a.process == "weird-player.exe").unwrap();
-        assert_eq!(weird.display_name, "weird-player");
+        // 嵌入式运行时容器归并到宿主，不单独成行
+        assert!(rows.iter().all(|r| r.process != "msedgewebview2.exe"));
     }
 
     #[test]
-    fn audio_only_apps_still_listed_when_no_smtc_session_exists() {
-        let mut apps: Vec<MediaAppEntry> = Vec::new();
-        let mut resolve = |_pid: u32, image: &str| match image {
-            "qqlive.exe" => "腾讯视频".to_string(),
-            other => other.to_string(),
+    fn smtc_rows_keep_only_real_processes_and_skip_ghosts_and_containers() {
+        let aumids = vec![
+            "cloudmusic.exe".to_string(),
+            "汽水音乐".to_string(),
+            "cn.toside.music.desktop".to_string(),
+            "msedgewebview2.exe".to_string(),
+            "com.vendor.ghost".to_string(),
+            String::new(),
+            String::new(),
+        ];
+        let resolve = |aumid: &str| match aumid {
+            "cloudmusic.exe" => ident("网易云音乐", "cloudmusic.exe", "process", true),
+            "汽水音乐" => ident("汽水音乐", "sodamusic.exe", "process", true),
+            "cn.toside.music.desktop" => ident("LX Music", "lx-music-desktop.exe", "process", true),
+            "msedgewebview2.exe" => ident("Microsoft Edge WebView2", "msedgewebview2.exe", "process", true),
+            _ => ident("Ghost", "", "aumid", false),
         };
-        append_audio_only_apps(
-            &mut apps,
-            &[],
-            &[(4336, "qqlive.exe".to_string())],
-            &mut resolve,
+        let is_container = |p: &str| p.eq_ignore_ascii_case("msedgewebview2.exe");
+        let (rows, learned, has_empty) = collect_smtc_rows(&aumids, &resolve, &is_container);
+        let processes: Vec<&str> = rows.iter().map(|r| r.process.as_str()).collect();
+        assert_eq!(
+            processes,
+            vec!["cloudmusic.exe", "sodamusic.exe", "lx-music-desktop.exe"]
         );
-        assert_eq!(apps.len(), 1);
-        assert_eq!(apps[0].process, "qqlive.exe");
-        assert_eq!(apps[0].display_name, "腾讯视频");
-        assert!(apps[0].playable);
+        assert!(rows.iter().all(|r| r.playable && r.resolved));
+        let soda = rows.iter().find(|r| r.process == "sodamusic.exe").unwrap();
+        assert_eq!(soda.display_name, "汽水音乐");
+        // 解析到真实进程的会话都要进学习列表，供 UI 持久化
+        assert_eq!(learned.len(), 3);
+        assert!(learned.iter().any(|(a, p)| a == "cn.toside.music.desktop" && p == "lx-music-desktop.exe"));
+        // 幽灵会话不单列，空 AUMID 只留标记
+        assert!(rows.iter().all(|r| r.process != "ghost.exe" && !r.process.is_empty()));
+        assert!(has_empty);
     }
 
+    #[test]
+    fn merge_dedupes_by_real_process_and_prefers_shell_display_name() {
+        let audio_rows = vec![
+            MediaAppEntry {
+                process: "cloudmusic.exe".to_string(),
+                display_name: "cloudmusic".to_string(),
+                playable: true,
+                resolved: true,
+                source: "audio",
+            },
+            MediaAppEntry {
+                process: "sodamusic.exe".to_string(),
+                display_name: "SodaMusic".to_string(),
+                playable: true,
+                resolved: true,
+                source: "audio",
+            },
+            MediaAppEntry {
+                process: "tmpthumb.exe".to_string(),
+                display_name: "腾讯视频".to_string(),
+                playable: true,
+                resolved: true,
+                source: "audio",
+            },
+        ];
+        let smtc_rows = vec![
+            MediaAppEntry {
+                process: "cloudmusic.exe".to_string(),
+                display_name: "网易云音乐".to_string(),
+                playable: true,
+                resolved: true,
+                source: "process",
+            },
+            MediaAppEntry {
+                process: "sodamusic.exe".to_string(),
+                display_name: "汽水音乐".to_string(),
+                playable: true,
+                resolved: true,
+                source: "process",
+            },
+            MediaAppEntry {
+                process: "lx-music-desktop.exe".to_string(),
+                display_name: "LX Music".to_string(),
+                playable: true,
+                resolved: true,
+                source: "process",
+            },
+        ];
+        let merged = merge_detected_apps(audio_rows, smtc_rows);
+        let processes: Vec<&str> = merged.iter().map(|r| r.process.as_str()).collect();
+        assert_eq!(
+            processes,
+            vec![
+                "cloudmusic.exe",
+                "lx-music-desktop.exe",
+                "sodamusic.exe",
+                "tmpthumb.exe"
+            ],
+            "一软件一行，按进程名排序"
+        );
+        let by = |p: &str| merged.iter().find(|r| r.process == p).unwrap();
+        assert_eq!(by("cloudmusic.exe").display_name, "网易云音乐");
+        assert_eq!(by("sodamusic.exe").display_name, "汽水音乐");
+        assert_eq!(by("lx-music-desktop.exe").display_name, "LX Music");
+        assert_eq!(by("tmpthumb.exe").display_name, "腾讯视频");
+        assert!(merged.iter().all(|r| r.playable && r.resolved));
+    }
+
+    #[test]
+    fn empty_aumid_row_stays_unplayable_grey() {
+        let row = empty_aumid_row();
+        assert!(!row.playable && !row.resolved);
+        assert!(row.process.is_empty());
+        assert_eq!(row.display_name, "未知播放器");
+        assert_eq!(row.source, "aumid");
+    }
 }
 
 #[cfg(test)]
@@ -7020,9 +7045,12 @@ mod smtc_identity_tests {
     #[test]
     fn new_smtc_app_resolves_without_any_table_entry() {
         // 假想的新播放器：没有任何预设表，运行时反查到真实进程与版本名即可
-        let ident = resolve_smtc_identity_generic(
+        let ident = resolve_smtc_identity_with(
             "com.vendor.newplayer.desktop",
+            None,
             || Some((4242, "newplayer.exe".to_string())),
+            || None,
+            || None,
             |_pid, image| {
                 assert_eq!(image, "newplayer.exe");
                 "New Player".to_string()
@@ -7035,6 +7063,55 @@ mod smtc_identity_tests {
     }
 
     #[test]
+    fn shell_name_wins_and_identity_comes_from_active_audio_bridge() {
+        // 汽水音乐：SMTC AUMID 是显示名，系统应用目录给出名称，真实进程靠「唯一在出声」关联
+        let ident = resolve_smtc_identity_with(
+            "汽水音乐",
+            Some("汽水音乐".to_string()),
+            || None,
+            || None,
+            || Some((4028, "sodamusic.exe".to_string())),
+            |_pid, _image| "SodaMusic".to_string(),
+        );
+        assert_eq!(ident.display_name, "汽水音乐");
+        assert_eq!(ident.process_name, "sodamusic.exe");
+        assert!(ident.resolved);
+    }
+
+    #[test]
+    fn shortcut_target_layer_resolves_electron_aumid_without_audio() {
+        // LX Music：AUMID 与进程名无公共子串，系统应用目录的快捷方式目标给出真实 exe
+        let ident = resolve_smtc_identity_with(
+            "cn.toside.music.desktop",
+            Some("LX Music".to_string()),
+            || None,
+            || Some("lx-music-desktop.exe".to_string()),
+            || panic!("已有真实 exe 时不应再退到唯一出声"),
+            |_pid, _image| "lx-music-desktop".to_string(),
+        );
+        assert_eq!(ident.display_name, "LX Music");
+        assert_eq!(ident.process_name, "lx-music-desktop.exe");
+        assert!(ident.resolved);
+        assert_eq!(ident.source, "process");
+    }
+
+    #[test]
+    fn unresolved_ghost_keeps_shell_name_but_has_no_fake_process() {
+        let ident = resolve_smtc_identity_with(
+            "com.vendor.ghost",
+            Some("Ghost App".to_string()),
+            || None,
+            || None,
+            || None,
+            |_, _| unreachable!(),
+        );
+        assert_eq!(ident.display_name, "Ghost App");
+        assert!(!ident.resolved);
+        assert!(ident.process_name.is_empty());
+        assert_eq!(ident.source, "aumid");
+    }
+
+    #[test]
     fn aumid_fallback_is_never_unknown_unless_aumid_is_empty() {
         assert_eq!(display_from_aumid("CoolNewPlayer.exe"), "CoolNewPlayer");
         assert_eq!(display_from_aumid("Publisher!NewApp.exe"), "NewApp");
@@ -7042,8 +7119,14 @@ mod smtc_identity_tests {
         assert_eq!(display_from_aumid(""), "未知播放器");
         assert_eq!(display_from_aumid("   "), "未知播放器");
 
-        let ident =
-            resolve_smtc_identity_generic("com.vendor.brandnew", || None, |_, _| unreachable!());
+        let ident = resolve_smtc_identity_with(
+            "com.vendor.brandnew",
+            None,
+            || None,
+            || None,
+            || None,
+            |_, _| unreachable!(),
+        );
         assert_eq!(ident.display_name, "com.vendor.brandnew");
         assert!(!ident.resolved);
         assert!(ident.process_name.is_empty());
@@ -7063,7 +7146,7 @@ mod smtc_identity_tests {
     }
 
     /// 接线锁：全项目已彻底删除静态对照表（`player_map`）；SMTC 主路径必须走
-    /// `resolve_smtc_identity`（纯运行时解析）。
+    /// `resolve_identity_with_cache`（纯运行时解析 + 学习缓存）。
     #[test]
     fn smtc_runtime_paths_use_generic_identity() {
         let src = include_str!("smtc.rs");
@@ -7073,8 +7156,8 @@ mod smtc_identity_tests {
             "生产代码不得再引用任何静态对照表（player_map）"
         );
         assert!(
-            prod.matches("resolve_smtc_identity(").count() >= 4,
-            "tick / tick_ignored / collect_candidates / switch 必须接入运行时身份解析"
+            prod.matches("resolve_identity_with_cache(").count() >= 5,
+            "tick / tick_ignored / collect_candidates / switch / 枚举必须接入运行时身份解析"
         );
         assert!(
             !std::path::Path::new(concat!(
