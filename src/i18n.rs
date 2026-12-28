@@ -51,6 +51,9 @@ pub fn t(lang: Lang, key: &'static str) -> &'static str {
         (Lang::En, "state.unknown_track") => "Unknown track",
         (Lang::Zh, "state.unknown_artist") => "未知艺术家",
         (Lang::En, "state.unknown_artist") => "Unknown artist",
+        // WASAPI 兜底态（PRD P1-08）：没有曲目元数据，只显示「正在播放」+ 来源应用名
+        (Lang::Zh, "state.now_playing") => "正在播放",
+        (Lang::En, "state.now_playing") => "Now Playing",
 
         // ---------------- 歌词 ----------------
         (Lang::Zh, "lyric.loading") => "♪ 歌词加载中…",
@@ -229,5 +232,12 @@ mod tests {
         assert_eq!(t(Lang::En, "menu.main"), "Main window");
         assert_eq!(t(Lang::Zh, "menu.version"), "版本");
         assert_eq!(t(Lang::En, "menu.version"), "Version");
+    }
+
+    /// WASAPI 兜底态的主行文案（PRD P1-08）：中英都必须有，不能漏成裸键名。
+    #[test]
+    fn fallback_now_playing_label_is_bilingual() {
+        assert_eq!(t(Lang::Zh, "state.now_playing"), "正在播放");
+        assert_eq!(t(Lang::En, "state.now_playing"), "Now Playing");
     }
 }

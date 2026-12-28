@@ -417,9 +417,12 @@ fn fill_arrow(
 
 fn draw_texts(rt: &ID2D1RenderTarget, frame: &mut Frame, ctx: &Ctx<'_>) -> Result<()> {
     let (layout, state, theme, lang) = (ctx.layout, ctx.state, &ctx.theme, ctx.lang);
+    let fallback = state.playing.state == PlaybackState::Fallback;
     // 歌名：优先用布局里缓存的截断结果（M1 报告 §5.9 的技术债解法）
     let title_src: &str = if layout.text_key != 0 {
         layout.title_text.as_str()
+    } else if fallback {
+        i18n::t(lang, "state.now_playing")
     } else {
         state
             .playing
@@ -427,8 +430,12 @@ fn draw_texts(rt: &ID2D1RenderTarget, frame: &mut Frame, ctx: &Ctx<'_>) -> Resul
     };
     let artist_src: &str = if layout.text_key != 0 {
         layout.artist_text.as_str()
+    } else if fallback {
+        state.playing.session.app_name.as_str()
     } else {
-        state.playing.artist_or(i18n::t(lang, "state.unknown_artist"))
+        state
+            .playing
+            .artist_or(i18n::t(lang, "state.unknown_artist"))
     };
 
     let main = Rgba::from_rgb(theme.text, 0xFF);

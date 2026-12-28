@@ -24,7 +24,9 @@ use windows::Win32::Graphics::DirectWrite::IDWriteTextLayout;
 use windows::Win32::Graphics::Gdi::HDC;
 
 use crate::app::AppState;
+use crate::i18n::{self, Lang};
 use crate::lyric::LyricDraw;
+use crate::media::{NowPlaying, PlaybackState};
 use cover_cache::CoverCache;
 use d2d::{D2d, HdcBuf, Targets};
 use layout::WidgetLayout;
@@ -231,6 +233,29 @@ impl Renderer {
     }
 }
 
+/// 小组件两行文字（主行 / 副行）的唯一来源。
+///
+/// 普通态沿用曲目字段（缺省「未知曲目 / 未知艺术家」）；`Fallback` 没有曲目
+/// 元数据，按 PRD P1-08 固定显示「正在播放」+ 来源应用名。`relayout_with`
+/// （测量 / 截断）与 painter（热路径回退）共用这一处，避免两处文案分叉。
+pub fn widget_labels(playing: &NowPlaying, lang: Lang) -> (String, String) {
+    if playing.state == PlaybackState::Fallback {
+        (
+            i18n::t(lang, "state.now_playing").to_string(),
+            playing.session.app_name.clone(),
+        )
+    } else {
+        (
+            playing
+                .title_or(i18n::t(lang, "state.unknown_track"))
+                .to_string(),
+            playing
+                .artist_or(i18n::t(lang, "state.unknown_artist"))
+                .to_string(),
+        )
+    }
+}
+
 /// 文本缓存指纹：文本内容 + 可用宽度 + 缩放。
 ///
 /// 用 FNV-1a 而不是 `DefaultHasher`：前者无随机种子、结果稳定，
@@ -273,6 +298,43 @@ mod tests {
         assert_ne!(
             text_key("t", "a", 10.0, 10.0, 1.0),
             text_key("t", "a", 10.0, 10.0, 1.25)
+        );
+    }
+
+    #[test]
+    fn fallback_labels_are_now_playing_plus_source_app() {
+        let mut np = NowPlaying::default();
+        np.state = PlaybackState::Fallback;
+        np.session.app_name = "腾讯视频".to_string();
+        assert_eq!(
+            widget_labels(&np, Lang::Zh),
+            ("正在播放".to_string(), "腾讯视频".to_string())
+        );
+        assert_eq!(
+            widget_labels(&np, Lang::En),
+            ("Now Playing".to_string(), "腾讯视频".to_string())
+        );
+    }
+
+    #[test]
+    fn normal_labels_prefer_track_then_placeholders() {
+        let mut np = NowPlaying::default();
+        np.state = PlaybackState::Playing;
+        assert_eq!(
+            widget_labels(&np, Lang::Zh),
+            ("未知曲目".to_string(), "未知艺术家".to_string())
+        );
+        let track = crate::media::Track {
+            title: "晴天".to_string(),
+            artist: "周杰伦".to_string(),
+            ..Default::default()
+        };
+        np.track = Some(track);
+        // 即使 session.app_name 存在，普通态也只看曲目字段
+        np.session.app_name = "网易云音乐".to_string();
+        assert_eq!(
+            widget_labels(&np, Lang::Zh),
+            ("晴天".to_string(), "周杰伦".to_string())
         );
     }
 }

@@ -1771,7 +1771,12 @@ impl App {
     pub fn reduce(&mut self, evt: AppEvent) -> Vec<Effect> {
         match evt {
             AppEvent::NowPlaying(np) => {
-                let track_changed = self.state.playing.track_id != np.track_id;
+                let entering_fallback = np.state == PlaybackState::Fallback;
+                let was_fallback = self.state.playing.state == PlaybackState::Fallback;
+                let fallback_app_changed = entering_fallback
+                    && (self.state.playing.session.process_name != np.session.process_name
+                        || self.state.playing.session.app_name != np.session.app_name);
+                let track_changed = now_playing_track_changed(self.state.playing.track_id, &np);
                 if track_changed && self.state.lyrics.status == LyricStatus::Ready {
                     // 旧歌词转场 150ms（120ms 淡出 + 上移，M3 遗留 P2），避免"啪"一下消失
                     let draw = self.state.lyric_draw(self.lang);
@@ -1779,10 +1784,16 @@ impl App {
                         self.state.lyric_fade = Some((draw.cur.to_string(), Instant::now()));
                     }
                 }
+                if entering_fallback {
+                    // PRD P1-08：兜底态没有曲目元数据 / 歌词——立刻清空旧歌词，
+                    // 也不发歌词请求（track_changed 已为 false）。
+                    self.state.lyrics = LyricView::default();
+                    self.state.lyric_fade = None;
+                }
                 self.state.playing = *np;
                 self.state.optimistic = None;
-                if track_changed {
-                    // PRD §5.3：切歌强制退出 Seeking / VolumeHUD
+                if track_changed || (entering_fallback && !was_fallback) || fallback_app_changed {
+                    // PRD §5.3：切歌 / 进出兜底强制退出 Seeking / VolumeHUD
                     self.interact.reset();
                     self.sync_interaction();
                 }
@@ -2654,13 +2665,13 @@ impl App {
         self.sync_list_now();
         let json = self.settings_state_json();
         self.settings.push(&json);
-        let mut effects = vec![
+        let effects = vec![
             Effect::SaveConfig(Box::new(self.config.clone())),
             Effect::Relayout,
+            // 开关双向都推一轮 Refresh：WASAPI 兜底没有 SMTC 事件可依赖，
+            // 筛选变化后要尽快重探一次，否则兜底条可能多停留一拍 / 迟迟不出现。
+            Effect::Media(MediaCommand::Refresh),
         ];
-        if !on {
-            effects.push(Effect::Media(MediaCommand::Refresh));
-        }
         effects
     }
 
@@ -2993,6 +3004,10 @@ impl App {
 
     /// `WidgetInput` 的 16 个分支。
     fn reduce_input(&mut self, input: WidgetInput) -> Vec<Effect> {
+        if self.state.playing.state == PlaybackState::Fallback && fallback_blocks_input(input) {
+            crate::log_debug!("WASAPI 兜底态：忽略置灰的播控/进度输入 {input:?}");
+            return Vec::new();
+        }
         match input {
             WidgetInput::HoverEnter => {
                 self.request_backdrop();
@@ -3233,18 +3248,10 @@ impl App {
             self.config.lyrics.enabled,
         );
 
-        // 文本自然宽度（歌名 / 歌手分开量）→ 决定信息区宽
+        // 文本自然宽度（歌名 / 歌手分开量）→ 决定信息区宽。
+        // Fallback 态由 widget_labels 统一给出「正在播放」+ 来源应用名。
         let lang = self.lang;
-        let title = self
-            .state
-            .playing
-            .title_or(i18n::t(lang, "state.unknown_track"))
-            .to_string();
-        let artist = self
-            .state
-            .playing
-            .artist_or(i18n::t(lang, "state.unknown_artist"))
-            .to_string();
+        let (title, artist) = crate::render::widget_labels(&self.state.playing, lang);
 
         let (title_w, artist_w) = match self.renderer.as_ref() {
             Some(r) => (
@@ -4075,11 +4082,31 @@ impl App {
 fn form_for(state: PlaybackState, edge: TaskbarEdge, lyrics_enabled: bool) -> WidgetForm {
     if state == PlaybackState::NoSession {
         WidgetForm::Icon
-    } else if edge.is_vertical() {
+    } else if state == PlaybackState::Fallback || edge.is_vertical() {
+        // Fallback（WASAPI 兜底）没有曲目元数据与歌词：固定紧凑态，不占歌词区
         WidgetForm::Compact
     } else {
         WidgetForm::from_lyric_enabled(lyrics_enabled)
     }
+}
+
+/// 兜底态不产生「换歌」语义（PRD P1-08）：`track_id` 恒 0，不请求歌词、不做过场。
+fn now_playing_track_changed(prev_track_id: crate::media::TrackId, next: &NowPlaying) -> bool {
+    next.state != PlaybackState::Fallback && prev_track_id != next.track_id
+}
+
+/// 兜底态置灰的播控 / 进度输入：App 侧必须直接忽略，不能发 SMTC 命令
+/// （对空会话发命令会失败，还会把乐观更新盖到兜底条上）。
+fn fallback_blocks_input(input: WidgetInput) -> bool {
+    matches!(
+        input,
+        WidgetInput::ClickPlayPause
+            | WidgetInput::ClickPrev
+            | WidgetInput::ClickNext
+            | WidgetInput::SeekBegin
+            | WidgetInput::SeekPreview(_)
+            | WidgetInput::SeekCommit(_)
+    )
 }
 
 fn displayed_session_hit(index: &MediaIndex, playing: &NowPlaying) -> bool {
@@ -4987,12 +5014,8 @@ mod tests {
                 );
             }
         }
-        // 暂停 / 播放 / 兜底会话：一律不是图标态
-        for state in [
-            PlaybackState::Paused,
-            PlaybackState::Playing,
-            PlaybackState::Fallback,
-        ] {
+        // 暂停 / 播放：横向非图标态，按歌词开关切紧凑 / 歌词形态
+        for state in [PlaybackState::Paused, PlaybackState::Playing] {
             assert_eq!(
                 form_for(state, TaskbarEdge::Bottom, false),
                 WidgetForm::Compact,
@@ -5008,6 +5031,84 @@ mod tests {
                 WidgetForm::Compact
             );
         }
+        // WASAPI 兜底态：没有歌名与歌词，无论歌词开关 / 任务栏朝向都固定紧凑态
+        for edge in [
+            TaskbarEdge::Bottom,
+            TaskbarEdge::Top,
+            TaskbarEdge::Left,
+            TaskbarEdge::Right,
+        ] {
+            for lyrics in [false, true] {
+                assert_eq!(
+                    form_for(PlaybackState::Fallback, edge, lyrics),
+                    WidgetForm::Compact,
+                    "兜底态固定紧凑形态：edge={edge:?} lyrics={lyrics}"
+                );
+            }
+        }
+    }
+
+    /// 兜底态的 `track_id` 恒 0：Even 与上一首曲目 id 不同，也不触发换歌语义
+    /// （不请求歌词、不做歌词过场）；切回普通歌曲才恢复换歌判定。
+    #[test]
+    fn fallback_track_change_never_requests_lyrics() {
+        let mut np = NowPlaying::default();
+        np.state = PlaybackState::Fallback;
+        np.track_id = 0;
+        assert!(!now_playing_track_changed(12345, &np), "进入兜底不算换歌");
+        assert!(!now_playing_track_changed(0, &np), "兜底之间切换不算换歌");
+        np.state = PlaybackState::Playing;
+        np.track_id = 777;
+        assert!(now_playing_track_changed(0, &np), "兜底 → 歌曲算换歌");
+        assert!(!now_playing_track_changed(777, &np));
+    }
+
+    /// 兜底态只有置灰的播控 / 进度输入被拦；封面点击、滚轮、双击、歌词开关照常。
+    #[test]
+    fn fallback_blocks_control_and_seek_inputs_only() {
+        for blocked in [
+            WidgetInput::ClickPlayPause,
+            WidgetInput::ClickPrev,
+            WidgetInput::ClickNext,
+            WidgetInput::SeekBegin,
+            WidgetInput::SeekPreview(0.5),
+            WidgetInput::SeekCommit(0.5),
+        ] {
+            assert!(fallback_blocks_input(blocked), "{blocked:?} 在兜底态必须拦截");
+        }
+        for allowed in [
+            WidgetInput::ClickCover,
+            WidgetInput::Wheel { delta: 1 },
+            WidgetInput::DoubleClickBlank,
+            WidgetInput::ToggleLyricsFromMenu,
+            WidgetInput::HoverEnter,
+            WidgetInput::HoverLeave,
+            WidgetInput::SeekCancel,
+        ] {
+            assert!(!fallback_blocks_input(allowed), "{allowed:?} 不应被兜底态拦截");
+        }
+    }
+
+    /// 接线锁：reduce 的 NowPlaying 分支必须清空兜底态歌词且不走歌词请求；
+    /// reduce_input 必须真的调用 fallback_blocks_input。
+    #[test]
+    fn fallback_ui_wiring_is_locked() {
+        let src = include_str!("app.rs");
+        let start = src.find("AppEvent::NowPlaying(np) =>").expect("缺 NowPlaying 分支");
+        let end = src[start..]
+            .find("AppEvent::SessionCleared =>")
+            .expect("缺 SessionCleared 分支");
+        let arm = &src[start..start + end];
+        assert!(arm.contains("now_playing_track_changed("), "必须用兜底感知的换歌判定");
+        assert!(arm.contains("self.state.lyrics = LyricView::default()"), "兜底态必须清空旧歌词");
+
+        let rstart = src.find("fn reduce_input(").expect("缺 reduce_input");
+        let rest = &src[rstart + 1..];
+        let rend = rest.find("\n    fn ").expect("reduce_input 没有下一个函数");
+        assert!(
+            rest[..rend].contains("fallback_blocks_input(input)"),
+            "reduce_input 必须在兜底态拦截置灰播控/进度输入"
+        );
     }
 
     /// v1.14.0 接线锁：`relayout_with` 必须经 `form_for` 决定形态。
