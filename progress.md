@@ -87,7 +87,16 @@
 - **根因**：网易云切歌分两步触发 `MediaPropertiesChanged`——先改歌名 / 歌手（此时 `Thumbnail` 仍是上一首），稍后才写新封面并再触发一次。旧 `CoverMemo` 按 `track_id` 记死「每首歌只解码一次」，第一次读到「新歌名 + 旧缩略图」就缓存整首；另外 `has_changed` 不看封面、`render/cover_cache` 按 `track_id` 做键、`frame_hash` 只记 `cover.is_some()`，三处都会把同曲换封面吞掉。同类参考：MIT 项目 DeskGlaze PR #74（同因同修，只借思路未拷代码）。
 - **改动**：`media/cover.rs` 拆出「读缩略图原始字节」与「按字节解码」；`smtc::CoverMemo` 改为**按缩略图字节 FNV-1a 64 指纹**决定是否重新解码（每次读属性都读字节核指纹，指纹不变不重复解码；换歌读不到缩略图清成占位；同曲某次读取失败保留现图）；`CoverImage` 新增 `fingerprint`；`has_changed` 按 Arc 身份感知同曲换封面；`render/cover_cache` 缓存键改 `(fingerprint, 槽位)`；`App::frame_hash` 计入封面指纹。
 - **验证**：`-Task test` 946 passed / 0 failed / 1 ignored（新增 10 条：CoverMemo 6 条、`has_changed` 封面 3 条、接线锁 1 条）；`-Task clippy` 0 警告。
-- **状态**：本地 commit；未推送、未升版本；待第 2 组完成后一起交用户验收。
+- **状态**：本地 commit `51708c5`；未推送、未升版本；待第 2 组完成后一起交用户验收。
+
+#### 第 2 组：显示优先级改为方案 2（正在播放优先；已实现，待真机验收）
+
+- **用户裁决（2027-01-02）**：按方案 2 修改显示优先级；**推翻** 2026-12-28 v2.7.1 的「已在播不抢暂停焦点 / 暂停抑制集合（B 方案）」，用户已确认。参考主流开源实现：MIT 项目 `Salyts/Taskbar-Fluent-Media-Player`（当前会话暂停 / 停止时切到正在播放的会话，没有就留在当前；只借思路未拷代码）。
+- **新规则**：所有播放器（SMTC 与 WASAPI 兜底完全对称、仍**无 SMTC 优先**）按 ① **正在播放 > 暂停**；② **多个都在播放时最近开始播放 / 出声的优先**——当前正在播放的显示会话只被「新开始播放 / 新开始出声」（不在旧 `known_playing` / `known_audible` 基线里）的另一个播放器抢走，已在播的其它会话不抢；分不出先后（同一秒扫描内 / 启动时早已同时在播）时按 Windows `GetSessions()` 顺序取第一个 Playing（1 秒粒度限制，不引入额外时间戳状态）；③ **暂停粘性**——没有任何播放器在播放时保持最后显示的那个（SMTC 暂停态或兜底 `FallbackPaused`）；④ 当前显示的播放器退出 / 会话消失才回退。
+- **改动**：`scan_decision` 增加「当前显示暂停 → 任一 Playing 接管」；`decide_scan` 对「兜底停在暂停态」同样让任一 Playing 的 SMTC 接管；`poll_fallback` 重写（兜底暂停 → 任一在出声的其他兜底接管、新出声优先；兜底在播只被新出声抢走；SMTC 暂停 → 任一在出声兜底接管；SMTC 在播只被新出声抢走；首次探测 SMTC 在播仍只建基线）；删除 `fallback_hold` / `begin_pause_hold` 与 `tick` 里的暂停捕捉；`known_playing` / `known_audible` 保留为「新开始」基线。
+- **验证**：`-Task test` 947 passed / 0 failed / 1 ignored；`-Task clippy` 0 警告。改写 6 条 B 方案旧用例为新规则用例，替换 / 新增用例覆盖：暂停被已在播会话接管、暂停显示会话被系统顺序第一个在播接管、兜底暂停被已在出声兜底接管、兜底暂停被已在播 SMTC 接管、接线锁断言旧 B 方案字段不得复活。
+- **文档**：`README.md` / `docs/PRD.md` / `docs/ARCHITECTURE.md` / 本文件同步 2027-01-02 方案 2 描述；历史记录（CHANGELOG v2.7.1 条目、§1.1 历史）不改写。
+- **状态**：本地 commit；未推送、未升版本；两组已全部完成，待用户真机验收。
 
 ## 2. 铁律与不变量
 
@@ -110,7 +119,7 @@
 5. **位置锚点 `position_at`**：本轮读了时间线 → 用读取时刻；没读但 `track_id` 变了 → 用检测时刻；其余 → 沿用上一份锚点。绝不退回陈旧 `timeline_at`。
 6. **歌词钟连续性**：`timeline_at` 只表示「`parts.position_ms` 是什么时候采到的」；写位置必同写时刻、不写位置不许刷时刻；`LyricClockMemory` 按 `(aumid, track_id)` 记忆（TTL 30min / CAP 16）。
 7. **歌词层序与落盘**：`lyrics.local_first` 默认 false；`false → [Mem, Disk, Local]`、`true → [Local, Mem, Disk]`；目录顺序 = `lyrics.dirs` 数组顺序；`locate::search_dirs` 严格按序，不隐式追加；落盘只认 `kind = download`。
-8. **媒体筛选与多播放器**：判定三级回退「缓存 → 运行时真实进程名 → AUMID 末段」（**无静态对照表**，2026-12-28 已删除 `player_map.rs`）；枚举只许「进入分区」+「手点刷新」；`media.mode = Blacklist | Whitelist`，黑名单空表放行全部、白名单空表一个都不接管；空 AUMID 会话在枚举列表显示为一行合并的灰态行（`playable=false`）；检测列表 = 所有活动播放设备音频会话（只收正在出声 / 本次运行发过声的应用）∪ 系统媒体会话，按真实进程去重为一软件一行（嵌入式运行时 / 助手进程归并宿主不单列，幽灵会话不单列），应用名取 Windows 开始菜单应用目录本地化名 → exe 版本信息 → 宿主 → 映像名。**多播放器统一规则（v2.7.1 第 6 组最终版）**：显示锁定 `display_session` / 兜底条；所有状态每 1s 做全会话复核与 WASAPI 兜底探测；每 1s 内的新开始播放 / 新开始出声才切换（`known_playing` / `known_audible` 基线，已在播 / 已在出声不抢，停过再播才算新事件）；SMTC ↔ 兜底完全对称，兜底显示期间只有新开始播放的普通 SMTC 会话才 `Switch`，否则 `KeepFallback` 并静默刷新底层会话，SMTC 快照不得覆盖兜底；有正常 SMTC 会话的应用被 `fallback_exclusions()` 排除、绝不降级为兜底条；`fallback_hold` 记录暂停那一刻全部在出声的兜底应用并在暂停期间持续有效，停止出声后再出声才算新事件；兜底停止出声但音频会话仍在时停在 `FallbackPaused`「已暂停 + 应用名」，重新出声恢复，只有进程退出 / 音频会话消失才切到其它在出声兜底，否则回暂停 SMTC / 图标态。**不存在「同时在响时 SMTC 优先」规则**；仅剩兜底条无元数据 / 播控的系统接口能力差异。
+8. **媒体筛选与多播放器**：判定三级回退「缓存 → 运行时真实进程名 → AUMID 末段」（**无静态对照表**，2026-12-28 已删除 `player_map.rs`）；枚举只许「进入分区」+「手点刷新」；`media.mode = Blacklist | Whitelist`，黑名单空表放行全部、白名单空表一个都不接管；空 AUMID 会话在枚举列表显示为一行合并的灰态行（`playable=false`）；检测列表 = 所有活动播放设备音频会话（只收正在出声 / 本次运行发过声的应用）∪ 系统媒体会话，按真实进程去重为一软件一行（嵌入式运行时 / 助手进程归并宿主不单列，幽灵会话不单列），应用名取 Windows 开始菜单应用目录本地化名 → exe 版本信息 → 宿主 → 映像名。**多播放器优先级（2027-01-02 方案 2，取代 v2.7.1 的「新开始切换 + B 方案」）**：所有播放器（SMTC ↔ 兜底完全对称、**无 SMTC 优先**）按「**正在播放 > 暂停；多个都在播放时最近开始播放 / 出声的优先；没人在播时暂停粘性**」显示；显示锁定 `display_session` / 兜底条；所有状态每 1s 做全会话复核与 WASAPI 兜底探测；当前正在播放的显示会话只有被「新开始播放 / 新开始出声」（不在旧 `known_playing` / `known_audible` 基线里）的另一播放器抢走，已在播 / 已在出声的不抢；当前显示的会话**暂停**时，任何正在播放 / 出声的会话都接管（含早已在播、在基线里的）；分不出先后时按 Windows `GetSessions()` 顺序取第一个 Playing；当前显示的会话消失时优先系统顺序第一个在播 / 在出声的候选；兜底停止出声但音频会话仍在且没有别人在播 → 停在 `FallbackPaused`「已暂停 + 应用名」，重新出声恢复，只有进程退出 / 音频会话消失才清除；有正常 SMTC 会话的应用被 `fallback_exclusions()` 排除、绝不降级为兜底条；旧 `fallback_hold` / `begin_pause_hold`（暂停抑制集合）已按方案 2 整体删除。仅剩兜底条无元数据 / 播控的系统接口能力差异。
 9. **当前播放器识别**：四级回退（名单/进程名 → 窗口 AUMID → 全进程 AUMID / 会话标识 → 唯一出声）；第四级必须「SMTC 播放中 + 唯一进程出声」，多进程同时出声拒绝猜测。AUMID → 真实进程的通用关联见 `media/shellapps.rs`（系统应用目录 / 快捷方式目标 exe）与 `media/appname.rs`（运行时显示名）；无任何静态对照表。
 10. **窗口宿主**：默认挂成 `Shell_TrayWnd` 的 `WS_CHILD` 子窗口；`BARLINE_WIDGET_HOST=popup` 回退旧顶层窗口；Explorer 重启靠 1s 心跳自愈；单实例互斥体 `Local\Barline.SingleInstance.v1`。
 11. **自动更新安全**：只接受本仓库 Release 资产、文件名精确匹配、版本必须更高；校验优先 digest，缺失才回退 `.sha256`；校验失败删半成品并拒绝执行。
@@ -159,7 +168,8 @@
 - 不为非 SMTC 应用做进度条 / 上一首 / 暂停 / 下一首：系统没有通用接口，不做 UI 自动化、屏幕抓取或系统媒体键模拟（2026-12-28 用户确认保持现状）。
 - 不把表外播放器的显示名改成「未知播放器」：运行时解析为开始菜单应用目录本地化名 / exe 产品名 / 父进程宿主 / 映像名（2026-12-28 新裁决，取代 2026-12-16 的保持「未知播放器」）。
 - 不把滑块改回旧自定值（168px 滑轨、8px 间距、40px 数值列、次文字色、`.mono` 类）：统一标准是 120×20、间距 6px、数值列 44px 右对齐（14/20 常规字色、tabular-nums）、控件块 170px。
-- 不恢复「SMTC 优先」：兜底显示期间不得无条件清兜底，SMTC 正常发布点不得覆盖兜底；所有播放器按同一套显示锁定 / 新开始切换 / 暂停粘性 / 暂停抑制规则（v2.7.1 第 6 组，用户明令删除旧差异）。
+- 不恢复「SMTC 优先」：兜底显示期间不得无条件清兜底，SMTC 正常发布点不得覆盖兜底；所有播放器按同一套优先级（2027-01-02 方案 2：正在播放优先 / 最近开始播放优先 / 暂停粘性）。
+- 不恢复旧「暂停抑制集合（B 方案）」：`fallback_hold` / `begin_pause_hold` 已删除，不得以「暂停前已在播的不抢焦点」为由改回 —— 方案 2 下暂停会立刻让位给正在播放的播放器（用户 2027-01-02 裁决）。
 
 ## 3. 未完成待办
 
@@ -194,6 +204,7 @@
 - 无 AUMID 的媒体会话不猜身份、不恢复手动输入，只在检测列表显示一行灰态行。
 - 保留「SMTC 与 WASAPI 兜底完全对称、无 SMTC 优先」规则，不再恢复旧优先级（2026-12-28 用户最终裁决）。
 - 不把设置写盘改成去抖：设置页每次操作只发一次 `set`（滑条松手才发），每次 `set` 同步写盘（tmp + 原子 rename）；保留「看到即已存盘」，不引入定时器与退出补写（2027-01-02 用户裁决维持现状）。
+- 显示优先级按 2027-01-02 方案 2 定稿：正在播放 > 暂停；多个都在播放时最近开始播放 / 出声的优先；没人在播时暂停粘性。旧 B 方案（暂停前已在播不抢焦点 / 暂停抑制集合）不再恢复。
 
 ## 4. 测试与验收
 
@@ -205,7 +216,8 @@
 - v2.6.1 追加：空 AUMID 会话合并一行、`playable=false`；滑块统一 Win11 标准。
 - v2.7.0 追加：`shellapps` 系统应用目录纯逻辑；`appname` 显示名优先级；`detected_apps_tests` 双源合并 / 空闲非播放器过滤；`smtc_identity_tests` 无表解析与忽略态兜底接线锁。
 - v2.7.1 追加：显示锁定 / 暂停不换台、`known_playing` 基线新播放切换、`scan_decision` 真值表；暂停 SMTC 探测兜底与返回；1 秒兜底探测 / `audio_probe` / `FallbackPaused` 暂停粘性；多兜底锁定与暂停抑制跨接管保持；`smtc_playing_accepts_only_newly_audible_fallback`、`paused_fallback_yields_to_new_smtc_playback_and_resumes_when_it_plays_again`、`fallback_displayed_ignores_already_playing_smtc_and_switches_on_new_playback`（跨类型对称切换）；`KeepFallback` / `refresh_underlying_smtc` / `fallback_exclusions` 接线锁。
-- 当前基线 **936 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- 2027-01-02 追加（未发布）：封面按缩略图字节指纹更新（`cover_memo_*` 6 条、`has_changed` 封面 3 条、接线锁 1 条）；显示优先级方案 2（暂停被已在播会话接管、系统顺序第一个 Playing 接管、兜底暂停被已在出声兜底 / 已在播 SMTC 接管、`fallback_hold` 不得复活接线锁）。
+- 当前基线 **947 passed / 0 failed / 1 ignored**，clippy 0 警告（2026-12-28 v2.7.1 收尾时为 936）。
 - 渲染像素、真实热键、卡顿体感必须用户真机看；截图需先征得同意。
 - 每组交付前自己跑 `-Task test` / `-Task clippy` 并读汇总，不信自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时正常跳过。

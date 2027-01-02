@@ -496,7 +496,7 @@ debug     = 1            # 行号级调试信息，不进 release
 | `platform/wake.rs` | `WakeHwnd(HWND)` + `unsafe impl Send/Sync`、`EventSink::send()` | 70 |
 | `platform/single_instance.rs` | `CreateMutexW(Local\Barline.SingleInstance)`、`ERROR_ALREADY_EXISTS` → 找已有窗口 → `PostMessageW(WM_BARLINE_SHOW_SETTINGS)` → 退出 | 100 |
 | `media/smtc.rs` | MTA 线程主循环：manager 获取、4 个事件订阅、500ms 轮询、命令执行、元数据 diff | 460 |
-| `media/wasapi.rs` | 全活动渲染设备音频会话枚举（检测列表）、默认设备全部在出声应用 + 会话仍在应用（兜底 / 暂停粘性 / 暂停抑制）、`GetProcessId` → 进程名、peak 门控、系统/应用音量设置 | 340 |
+| `media/wasapi.rs` | 全活动渲染设备音频会话枚举（检测列表）、默认设备全部在出声应用 + 会话仍在应用（兜底 / 暂停粘性）、`GetProcessId` → 进程名、peak 门控、系统/应用音量设置 | 340 |
 | `media/cover.rs` | `IRandomAccessStreamReference::OpenReadAsync().join()` → `DataReader` → `Vec<u8>` → WIC 缩放解码 → BGRA + 主色 | 240 |
 | `media/launch.rs` | AUMID/进程名 → 枚举顶层窗口（`EnumWindows` + `GetWindowThreadProcessId`）→ `ShowWindow(SW_RESTORE)` + `SetForegroundWindow`；失败 → Bing | 200 |
 | `media/shellapps.rs` | `shell:AppsFolder` 枚举开始菜单应用（本地化名 / AppID / exe 路径）、解析 `{已知文件夹}\相对路径`、开始菜单快捷方式 AppID → 目标 exe；5 分钟缓存 | 430 |
@@ -1921,66 +1921,64 @@ sequenceDiagram
 > 封面 / 播控的兜底条）。`present_images` 用同一套名单 / SMTC 排除条件判断当前显示的兜底应用是否仍存在。
 > 媒体线程在**所有状态**（无 SMTC 会话、忽略态、SMTC 暂停、SMTC 正在播放、兜底显示期间）都每 1s
 > （`limits::MEDIA_FALLBACK_POLL_MS`）调用 `poll_fallback(sink, now, probe, smtc_displayed)` 探测一次；
-> `PollState::known_audible` 保存上一次探测时已经在出声的兜底候选映像名（基线），规则与 SMTC 的
-> `known_playing` 一致，两个方向完全对称、没有跨类型优先级：
-> - 当前兜底应用仍在出声：只有不在旧基线里的**新开始出声**应用（且未被 `fallback_hold`
->   抑制）才切换；已在出声的其它兜底应用不抢焦点（显示锁定）；
-> - 当前兜底应用停止出声但 `present` 仍包含它：**暂停粘性**——广播
->   `PlaybackState::FallbackPaused` 停在它上面显示「已暂停 + 应用名」，只有新开始出声的其它
->   应用才切换；重新出声则恢复 `Fallback` 播放态；
+> `PollState::known_audible` 保存上一次探测时已经在出声的兜底候选映像名（基线）；
+> `known_playing` 同理保存上一次 1s 全会话复核时正在播放的普通 SMTC 会话 AUMID。
+> 2027-01-02 起所有播放器按同一套主流优先级（方案 2）：**正在播放 > 暂停；多个都在播放时
+> 最近开始播放 / 出声的优先；没人在播时保持最后显示的那个（暂停粘性）**；两个方向完全对称、
+> 没有跨类型优先级：
+> - 当前兜底应用仍在出声：只有不在旧基线里的**新开始出声**应用才切换（最近开始播放的留在台上）；
+>   已在出声的其它兜底应用不抢焦点；
+> - 当前兜底应用停止出声但 `present` 仍包含它：若别的兜底应用正在出声就切过去（播放优先于
+>   暂停）；没有任何兜底在出声时才广播 `PlaybackState::FallbackPaused` 停在它上面（暂停粘性），
+>   重新出声恢复 `Fallback` 播放态；
 > - 当前兜底应用进程退出 / 音频会话消失（`present` 不再包含它）：从其余可显示的在出声候选里
->   选第一个切过去（同 SMTC 显示会话消失时从其余在播会话里挑一个），没有才结束兜底并清空 /
->   回暂停 SMTC；
-> - 没有兜底显示且当前显示的是正常 SMTC 会话（`smtc_displayed = true`，无论播放还是暂停）：
->   只接受不在旧基线 `known_audible` 且未被 `fallback_hold` 抑制的**新开始出声**候选
->   （首次探测先建立基线，不因启动时已在响的兜底应用抢焦点）；当前无正常 SMTC 显示
->   （`smtc_displayed = false`，忽略态 / 无会话）时取第一个可显示候选。
-> - 兜底显示期间 `rescan_sessions` 的决策是 `ScanDecision::KeepFallback`：普通 SMTC 会话若已在
->   `known_playing` 基线里（已播放 / 已暂停）不得抢焦点，`refresh_underlying_smtc` 只静默刷新
->   底层 `display_session` / 属性（会话消失则清空，不广播 `SessionCleared`）；只有不在旧基线里的
->   普通 SMTC 会话**新开始播放**才返回 `Switch(i)`，`switch_display_session` 清掉兜底并退出到完整快照。
+>   选第一个切过去（新出声优先），没有才结束兜底并清空 / 回暂停 SMTC；
+> - 没有兜底显示且当前显示的是正常 SMTC 会话（`smtc_displayed = true`）：SMTC **正在播放**时
+>   只接受不在旧基线 `known_audible` 的新开始出声候选（首次探测先建立基线）；SMTC **暂停**时
+>   任何在出声的兜底应用都接管（新出声优先，否则第一个）；当前无正常 SMTC 显示
+>   （`smtc_displayed = false`，忽略态 / 无会话）时取候选（新出声优先，否则第一个）。
+> - 兜底显示期间 `rescan_sessions` 的决策：兜底条**正在播放**时，只有不在旧基线里的普通 SMTC
+>   会话**新开始播放**才返回 `Switch(i)`；兜底条停在**暂停态**时，任何正在播放的普通 SMTC 会话
+>   都接管（新开始播放优先，否则系统顺序第一个 Playing）；其余返回 `KeepFallback`，
+>   `refresh_underlying_smtc` 只静默刷新底层 `display_session` / 属性（会话消失则清空，不广播
+>   `SessionCleared`）。`switch_display_session` 清掉兜底并退出到完整快照。
 >
 > 命中则广播 `NowPlaying{ state: Fallback | FallbackPaused, track: None, session.source: Wasapi, process_id: 音频会话 pid }`
 > （应用名来自 `appname::display_name_for_process`）；兜底画面保持，不因其它被过滤的 SMTC
 > 会话身份翻转而发 `SessionCleared`；忽略态只有在兜底本身结束（音频会话 / 进程消失且无其它
 > 在出声兜底）时才回到 SMTC 快照或空态。兜底显示期间 `tick` 的发布点统一守卫
 > `if self.fallback.is_some() { return; }`，SMTC 快照不得覆盖兜底条。兜底应用与 SMTC 播放器的
-> 决策规则完全一致（1s 探测、显示锁定、新开始播放 / 出声切换、双向切换、暂停粘性、暂停抑制、
-> 筛选）；界面仍保持兜底条（用户确认不引入 UI 自动化 / 模拟媒体键），暂停时只显示「已暂停 +
-> 应用名」、无元数据 / 播控——这是仅剩的系统接口能力 / 界面差异，**不存在「同时在响时 SMTC
-> 优先」的规则**（第 6 组按用户要求删除）。
+> 决策规则完全一致（1s 探测、正在播放优先、最近开始播放优先、双向切换、暂停粘性、筛选）；
+> 界面仍保持兜底条（用户确认不引入 UI 自动化 / 模拟媒体键），暂停时只显示「已暂停 + 应用名」、
+> 无元数据 / 播控——这是仅剩的系统接口能力 / 界面差异，**不存在「同时在响时 SMTC 优先」的规则**。
 >
-> **跨类型切换全状态接线（2026-12-28 第 6 组）**：旧实现只在 SMTC 暂停时调用 `poll_fallback`，
-> 且正常 SMTC 发布点会无条件 `self.fallback.take()`，导致「兜底暂停态 → 其他 SMTC 开始播 → 再播回
-> 兜底」时兜底探测已停、SMTC 永远优先。现在 `tick` 在 props 读取失败分支调用 `poll_fallback(..., false)`，
-> 在正常路径经过 `filtered_now()` 拦截后、发布 SMTC 快照前无条件调用 `poll_fallback(..., true)`；
-> `tick_ignored` 也只调用 `poll_fallback(..., false)` 不再强清兜底。每次 `tick` 读通属性后把当前
-> 正常 SMTC 会话映像名小写插入 `smtc_images`，减小全会话复核间隔内新出现会话被兜底误接管的竞态；
-> `fallback_hold` 的 `begin_pause_hold` 同样用 `fallback_exclusions()` 过滤，避免把有 SMTC 会话的
-> 应用记进兜底抑制集合。`poll_fallback` 中 `smtc_displayed = true` 时不发 `SessionCleared`，兜底结束
-> 由同一轮 `tick` 重新发布暂停快照。B 方案同样适用于兜底：暂停时刻 `begin_pause_hold` 用
-> `active_audio_probe()`（`AudioProbe`，取 `audible` 全部在出声应用）经 `fallback_candidates` 过滤后
-> 记录全部应用映像名到 `fallback_hold`（集合，不是单个 Option——暂停瞬间被暂停播放器的尾音 + 另一个
-> 仍在播的播放器可能同时在出声，`unique_active_app` 会返回 None），继续响不抢焦点；每次 1s 探测
-> 按当前兜底候选映像名做 `retain`，停止出声的应用移除，之后再出声才算新事件；抑制集合在暂停期间
-> 持续有效（显示别的兜底应用也不清），SMTC 恢复播放 / 切换会话 / 进入忽略态 / 清空显示时才清掉
-> `fallback_hold`。
+> **跨类型切换全状态接线（2026-12-28 第 6 组；2027-01-02 按方案 2 简化）**：旧实现只在 SMTC
+> 暂停时调用 `poll_fallback`，且正常 SMTC 发布点会无条件 `self.fallback.take()`，导致「兜底暂停态 →
+> 其他 SMTC 开始播 → 再播回兜底」时兜底探测已停、SMTC 永远优先。现在 `tick` 在 props 读取失败分支
+> 调用 `poll_fallback(..., false)`，在正常路径经过 `filtered_now()` 拦截后、发布 SMTC 快照前无条件
+> 调用 `poll_fallback(..., true)`；`tick_ignored` 也只调用 `poll_fallback(..., false)` 不再强清兜底。
+> 每次 `tick` 读通属性后把当前正常 SMTC 会话映像名小写插入 `smtc_images`，减小全会话复核间隔内
+> 新出现会话被兜底误接管的竞态。`poll_fallback` 中 `smtc_displayed = true` 时不发 `SessionCleared`，
+> 兜底结束由同一轮 `tick` 重新发布暂停快照。旧 B 方案的「暂停抑制集合 `fallback_hold` /
+> `begin_pause_hold`」已按 2027-01-02 方案 2 整体删除（正在播放优先，暂停不再抑制在出声的应用）。
 >
-> **显示锁定与暂停粘性（2026-12-28 问题 2 修复；验收修复后更新）**：正常会话读通属性后把句柄钉进
-> `display_session`（`tick` 的 `Ok(props)` 分支），`acquire_session` 之后始终读它，不再每轮
-> 盲从 `GetCurrentSession()`。`PollState::known_playing` 保存上一次 1s 全会话复核时
-> **正在播放的普通会话 AUMID**（基线）；`scan_decision(candidates, displayed, known_playing)`：
-> 当前显示会话仍在（正常）时，只要存在不在旧基线里的新在播普通会话（且不是显示自己）就
-> Switch（正在播放时也要让路——验收问题 2：网易云在播时开始播放汽水必须切过去），否则 Keep
-> （暂停不是换台信号；暂停前就在播的已在基线里，继续响不抢焦点——B 方案；停过再播重新成为
-> 新事件）。`rescan_sessions` 先用旧基线决策，再把 `known_playing` / `smtc_images` 刷新为本次
-> 观测结果；`switch_display_session` / `enter_ignored` / `clear_display_snapshot` 清 `fallback_hold`，
-> 只有 `clear_display_snapshot` 同时清 `known_playing` / `smtc_images`。主循环**所有状态**
-> （包括正在播放的正常路径）都按 1s 闸（`session_scan_due(last_scan, now)`）调用
-> `rescan_sessions`——Windows 的 `GetCurrentSession()` 不会因为别的播放器开始播放而可靠切换，
-> 只有周期枚举全部会话才能发现新开始播放的播放器；旧的 `scan_gate(false,false)=false` 与
-> `follow_new_playing*` 已删除。`ScanDecision::Release` / `apply_release` 也已删除；无正常会话时
-> `clear_display_snapshot` 统一清空并记住歌词钟。
+> **显示优先级（2027-01-02 方案 2：正在播放优先；取代 v2.7.1 的「新开始切换 + B 方案」）**：
+> 正常会话读通属性后把句柄钉进 `display_session`（`tick` 的 `Ok(props)` 分支），`acquire_session`
+> 之后始终读它，不再每轮盲从 `GetCurrentSession()`。`scan_decision(candidates, displayed, known_playing)`：
+> ① 当前显示会话仍在（正常）时——存在不在旧基线 `known_playing` 里的**新开始播放**普通会话就
+> `Switch`（正在播放时也要让路：网易云在播时开始播放汽水必须切过去）；否则若当前显示的会话
+> **暂停**，任何正在播放的普通会话都 `Switch`（正在播放优先于暂停；包括早已在播、在基线里的）；
+> 否则 `Keep`（暂停粘性：全都没在播时停在最后显示的那个）。② 没有可粘的显示会话（首次选择 /
+> 当前会话消失 / 被过滤）：`choose_session` 优先系统顺序第一个正在播放的普通会话，否则第一个
+> 正常会话，否则 `Hide`。`decide_scan` 对「兜底条显示中」使用同一套优先级（见上）。
+> `rescan_sessions` 先用旧基线决策，再把 `known_playing` / `smtc_images` 刷新为本次观测结果；
+> `clear_display_snapshot` 同时清 `known_playing` / `smtc_images`。主循环**所有状态**（包括正在播放的
+> 正常路径）都按 1s 闸（`session_scan_due(last_scan, now)`）调用 `rescan_sessions`——Windows 的
+> `GetCurrentSession()` 不会因为别的播放器开始播放而可靠切换，只有周期枚举全部会话才能发现新开始
+> 播放的播放器；旧的 `scan_gate(false,false)=false` 与 `follow_new_playing*` 已删除。
+> `ScanDecision::Release` / `apply_release` 也已删除；无正常会话时 `clear_display_snapshot` 统一清空并
+> 记住歌词钟。多个早已在播 / 同一秒扫描内分不出先后的会话，按 Windows `GetSessions()` 顺序取第一个
+> Playing（1 秒粒度限制，不引入额外时间戳状态）。
 >
 > **WebView2 归并（2026-12-28，v2.7.0）**：`msedgewebview2.exe` 是嵌入的 WebView2 运行时，
 > 不是 Edge 浏览器也不是独立应用。检测列表里按运行时容器处理：音频会话侧经

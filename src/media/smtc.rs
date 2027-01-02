@@ -211,12 +211,15 @@ pub fn session_scan_due(last_scan: Option<Instant>, now: Instant) -> bool {
 /// `displayed_aumid` = 小组件当前锁定显示的那个会话（`None` = 还没有显示会话）；
 /// `known_playing` = 上一次全会话复核时「已经在播放」的普通会话 AUMID 集合。
 ///
-/// **优先级次序**（显示锁定模型）：
+/// **优先级（2027-01-02 主流规则：正在播放 > 暂停；多路在播时新开始播放的优先）**：
 /// 1. 当前显示仍是正常会话：
 ///    - 存在**新开始播放**的普通会话（`playing && !known_playing.contains(aumid)`，
-///      且不是当前显示自己）→ [`Switch`](Self::Switch) 过去；
-///    - 否则 [`Keep`](Self::Keep) 粘住当前会话——暂停不是换台信号，暂停前就在播的
-///      （已在 `known_playing` 里）继续响也不抢焦点（B 方案）；
+///      且不是当前显示自己）→ [`Switch`](Self::Switch) 过去（当前显示在播时，这是
+///      唯一的切换来源：已经在播的其它会话不抢，保持「最近开始播放的留在台上」）；
+///    - 当前显示**暂停**时，任何正在播放的普通会话都接管显示（正在播放优先于暂停；
+///      新开始播放的上面已优先返回，否则取系统顺序里第一个 Playing）；
+///    - 否则 [`Keep`](Self::Keep) 粘住当前会话——没人在播时保留最后显示的那个暂停态
+///      （暂停粘性）；
 /// 2. 没有可粘的显示会话（首次选择 / 当前会话消失 / 当前会话被过滤）：
 ///    走 [`choose_session`]（优先正在播放的普通会话 → 系统顺序第一个普通会话 → 隐藏）。
 pub fn scan_decision(
@@ -236,6 +239,13 @@ pub fn scan_decision(
                     && !known_playing.contains(&c.aumid)
             }) {
                 return ScanDecision::Switch(new_i);
+            }
+            // 正在播放优先于暂停：当前锁定的会话已暂停时，任何在播的普通会话都接管
+            // （包括早就已经在播、已在 known_playing 基线里的会话）。
+            if !candidates[i].playing {
+                if let Some(playing_i) = candidates.iter().position(|c| !c.ignored && c.playing) {
+                    return ScanDecision::Switch(playing_i);
+                }
             }
             return ScanDecision::Keep(i);
         }
@@ -1364,24 +1374,18 @@ struct PollState {
     fallback: Option<FallbackShown>,
     /// 上次 WASAPI 兜底探测时刻（1s 闸；`None` = 下次立刻探测）。
     last_fallback_probe: Option<Instant>,
-    /// 暂停那一刻**已经在出声**的兜底应用映像名集合（暂停期间不抢焦点——B 方案）。
-    ///
-    /// 暂停瞬间可能同时有多个应用在响（被暂停的播放器尾音 + 另一个仍在播的
-    /// 播放器），所以记录的是**全部**在出声且名单放行的应用映像名，而不是只取
-    /// 「唯一在出声」。某个应用停止出声后从集合移除——之后重新出声才算新事件。
-    fallback_hold: std::collections::HashSet<String>,
     /// 上一次兜底探测时「已经在出声」的兜底候选应用映像名（小写）。
     ///
-    /// 与 SMTC 的 `known_playing` 基线同规则：判断「另一个兜底应用**新开始出声**」
-    /// 的基线；已经在出声的继续响不抢焦点，停过再出声才算新事件。
+    /// 判断「另一个兜底应用**新开始出声**」的基线：在多个都在出声的兜底应用里，
+    /// 新开始出声的那个优先接管（最近开始播放的留在台上，与 SMTC 的 `known_playing` 同义）。
     known_audible: std::collections::HashSet<String>,
     /// 上一次全会话复核时「已经在播放」的普通 SMTC 会话 AUMID。
     ///
-    /// 判断「另一个播放器**新开始播放**」的基线：暂停前就在播的继续响不算新事件
-    /// （B 方案），停过再播才进不了基线、触发切换。
+    /// 判断「另一个播放器**新开始播放**」的基线：在多个都在播放的播放器里，
+    /// 新开始播放的那个优先接管（最近开始播放的留在台上）；已经在播的继续响不抢
+    /// 当前正在播放的播放器。当前显示暂停时，任何在播的都会接管（正在播放优先）。
     known_playing: std::collections::HashSet<String>,
     /// 有正常 SMTC 会话的应用映像名（小写，来自上一次全会话复核）。
-    ///
     /// WASAPI 兜底只给**不报 SMTC** 的应用：这些应用有完整 SMTC 快照（歌名 / 封面 /
     /// 进度 / 播控），即使正在出声也不能被当成兜底条显示。
     smtc_images: std::collections::HashSet<String>,
@@ -1409,7 +1413,6 @@ impl PollState {
             memory: LyricClockMemory::default(),
             fallback: None,
             last_fallback_probe: None,
-            fallback_hold: std::collections::HashSet::new(),
             known_audible: std::collections::HashSet::new(),
             known_playing: std::collections::HashSet::new(),
             smtc_images: std::collections::HashSet::new(),
@@ -1531,7 +1534,6 @@ impl PollState {
         self.remember_leaving(None, now);
         self.last = None;
         self.display_session = None;
-        self.fallback_hold.clear();
         // ② 复用既有 SessionCleared（UI 侧已会把 playing/lyrics 复位并切成图标态）。
         //    只在「UI 还没被通知过」时发：电平语义，发一次就够。
         if !self.cleared_sent {
@@ -1577,29 +1579,28 @@ impl PollState {
     /// 探测一次 WASAPI 兜底（所有状态都由 `tick` / `tick_ignored` 每 1s 调用）。
     ///
     /// 1 秒闸；`probe` 注入是为了让状态转移可在无 COM 的单测里跑，返回当前**全部**
-    /// 在出声应用（`audible`）与会话仍在的应用（`present`）。决策规则与 SMTC 会话一致
-    /// （显示锁定 + 新开始播放切换 + 暂停粘性），SMTC 与兜底条互相切换完全对称：
+    /// 在出声应用（`audible`）与会话仍在的应用（`present`）。
+    ///
+    /// 决策规则与 SMTC 会话完全同一套（2027-01-02 起：**正在播放 > 暂停；多路在播时
+    /// 新开始播放的优先；没人在播时保持最后显示的暂停态**）：
     /// - 候选先经 [`fallback_candidates`]：名单过滤语义与 SMTC 完全一致，且排除有正常
     ///   SMTC 会话的应用（`smtc_images`，它们走完整快照）；
-    /// - 当前兜底应用仍在出声：只有**不在 `known_audible` 基线里**（= 新开始出声）且
-    ///   未被暂停抑制的其它应用才切换；已在出声的其它应用不抢焦点；
-    /// - 当前兜底应用停止出声但音频会话仍在（`present` 仍包含它）：**暂停粘性**——广播
-    ///   `FallbackPaused` 停在它上面，只有新开始出声的其它应用才切换；重新出声则恢复
-    ///   `Fallback` 播放态；
-    /// - 当前兜底应用的进程退出 / 音频会话消失（`present` 不再包含它）：有其它可显示
-    ///   的在出声候选就切到它（同 SMTC 显示会话消失时从其余在播会话里挑一个），否则
-    ///   结束兜底——`smtc_displayed = true` 时回到 SMTC（播放或暂停会话，不发
-    ///   `SessionCleared`，由同一轮 tick 重新发布），否则回图标态；
-    /// - 当前没有兜底显示时：若正显示着 SMTC 会话，只让**新开始出声**（不在
-    ///   `known_audible` 基线里）且未被抑制的兜底应用接管，已在出声的不抢焦点；
-    ///   没有 SMTC 显示时取第一个可显示候选；
-    /// - 暂停那一刻已经在出声的应用（`fallback_hold`）不抢焦点（B 方案），停止出声后
-    ///   从抑制集合移除、之后再出声才算新事件；抑制集合不会因为中间显示了别的兜底
-    ///   应用而解除（暂停期间它一直有效，直到 SMTC 恢复 / 切换会话 / 清空）。
+    /// - 当前兜底条正在出声：只有**不在 `known_audible` 基线里**（= 新开始出声）的其它
+    ///   应用才接管（最近开始播放的留在台上）；已在出声的其它应用不抢；
+    /// - 当前兜底条停止出声但音频会话仍在（`present` 仍包含它）：若别的兜底应用正在
+    ///   出声就切过去（正在播放优先于暂停）；否则停在 `FallbackPaused` 暂停态（暂停
+    ///   粘性），重新出声则恢复 `Fallback`；
+    /// - 当前兜底应用的进程退出 / 音频会话消失（`present` 不再包含它）：有其它在出声
+    ///   的候选就切到它（新出声的优先），否则结束兜底——`smtc_displayed = true` 时回到
+    ///   SMTC（由同一轮 tick 重新发布），否则回图标态；
+    /// - 当前没有兜底显示时：若正显示着**正在播放**的 SMTC 会话，只让新开始出声的兜底
+    ///   应用接管（已在出声的不抢；首次探测只建立基线）；若 SMTC 会话停在**暂停**态，
+    ///   任何在出声的兜底应用都接管（播放优先于暂停）；没有 SMTC 显示时取候选（新出声
+    ///   优先，否则第一个）。
     ///
     /// `smtc_displayed = true` 表示当前有完整的 SMTC 会话占着显示位（播放或暂停）：
-    /// 未显示兜底时新开始出声才接管；兜底结束时返回 SMTC。`false` 用于没有 SMTC 可显示
-    /// （无会话 / 忽略态）的路径，兜底结束即图标态。
+    /// 未显示兜底时按上面的「正在播放 / 暂停」规则决定是否接管；兜底结束时返回 SMTC。
+    /// `false` 用于没有 SMTC 可显示（无会话 / 忽略态）的路径，兜底结束即图标态。
     fn poll_fallback(
         &mut self,
         sink: &EventSink<AppEvent>,
@@ -1630,9 +1631,6 @@ impl PollState {
             .iter()
             .map(|app| app.image.trim().to_ascii_lowercase())
             .collect();
-        // 暂停抑制集合随「仍在出声」更新：停止出声的应用移除——之后再出声才算新事件
-        self.fallback_hold
-            .retain(|image| audible_now.contains(image));
 
         let current_image = self
             .fallback
@@ -1644,22 +1642,28 @@ impl PollState {
         let current_audible = current_image
             .as_ref()
             .is_some_and(|cur| audible_now.contains(cur));
-        let eligible = |app: &ActiveAudioApp| {
-            !self
-                .fallback_hold
-                .contains(&app.image.trim().to_ascii_lowercase())
-        };
-        // 新开始出声的其它兜底应用（不在旧基线里、未被暂停抑制）
-        let new_other = |cur: Option<&str>| {
+
+        // 新开始出声的其它兜底应用（不在旧基线里）
+        let pick_new = |cur: Option<&str>, known: &std::collections::HashSet<String>| {
             audible_candidates
                 .iter()
                 .find(|app| {
                     let image = app.image.trim().to_ascii_lowercase();
-                    cur != Some(image.as_str())
-                        && !self.known_audible.contains(&image)
-                        && !self.fallback_hold.contains(&image)
+                    cur != Some(image.as_str()) && !known.contains(&image)
                 })
                 .cloned()
+        };
+        // 任意其它正在出声的兜底应用：新开始出声的优先，否则第一个
+        let pick_other = |cur: Option<&str>, known: &std::collections::HashSet<String>| {
+            pick_new(cur, known).or_else(|| {
+                audible_candidates
+                    .iter()
+                    .find(|app| {
+                        let image = app.image.trim().to_ascii_lowercase();
+                        cur != Some(image.as_str())
+                    })
+                    .cloned()
+            })
         };
 
         // 先按旧基线决定动作，再把基线刷新为本次观测结果（与 SMTC rescan 同顺序）。
@@ -1669,42 +1673,43 @@ impl PollState {
         let mut end = false;
         match &current_image {
             Some(cur) if current_present => {
-                next_play = new_other(Some(cur));
-                if next_play.is_none() {
-                    if current_audible {
-                        // 当前应用继续出声或重新出声 → 确保广播的是播放态快照
+                if current_audible {
+                    // 当前兜底条正在出声：只有新开始出声的其它应用抢（最近开始的留台上）
+                    next_play = pick_new(Some(cur), &self.known_audible);
+                    if next_play.is_none() {
                         mark_resumed = self.fallback.as_ref().is_some_and(|f| !f.playing);
-                    } else {
-                        // 停止出声但音频会话还在 → 停在当前兜底条的暂停态
+                    }
+                } else {
+                    // 停止出声但音频会话还在：别的兜底在出声就切过去（播放优先于暂停），
+                    // 没人出声才停在当前兜底条的暂停态（暂停粘性）
+                    next_play = pick_other(Some(cur), &self.known_audible);
+                    if next_play.is_none() {
                         mark_paused = self.fallback.as_ref().is_some_and(|f| f.playing);
                     }
                 }
             }
             Some(_) => {
-                // 进程退出 / 音频会话消失：从其余可显示候选里挑第一个，没有就结束兜底
-                next_play = audible_candidates.iter().find(|app| eligible(app)).cloned();
+                // 进程退出 / 音频会话消失：从其余可显示候选里挑一个，没有就结束兜底
+                next_play = pick_other(None, &self.known_audible);
                 if next_play.is_none() {
                     end = true;
                 }
             }
             None => {
                 if smtc_displayed {
-                    // 正显示着 SMTC 会话（播放或暂停）：只让「新开始出声」的兜底接管，
-                    // 已在出声的不抢焦点。首次探测且 SMTC 正在播放时只建立基线，
-                    // 避免启动时已经同时播放的兜底应用误抢焦点。
-                    if first_probe && self.parts.state == PlaybackState::Playing {
+                    let smtc_playing = self.parts.state == PlaybackState::Playing;
+                    if first_probe && smtc_playing {
+                        // 启动时已经同时在播的兜底应用只建立基线，不抢焦点
                         next_play = None;
+                    } else if smtc_playing {
+                        // 正显示着正在播放的 SMTC 会话：只让新开始出声的兜底接管
+                        next_play = pick_new(None, &self.known_audible);
                     } else {
-                        next_play = audible_candidates
-                            .iter()
-                            .find(|app| {
-                                let image = app.image.trim().to_ascii_lowercase();
-                                !self.known_audible.contains(&image) && eligible(app)
-                            })
-                            .cloned();
+                        // SMTC 会话停在暂停态：任何在出声的兜底应用都接管（播放优先于暂停）
+                        next_play = pick_other(None, &self.known_audible);
                     }
                 } else {
-                    next_play = audible_candidates.iter().find(|app| eligible(app)).cloned();
+                    next_play = pick_other(None, &self.known_audible);
                 }
             }
         }
@@ -1893,14 +1898,11 @@ impl PollState {
         self.last = None; // 强制下一轮重新广播新会话的快照
         self.last_ignore_probe = now;
         self.display_session = Some(session);
-        // 新开始播放的 SMTC 会话接管显示：清掉正在显示的兜底条
-        // （与「兜底应用新开始出声接管 SMTC」对称，不再让 SMTC 无条件优先）。
+        // SMTC 会话接管显示（新开始播放抢焦点，或兜底条停在暂停态时正在播放的 SMTC 接管）：
+        // 清掉正在显示的兜底条。
         if self.fallback.take().is_some() {
             crate::log_info!("WASAPI 兜底退出：SMTC 新开始播放");
         }
-        // 换了显示对象：上一轮暂停留下的兜底抑制作废（SMTC 的 known_playing 是全局长寿
-        // 基线，由 rescan_sessions 维护，不在这里清）
-        self.fallback_hold.clear();
         // 「当前应用」现在就是这个正在显示的会话 → 清掉托盘/设置页的忽略态，
         // 与 app.rs 的 `state.playing.session` 单一口径对齐（G8-① 约束 5）。
         if self.last_ignored.take().is_some() {
@@ -1944,7 +1946,6 @@ impl PollState {
     /// 已广播快照（并已发送 `SessionCleared`）。
     fn clear_display_snapshot(&mut self, sink: &EventSink<AppEvent>, now: Instant) -> bool {
         self.display_session = None;
-        self.fallback_hold.clear();
         self.known_playing.clear();
         self.smtc_images.clear();
         if self.last_ignored.take().is_some() {
@@ -1970,12 +1971,13 @@ impl PollState {
     /// 输入只有候选画像与 `PollState` 自身的状态，**零 COM、零 IO**。
     /// `displayed = display_session.is_some() ? parts.aumid（非空） : None`，
     /// 再把「上一次复核时已经在播放的普通会话」基线 `known_playing` 交给
-    /// [`scan_decision`]：只有不在基线里的在播会话才算「新开始播放」。
+    /// [`scan_decision`]：新开始播放的优先；当前暂停时任何正在播放的会话都接管。
     fn decide_scan(&self, candidates: &[SessionCandidate]) -> ScanDecision {
         // 当前实际显示的是兜底条（`display_session` 可能保存着底层 SMTC 句柄，
-        // 也可能为空）：SMTC 只在**新开始播放**时接管，已在播 / 暂停的会话不抢焦点
-        // ——与兜底条之间完全同一套显示锁定规则。
-        if self.fallback.is_some() {
+        // 也可能为空）。SMTC 与兜底条完全同一套规则（2027-01-02 主流优先级）：
+        // - 兜底条正在出声：只有新开始播放的普通会话才接管（已在播的不抢）；
+        // - 兜底条停在暂停态：任何正在播放的普通会话都接管（正在播放优先于暂停）。
+        if let Some(fb) = &self.fallback {
             if let Some(i) = candidates.iter().position(|c| {
                 !c.ignored
                     && c.playing
@@ -1983,6 +1985,13 @@ impl PollState {
                     && !self.known_playing.contains(&c.aumid)
             }) {
                 return ScanDecision::Switch(i);
+            }
+            if !fb.playing {
+                if let Some(i) = candidates.iter().position(|c| {
+                    !c.ignored && c.playing && !c.aumid.trim().is_empty()
+                }) {
+                    return ScanDecision::Switch(i);
+                }
             }
             return ScanDecision::KeepFallback;
         }
@@ -1998,8 +2007,9 @@ impl PollState {
     ///
     /// 返回 `true` = 已切换到另一个正常会话（调用方本轮应全量读它并发布）；
     /// `false` = 保持现状 / 已清空。**所有状态**（正在播放 / 暂停 / 过滤）都按
-    /// 1s 闸被主循环调用：只有「新开始播放」的普通会话（不在 `known_playing`
-    /// 基线里）才切走；暂停 / 已在播的其它会话都不抢焦点（B 方案）。
+    /// 1s 闸被主循环调用：正在播放的会话只有「新开始播放」的普通会话（不在
+    /// `known_playing` 基线里）才被抢走；当前显示的会话暂停时，任何正在播放的
+    /// 普通会话都接管（正在播放优先于暂停，2027-01-02 起）。
     fn rescan_sessions(
         &mut self,
         mgr: &Manager,
@@ -2317,28 +2327,13 @@ impl PollState {
         }
     }
 
-    /// 显示会话从「正在播放」进入「暂停」的那一刻：记录暂停前**已经在出声**的
-    /// 全部兜底应用映像名到 `fallback_hold`（它们继续响也不算「新开始播放」，
-    /// 不抢焦点——B 方案）。
-    ///
-    /// SMTC 那边的「暂停前已在播」由 `known_playing` 基线自然覆盖（1s 全会话复核
-    /// 一直维护），这里不需要再单独收集会话集合。
-    fn begin_pause_hold(&mut self, now: Instant) {
-        // 暂停这一刻已经在出声的兜底应用：继续响也不抢焦点（B 方案），停止后再响才算新事件
-        self.last_fallback_probe = Some(now);
-        let probe = active_audio_probe();
-        let excluded = self.fallback_exclusions();
-        self.fallback_hold = fallback_candidates(&probe.audible, &self.index, &excluded)
-            .into_iter()
-            .map(|app| app.image.trim().to_ascii_lowercase())
-            .collect();
-    }
-
     /// 按计划做一轮读取，diff 后决定是否广播。
     ///
-    /// **显示锁定模型**：本轮读的会话由 [`PollState::acquire_session`] 决定——
-    /// 一旦锁定显示某个正常会话（`display_session`），就一直读它，不再每轮盲从
-    /// `GetCurrentSession()`；只有另一个普通会话**新开始播放**或当前会话消失时才换人。
+    /// **显示模型（2027-01-02 起：正在播放优先）**：本轮读的会话由
+    /// [`PollState::acquire_session`] 决定——一旦锁定显示某个正常会话
+    /// （`display_session`），就一直读它，不再每轮盲从 `GetCurrentSession()`；
+    /// 另一个普通会话**新开始播放**，或当前会话**暂停**时别的会话正在播放，
+    /// 才换人（具体见 [`scan_decision`]）。当前会话暂停且没人播放时保持暂停粘性。
     fn tick(&mut self, mgr: &Manager, sink: &EventSink<AppEvent>, now: Instant, mut plan: Plan) {
         self.last_tick = now;
 
@@ -2364,8 +2359,6 @@ impl PollState {
         let mut state_jumped = false;
         let mut jumped_at: Option<Instant> = None;
         let mut playback_info = None;
-        let mut entered_pause = false;
-        let mut resumed_playing = false;
         if plan.playback {
             // G8-④：必须在 note_playback() **之前**取「上一次观测时刻」——
             // 它是判定事件时间戳是否陈旧（早于上一次观测 = 更早的跃迁残留）
@@ -2374,10 +2367,7 @@ impl PollState {
             let (info, ms) = timed("smtc.playback", || session.GetPlaybackInfo().ok());
             self.stats.playback += 1;
             self.stats.observe(ms);
-            let was_playing = self.parts.state == PlaybackState::Playing;
             let state = playback_state_of(info.as_ref());
-            entered_pause = was_playing && state == PlaybackState::Paused;
-            resumed_playing = !was_playing && state == PlaybackState::Playing;
             // 状态跃迁 → 时间线与属性都在本轮立即补读，
             // 这样事件里带的是**新状态下**的真实位置，而不是最多 1s 前的旧值。
             if self.cadence.note_playback(now, state) {
@@ -2390,16 +2380,6 @@ impl PollState {
             }
             self.parts.state = state;
             playback_info = info;
-        }
-
-        if resumed_playing {
-            // 恢复播放：上一轮暂停留下的兜底抑制作废（SMTC 的 known_playing 是全局长寿基线，
-            // 不在这里清；恢复播放的会话本身会被排除在「新开始播放」之外）
-            self.fallback_hold.clear();
-        }
-        if entered_pause {
-            // 暂停这一刻：记下已经在出声的兜底应用（它们不算「新开始播放」，不抢焦点）
-            self.begin_pause_hold(now);
         }
 
         // ---- 中层：时间线（时长 + 位置）----
@@ -4674,10 +4654,11 @@ mod g8_multi_session {
         );
     }
 
-    /// 问题 2 / B 方案：暂停前**已经在播放**的其它正常会话（在 `known_playing` 基线里）
-    /// 继续响也不抢焦点——小组件停在刚暂停的会话上，方便直接按播放恢复。
+    /// 2027-01-02 方案 2（正在播放优先）：当前显示的会话暂停时，**任何**正在播放的
+    /// 普通会话都接管——哪怕它在暂停前就已经在播（在 `known_playing` 基线里）。
+    /// 旧版「暂停前已在播的不抢焦点（B 方案）」已按用户裁决推翻。
     #[test]
-    fn scan_decision_keeps_paused_session_when_other_was_already_playing() {
+    fn scan_decision_playing_session_takes_over_paused_one_even_if_already_playing() {
         let candidates = vec![
             cand("cloudmusic.exe", false, false), // 用户刚暂停的
             cand("汽水音乐", true, false),         // 暂停前就一直响着
@@ -4686,14 +4667,15 @@ mod g8_multi_session {
         let baseline = known_playing(&["汽水音乐"]);
         assert_eq!(
             scan_decision(&candidates, Some("cloudmusic.exe"), &baseline),
-            ScanDecision::Keep(0),
-            "暂停前就在播的会话不抢焦点（B 方案）"
+            ScanDecision::Switch(1),
+            "正在播放压过暂停：暂停前就在播的汽水也必须接管显示"
         );
-        // 若它不在基线里（= 暂停后才开始播放）→ 立刻切过去
+        // 新开始播放（不在基线）同样切过去
         assert_eq!(
             scan_decision(&candidates, Some("cloudmusic.exe"), &no_known_playing()),
             ScanDecision::Switch(1)
         );
+        // 没有在播的会话时（全暂停）才保留暂停粘性 → 见 truth_table ④
     }
 
     /// 粘性绝不能给黑名单开后门：上次「显示」的会话若已被拉黑，不许 Keep。
@@ -4729,7 +4711,8 @@ mod g8_multi_session {
         );
     }
 
-    /// 优先级真值表：`新开始播放(不在基线) > 显示中的会话 > 暂停粘性 > 系统顺序/Hide`。
+    /// 优先级真值表（2027-01-02 方案 2：正在播放 > 暂停；多路在播时新开始播放的优先；
+    /// 没人在播时暂停粘性；首次选择 / 当前消失时系统顺序在播优先）。
     #[test]
     fn scan_decision_priority_truth_table() {
         let none = no_known_playing();
@@ -4779,14 +4762,15 @@ mod g8_multi_session {
             ScanDecision::Switch(1)
         );
 
-        // ③ 另一个在播会话在基线里（暂停前就在播）→ 仍 Keep 暂停中的那个
+        // ③ 显示中暂停 + 另一个在播会话（哪怕暂停前就在播、已在基线里）→ Switch
+        // （2027-01-02 方案 2：正在播放优先于暂停；旧 B 方案的「不抢焦点」已推翻）
         assert_eq!(
             scan_decision(
                 &new_play,
                 Some("cloudmusic.exe"),
                 &known_playing(&["汽水音乐"])
             ),
-            ScanDecision::Keep(0)
+            ScanDecision::Switch(1)
         );
 
         // ④ 全暂停 + 显示中的仍在 → Keep（粘的是显示中的那个，不是系统顺序第一个）
@@ -4833,6 +4817,24 @@ mod g8_multi_session {
         );
     }
 
+    /// 2027-01-02 方案 2：当前显示暂停、且没有「新开始播放」的会话，但有几个早就
+    /// 已经在播（都在基线里）的普通会话 → 仍按系统顺序取第一个正在播放的接管。
+    #[test]
+    fn scan_decision_paused_displayed_switches_to_first_already_playing_session() {
+        let candidates = vec![
+            cand("cloudmusic.exe", false, false), // 当前显示，暂停
+            cand("QQMusic.exe", false, false),    // 也暂停
+            cand("汽水音乐", true, false),         // 早就在播（基线里）
+            cand("Spotify.exe", true, false),     // 早就在播（基线里）
+        ];
+        let baseline = known_playing(&["汽水音乐", "Spotify.exe"]);
+        assert_eq!(
+            scan_decision(&candidates, Some("cloudmusic.exe"), &baseline),
+            ScanDecision::Switch(2),
+            "暂停的显示会话必须让位给正在播放的会话（取系统顺序第一个 Playing）"
+        );
+    }
+
     /// `known_playing` 基线只收「正在播放且未被过滤」的普通会话；停止后再播才
     /// 重新变成「新开始播放」（不在基线里）→ 触发切换。
     #[test]
@@ -4848,8 +4850,8 @@ mod g8_multi_session {
         assert_eq!(baseline.len(), 1);
         assert_eq!(
             scan_decision(&at_pause, Some("cloudmusic.exe"), &baseline),
-            ScanDecision::Keep(0),
-            "暂停前就在播的会话不抢焦点（B 方案）"
+            ScanDecision::Switch(1),
+            "当前暂停时，正在播放的汽水接管显示（2027-01-02 方案 2：播放优先于暂停）"
         );
 
         // 汽水停止播放 → 从下一次基线里消失；这轮决策用旧基线，不会误切
@@ -4915,16 +4917,19 @@ mod g8_multi_session {
         );
     }
 
-    /// 接线锁：显示锁定 + 新开始播放切换依赖这几处接线，任何一处被删都会静默失效：
+    /// 接线锁：2027-01-02 方案 2（正在播放优先）依赖这几处接线，任何一处被删都会静默失效：
     /// 1. 读通属性后把正常会话钉进 `display_session`（之后不再盲从 GetCurrentSession）；
-    /// 2. 检测到 Playing→Paused 时调用 `begin_pause_hold` 记录暂停前已在出声的兜底应用；
-    /// 3. 主循环在所有状态都按 1s 闸调用 `rescan_sessions`（正在播放也必须周期枚举，
+    /// 2. 主循环在所有状态都按 1s 闸调用 `rescan_sessions`（正在播放也必须周期枚举，
     ///    否则另一个播放器新开始播放感知不到）；
-    /// 4. `rescan_sessions` 先用旧基线决策，再把 `known_playing` / `smtc_images`
-    ///    刷新为本次候选观测结果；`begin_pause_hold` 用全部在出声映像名生成抑制集合。
+    /// 3. `rescan_sessions` 先用旧基线决策，再把 `known_playing` / `smtc_images`
+    ///    刷新为本次候选观测结果；
+    /// 4. 纯函数里的方案 2 两条分支：暂停的显示会话被在播会话接管、暂停的兜底条被
+    ///    在播的 SMTC 会话接管；
+    /// 5. 旧的「暂停抑制集合（B 方案）」已整体删除，不得复活。
     #[test]
-    fn tick_wires_display_lock_and_pause_hold() {
+    fn tick_wires_display_lock_and_playback_priority() {
         const SRC: &str = include_str!("smtc.rs");
+        let prod = &SRC[..SRC.find("#[cfg(test)]").unwrap_or(SRC.len())];
         let start = SRC.find("    fn tick(&mut self").expect("tick 必须存在");
         let rest = &SRC[start..];
         let end = rest.find("\n    }\n").map(|i| i + 7).unwrap_or(rest.len());
@@ -4934,12 +4939,9 @@ mod g8_multi_session {
             "读通属性后必须锁定显示会话句柄"
         );
         assert!(
-            body.contains("entered_pause = was_playing && state == PlaybackState::Paused"),
-            "必须识别 Playing→Paused 的暂停时刻"
-        );
-        assert!(
-            body.contains("self.begin_pause_hold(now);"),
-            "暂停时刻必须记录暂停前已在出声的兜底应用"
+            !prod.contains(concat!("fallback_", "hold"))
+                && !prod.contains(concat!("begin_pause_", "hold")),
+            "暂停兜底抑制集合（B 方案）已按 2027-01-02 方案 2 整体删除，不得复活"
         );
         assert!(
             !SRC.contains(concat!("fn follow_new_", "playing(")),
@@ -4956,17 +4958,6 @@ mod g8_multi_session {
             "旧「正在播放不枚举」闸已移除：正在播放也必须周期枚举"
         );
 
-        let bph = &SRC[SRC.find("    fn begin_pause_hold(").expect("begin_pause_hold 必须存在")..];
-        let bph_end = bph.find("\n    }\n").unwrap_or(bph.len());
-        let bph_body = &bph[..bph_end];
-        assert!(
-            bph_body.contains("let probe = active_audio_probe();"),
-            "begin_pause_hold 必须记录暂停那一刻全部在出声的应用"
-        );
-        assert!(
-            bph_body.contains("self.fallback_hold = fallback_candidates(&probe.audible, &self.index, &excluded)"),
-            "begin_pause_hold 必须用统一候选过滤填充 fallback_hold 集合"
-        );
         let rs = &SRC[SRC.find("    fn rescan_sessions(").expect("rescan_sessions 必须存在")..];
         let rs_end = rs.find("\n    }\n").unwrap_or(rs.len());
         let rs_body = &rs[..rs_end];
@@ -4982,15 +4973,22 @@ mod g8_multi_session {
             rs_body.contains("self.smtc_images = normal_process_images(&candidates);"),
             "rescan_sessions 必须刷新有 SMTC 会话的应用映像集（兜底排除用）"
         );
-        for sig in ["fn switch_display_session(", "fn enter_ignored(&mut self", "fn clear_display_snapshot(&mut self"] {
-            let at = SRC.find(sig).unwrap_or_else(|| panic!("{sig} 必须存在"));
-            let rest = &SRC[at..];
-            let end = rest.find("\n    }\n").unwrap_or(rest.len());
-            assert!(
-                rest[..end].contains("self.fallback_hold.clear()"),
-                "{sig} 必须清空暂停兜底抑制集合"
-            );
-        }
+
+        let sd_start = SRC.find("pub fn scan_decision(").expect("scan_decision 必须存在");
+        let sd = &SRC[sd_start..];
+        let sd_end = sd.find("\n}\n").unwrap_or(sd.len());
+        let sd_body = &sd[..sd_end];
+        assert!(
+            sd_body.contains("if !candidates[i].playing {"),
+            "scan_decision 必须实现「当前显示暂停时任何在播会话都接管」"
+        );
+        let ds = &SRC[SRC.find("    fn decide_scan(&self").expect("decide_scan 必须存在")..];
+        let ds_end = ds.find("\n    }\n").unwrap_or(ds.len());
+        let ds_body = &ds[..ds_end];
+        assert!(
+            ds_body.contains("if !fb.playing {"),
+            "decide_scan 必须实现「兜底停在暂停态时，在播的 SMTC 会话接管」"
+        );
     }
 
     /// 综合真值表：被拉黑应用 + 若干正常候选的组合下，挑选结果始终等于
@@ -5057,7 +5055,6 @@ mod g8_multi_session {
             blacklist_index(&["cloudmusic.exe"]),
         );
         st.last_ignored = Some(stale_ignored());
-        st.fallback_hold.insert("qqlive.exe".to_string());
         st.known_playing.insert("汽水音乐".to_string());
         st.smtc_images.insert("sodamusic.exe".to_string());
         st.parts.aumid = "NeteaseCloudMusic!App".to_string();
@@ -5074,7 +5071,6 @@ mod g8_multi_session {
 
         assert!(st.clear_display_snapshot(&sink, Instant::now()));
         assert!(st.last_ignored.is_none(), "残留忽略态必须被清掉");
-        assert!(st.fallback_hold.is_empty(), "兜底抑制集合必须清空");
         assert!(st.known_playing.is_empty(), "在播基线必须清空");
         assert!(st.smtc_images.is_empty(), "SMTC 映像集必须清空");
         assert!(st.display_session.is_none());
@@ -7749,32 +7745,26 @@ mod wasapi_fallback_tests {
         assert!(rx.try_recv().is_err(), "不应发 SessionCleared / 其它事件");
     }
 
-    /// 问题 2 / B 方案（兜底应用）：暂停那一刻已经在出声的兜底应用继续响也不抢焦点；
-    /// 它停止出声后再重新出声，才算新开始播放、接管显示。
+    /// 2027-01-02 方案 2（正在播放优先）：当前显示的 SMTC 会话暂停时，**已经**在出声的
+    /// 兜底应用（哪怕暂停前就一直在响、已在 known_audible 基线里）立刻接管显示。
+    /// 旧 B 方案的「暂停抑制集合」已按用户裁决整体删除。
     #[test]
-    fn pause_hold_blocks_already_audible_fallback_until_it_stops_and_restarts() {
+    fn paused_smtc_yields_to_already_audible_fallback() {
         let (sink, rx) = fake_sink();
         let mut st = fallback_state(whitelist(&["qqlive.exe"]));
         let t0 = Instant::now();
-        st.fallback_hold.insert("qqlive.exe".to_string()); // 模拟 begin_pause_hold 的记录
+        st.parts.state = PlaybackState::Paused;
+        st.known_audible.insert("qqlive.exe".to_string()); // 暂停前就一直在出声（已进基线）
 
         st.poll_fallback(&sink, t0, || p(vec![qqlive()]), true);
-        assert!(st.fallback.is_none());
-        assert!(rx.try_recv().is_err(), "暂停前已在出声的兜底应用不抢焦点");
-        assert!(
-            st.fallback_hold.contains("qqlive.exe"),
-            "继续响 → 抑制保持"
-        );
-
-        // 2s 后它停止出声 → 抑制解除
-        st.poll_fallback(&sink, at(t0, 2_000), || p(Vec::new()), true);
-        assert!(st.fallback_hold.is_empty(), "停止出声后抑制解除");
-        assert!(rx.try_recv().is_err());
-
-        // 再过 2s 重新开始出声 → 算新开始播放，接管显示
-        st.poll_fallback(&sink, at(t0, 4_000), || p(vec![qqlive()]), true);
+        match rx.try_recv().expect("正在播放的兜底应用必须接管暂停的 SMTC") {
+            AppEvent::NowPlaying(np) => {
+                assert_eq!(np.state, PlaybackState::Fallback);
+                assert_eq!(np.session.process_name, "qqlive.exe");
+            }
+            other => panic!("期望 Fallback NowPlaying，实际 {other:?}"),
+        }
         assert!(st.fallback.is_some());
-        assert!(matches!(rx.try_recv(), Ok(AppEvent::NowPlaying(_))));
     }
 
     /// 验收问题 1 根因：汽水音乐有正常 SMTC 会话且正在出声，暂停网易云后
@@ -7810,49 +7800,39 @@ mod wasapi_fallback_tests {
         assert!(matches!(rx.try_recv(), Ok(AppEvent::NowPlaying(_))));
     }
 
-    /// 验收问题 1 根因：暂停瞬间网易云尾音 + 另一个兜底应用同时在响时，
-    /// `unique_active_app` 会返回 None；抑制集合必须记录**全部**在出声应用，
-    /// 之后只剩那个兜底应用出声也不能抢焦点，直到它停止后再重新出声。
+    /// 2027-01-02 方案 2（兜底条侧）：当前兜底条停在暂停态（FallbackPaused）时，
+    /// 另一个正在出声的兜底应用（哪怕早就在出声、已在 known_audible 基线里）立即接管
+    /// ——正在播放优先于暂停；只有没有任何兜底在出声时才保持暂停粘性。
     #[test]
-    fn fallback_hold_tracks_all_audible_apps_at_pause() {
+    fn paused_fallback_yields_to_another_already_audible_app() {
         let (sink, rx) = fake_sink();
-        let mut st = fallback_state(whitelist(&["qqlive.exe", "cloudmusic.exe"]));
+        let mut st = fallback_state(whitelist(&["qqlive.exe", "steam.exe"]));
         let t0 = Instant::now();
-        // 模拟 begin_pause_hold：暂停那一刻两个应用同时出声
-        st.fallback_hold.insert("qqlive.exe".to_string());
-        st.fallback_hold.insert("cloudmusic.exe".to_string());
+        st.fallback = Some(FallbackShown {
+            pid: 4336,
+            image: "qqlive.exe".to_string(),
+            app_name: "腾讯视频".to_string(),
+            playing: false,
+        });
+        st.known_audible.insert("steam.exe".to_string()); // Steam 早就在出声（在基线里）
 
-        // 2s 后网易云安静了，只剩腾讯视频 → 在抑制集合里，不抢焦点
         st.poll_fallback(
             &sink,
             t0,
-            || p(vec![qqlive()]),
-            true,
+            || probe_of(vec![steam()], vec![qqlive(), steam()]),
+            false,
         );
-        assert!(st.fallback.is_none(), "暂停时已在出声的应用继续响不抢焦点");
-        assert!(rx.try_recv().is_err());
-        assert!(st.fallback_hold.contains("qqlive.exe"));
-        assert!(
-            !st.fallback_hold.contains("cloudmusic.exe"),
-            "不再出声的应用从抑制集合移除"
+        match rx.try_recv().expect("正在出声的 Steam 必须接管暂停的兜底条") {
+            AppEvent::NowPlaying(np) => {
+                assert_eq!(np.state, PlaybackState::Fallback);
+                assert_eq!(np.session.process_name, "steam.exe");
+            }
+            other => panic!("期望 Fallback NowPlaying，实际 {other:?}"),
+        }
+        assert_eq!(
+            st.fallback.as_ref().map(|f| f.image.as_str()),
+            Some("steam.exe")
         );
-
-        // 腾讯视频停止出声 → 抑制集合清空；之后重新出声才算新事件
-        st.poll_fallback(
-            &sink,
-            at(t0, 2_000),
-            || p(Vec::new()),
-            true,
-        );
-        assert!(st.fallback_hold.is_empty());
-        st.poll_fallback(
-            &sink,
-            at(t0, 4_000),
-            || p(vec![qqlive()]),
-            true,
-        );
-        assert!(st.fallback.is_some());
-        assert!(matches!(rx.try_recv(), Ok(AppEvent::NowPlaying(_))));
     }
 
     /// 一致性：多个兜底应用同时在出声时不再整体消失——选定第一个显示（锁定），
@@ -7969,10 +7949,13 @@ mod wasapi_fallback_tests {
         assert!(st.cleared_sent);
     }
 
-    /// 兜底暂停粘性也遵守 B 方案：暂停期间已在出声的其它兜底应用不抢焦点；
-    /// 只有停过再出声（新事件）才切换；当前会话消失且有其它在出声才切过去。
+    /// 2027-01-02 方案 2（兜底条侧）：
+    /// 1) 当前兜底条停止出声、另一兜底在出声（哪怕早就在播）→ 立即切过去（播放优先于暂停）；
+    /// 2) 都没人出声 → 停在 FallbackPaused 暂停粘性；
+    /// 3) 之后新开始出声的兜底应用（不在基线）接管；
+    /// 4) 当前兜底进程消失且无人在出声 → 结束兜底回到暂停的 SMTC（不发 SessionCleared）。
     #[test]
-    fn paused_fallback_stays_against_already_audible_and_switches_to_new_audible() {
+    fn paused_fallback_yields_to_audible_and_switches_to_new_audible() {
         let (sink, rx) = fake_sink();
         let mut st = fallback_state(whitelist(&["qqlive.exe", "steam.exe"]));
         let t0 = Instant::now();
@@ -7984,29 +7967,14 @@ mod wasapi_fallback_tests {
             Ok(AppEvent::NowPlaying(np)) if np.session.process_name == "qqlive.exe"
         ));
 
-        // 腾讯视频停止出声（会话仍在），Steam 已经在播（基线里）→ 停在暂停的腾讯视频，不切 Steam
-        st.poll_fallback(&sink, at(t0, 1_000), || {
-            probe_of(vec![steam()], vec![qqlive(), steam()])
-        }, true);
-        match rx.try_recv().expect("应切到腾讯视频暂停态") {
-            AppEvent::NowPlaying(np) => {
-                assert_eq!(np.state, PlaybackState::FallbackPaused);
-                assert_eq!(np.session.process_name, "qqlive.exe");
-            }
-            other => panic!("期望 FallbackPaused NowPlaying，实际 {other:?}"),
-        }
-
-        // Steam 也停止出声 → 基线清空；腾讯视频保持暂停态
-        st.poll_fallback(&sink, at(t0, 2_000), || {
-            probe_of(Vec::new(), vec![qqlive(), steam()])
-        }, true);
-        assert!(rx.try_recv().is_err());
-
-        // Steam 重新出声 → 不在旧基线里 = 新事件 → 切到 Steam 播放态
-        st.poll_fallback(&sink, at(t0, 3_000), || {
-            probe_of(vec![steam()], vec![qqlive(), steam()])
-        }, true);
-        match rx.try_recv().expect("新开始出声的 Steam 应接管") {
+        // 腾讯视频停止出声，Steam 在出声（已在基线里）→ 播放优先于暂停：切到 Steam
+        st.poll_fallback(
+            &sink,
+            at(t0, 1_000),
+            || probe_of(vec![steam()], vec![qqlive(), steam()]),
+            true,
+        );
+        match rx.try_recv().expect("正在出声的 Steam 应接管暂停中的腾讯视频") {
             AppEvent::NowPlaying(np) => {
                 assert_eq!(np.state, PlaybackState::Fallback);
                 assert_eq!(np.session.process_name, "steam.exe");
@@ -8014,10 +7982,41 @@ mod wasapi_fallback_tests {
             other => panic!("期望 Fallback NowPlaying，实际 {other:?}"),
         }
 
-        // Steam 会话消失，只剩被暂停的腾讯视频（不在出声）→ 结束兜底回到暂停 SMTC，不发 SessionCleared
-        st.poll_fallback(&sink, at(t0, 4_000), || {
-            probe_of(Vec::new(), vec![qqlive()])
-        }, true);
+        // Steam 也停止出声 → 没人出声，停在 Steam 暂停态（暂停粘性）
+        st.poll_fallback(
+            &sink,
+            at(t0, 2_000),
+            || probe_of(Vec::new(), vec![qqlive(), steam()]),
+            true,
+        );
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(AppEvent::NowPlaying(np)) if np.state == PlaybackState::FallbackPaused
+                && np.session.process_name == "steam.exe"
+        ));
+
+        // 腾讯视频重新出声（不在旧基线里 = 新开始出声）→ 接管，切回播放态
+        st.poll_fallback(
+            &sink,
+            at(t0, 3_000),
+            || probe_of(vec![qqlive()], vec![qqlive(), steam()]),
+            true,
+        );
+        match rx.try_recv().expect("新开始出声的腾讯视频应接管") {
+            AppEvent::NowPlaying(np) => {
+                assert_eq!(np.state, PlaybackState::Fallback);
+                assert_eq!(np.session.process_name, "qqlive.exe");
+            }
+            other => panic!("期望 Fallback NowPlaying，实际 {other:?}"),
+        }
+
+        // 腾讯视频会话消失，只剩被暂停的 Steam（不在出声）→ 结束兜底回到暂停 SMTC，不发 SessionCleared
+        st.poll_fallback(
+            &sink,
+            at(t0, 4_000),
+            || probe_of(Vec::new(), vec![steam()]),
+            true,
+        );
         assert!(st.fallback.is_none());
         assert!(!st.cleared_sent);
         assert!(rx.try_recv().is_err(), "回到暂停的 SMTC，不进入空态");
@@ -8056,40 +8055,30 @@ mod wasapi_fallback_tests {
         assert!(rx.try_recv().is_err());
     }
 
-    /// 一致性 / B 方案：暂停 SMTC 时已在出声的兜底应用（hold）在暂停期间始终被
-    /// 抑制——即使中间因为另一个新出声的兜底应用显示过兜底条，hold 也不解除；
-    /// 新应用停止后回到暂停的 SMTC，而不是让旧应用抢焦点；旧应用停止后再出声才算新事件。
+    /// 2027-01-02 方案 2（对称规则）：兜底条停在暂停态（FallbackPaused）时，任何
+    /// 正在播放的 SMTC 会话都接管——哪怕它早就在播、已在 known_playing 基线里；
+    /// 正在播放的兜底条则只被「新开始播放」的 SMTC 会话抢走（见下一个用例）。
     #[test]
-    fn pause_hold_survives_another_fallback_takeover_until_held_app_stops() {
-        let (sink, rx) = fake_sink();
-        let mut st = fallback_state(whitelist(&["qqlive.exe", "steam.exe"]));
-        let t0 = Instant::now();
-        st.fallback_hold.insert("qqlive.exe".to_string());
-
-        // 暂停那一刻已在出声的腾讯视频：不抢焦点
-        st.poll_fallback(&sink, t0, || p(vec![qqlive()]), true);
-        assert!(st.fallback.is_none());
-        assert!(rx.try_recv().is_err());
-
-        // Steam 新开始出声 → 显示 Steam；hold 仍保留腾讯视频
-        st.poll_fallback(&sink, at(t0, 2_000), || p(vec![qqlive(), steam()]), true);
-        match rx.try_recv().expect("新出声的 Steam 应显示") {
-            AppEvent::NowPlaying(np) => assert_eq!(np.session.process_name, "steam.exe"),
-            other => panic!("期望 NowPlaying，实际 {other:?}"),
-        }
-        assert!(st.fallback_hold.contains("qqlive.exe"), "暂停抑制不因别的兜底接管而解除");
-
-        // Steam 停止出声，腾讯视频仍在响（仍被抑制）→ 结束兜底回到暂停 SMTC，不发 SessionCleared
-        st.poll_fallback(&sink, at(t0, 4_000), || p(vec![qqlive()]), true);
-        assert!(st.fallback.is_none(), "被抑制的旧应用不能趁机抢焦点");
-        assert!(rx.try_recv().is_err(), "回到暂停的 SMTC，不进入空态");
-
-        // 腾讯视频停止出声 → hold 移除；之后重新出声才算新事件
-        st.poll_fallback(&sink, at(t0, 6_000), || p(Vec::new()), true);
-        assert!(st.fallback_hold.is_empty());
-        st.poll_fallback(&sink, at(t0, 8_000), || p(vec![qqlive()]), true);
-        assert!(st.fallback.is_some());
-        assert!(matches!(rx.try_recv(), Ok(AppEvent::NowPlaying(_))));
+    fn paused_fallback_yields_to_playing_smtc_even_if_already_playing() {
+        let mut st = fallback_state(whitelist(&["qqlive.exe", "cloudmusic.exe"]));
+        st.fallback = Some(FallbackShown {
+            pid: 4336,
+            image: "qqlive.exe".to_string(),
+            app_name: "腾讯视频".to_string(),
+            playing: false,
+        });
+        st.known_playing.insert("cloudmusic.exe".to_string());
+        let candidates = vec![SessionCandidate {
+            aumid: "cloudmusic.exe".to_string(),
+            process_name: "cloudmusic.exe".to_string(),
+            playing: true,
+            ignored: false,
+        }];
+        assert_eq!(
+            st.decide_scan(&candidates),
+            ScanDecision::Switch(0),
+            "兜底条暂停时，正在播放的 SMTC 会话必须接管（即便已在基线里）"
+        );
     }
 
     /// 兜底候选过滤：同一映像名多进程去重、名单外 / 有 SMTC 会话的排除、保持原顺序。
@@ -8267,7 +8256,8 @@ mod wasapi_fallback_tests {
     }
 
     /// 接线锁：所有状态（包括 SMTC 正在播放）都要 1s 探兜底；兜底显示期间
-    /// 任何 SMTC 快照不得覆盖它；恢复播放清掉兜底抑制；暂停时刻记录已在出声的兜底应用。
+    /// 任何 SMTC 快照不得覆盖它；兜底探测统一走候选过滤并维护 known_audible 基线；
+    /// 兜底暂停态必须被其它正在出声的应用接管（2027-01-02 方案 2）。
     #[test]
     fn paused_smtc_probes_fallback_and_does_not_let_paused_snapshot_overwrite_it() {
         const SRC: &str = include_str!("smtc.rs");
@@ -8283,25 +8273,11 @@ mod wasapi_fallback_tests {
             body.contains("if self.fallback.is_some() {\n            return;\n        }"),
             "兜底显示期间 SMTC（播放或暂停）快照不得覆盖兜底"
         );
-        assert!(
-            body.contains("self.fallback_hold.clear();"),
-            "恢复播放 / 暂停抑制生命周期必须清 fallback_hold"
-        );
 
-        let bph = &SRC[SRC.find("    fn begin_pause_hold(").expect("begin_pause_hold 必须存在")..];
-        let bph_end = bph.find("\n    }\n").unwrap_or(bph.len());
-        let bph_body = &bph[..bph_end];
+        let prod = &SRC[..SRC.find("#[cfg(test)]").unwrap_or(SRC.len())];
         assert!(
-            bph_body.contains("let probe = active_audio_probe();"),
-            "暂停时刻必须记录全部在出声应用"
-        );
-        assert!(
-            bph_body.contains("fallback_candidates(&probe.audible, &self.index, &excluded)"),
-            "暂停抑制集合必须与兜底候选共用同一份过滤规则"
-        );
-        assert!(
-            bph_body.contains("self.fallback_hold = fallback_candidates"),
-            "暂停时刻必须填充 fallback_hold 集合（B 方案）"
+            !prod.contains(concat!("fallback_", "hold")),
+            "暂停抑制集合（B 方案）已按方案 2 整体删除，不得在 tick / 兜底探测里复活"
         );
         let pf = &SRC[SRC.find("    fn poll_fallback(").expect("poll_fallback 必须存在")..];
         let pf_end = pf.find("\n    }\n").unwrap_or(pf.len());
@@ -8312,11 +8288,12 @@ mod wasapi_fallback_tests {
         );
         assert!(
             pf_body.contains("self.known_audible = audible_now;"),
-            "兜底探测必须维护「已在出声」基线（新开始出声才切换）"
+            "兜底探测必须维护「已在出声」基线（新开始出声优先）"
         );
         assert!(
-            !pf_body.contains("fallback_hold.clear()"),
-            "暂停抑制集合不得因兜底接管被清掉（B 方案）"
+            pf_body.contains("if current_audible {")
+                && pf_body.contains("pick_other(Some(cur), &self.known_audible)"),
+            "兜底暂停态必须被其它正在出声的应用接管（播放优先于暂停）"
         );
     }
 }
