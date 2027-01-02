@@ -3008,16 +3008,19 @@ JS set{path,value} → bridge::parse → bridge::apply_set（白名单 + 逐字�
       判两个前缀：
         hotkeys.*     → 追加 Effect::RebindHotkeys
         appearance.*  → theme.apply_bg_config 就地同步两态背景 + request_backdrop()，
-                        并追加 Effect::Redraw（滑条拖动即时可见）
+                        并追加 Effect::Redraw（滑条松手后即时可见）
         lyrics.enabled → animate_lyric_width()（宽度 200ms 过渡）
       → Effect::Relayout + Effect::SaveConfig(config.clone())（**同步写盘**）
       → settings.push(全量 state JSON) 回推规范化后的值（如 hover_alpha 被 clamp）
 ```
 
 **没有去抖**：每一次成功的 `set` 都立刻 `Effect::SaveConfig` → `Config::save()`
-（tmp 文件 + `fs::rename` 原子替换）。拖动滑条会连续产生几十次写盘，
-这是 v1.x 以来的**既有行为**，不是本轮引入的；要改成去抖属于行为变更，
-不在本轮范围内，留作后续候选。
+（tmp 文件 + `fs::rename` 原子替换），写盘与设置生效同步完成。设置页的控件都是
+「一次操作发一次 `set`」：开关 / 分段 / 下拉在操作时发；两条滑条（`bg-hover-alpha` /
+`bg-idle-alpha`）拖动过程只刷新百分比标签，松手触发 `change` 才发一次 `set`
+（`assets/ui/index.html` 的 `bind()` 统一监听 `change`）。所以每次操作只写一次盘，
+不存在拖动期间连续写盘。2027-01-02 用户裁决**维持同步写盘、不做去抖**：保留
+「看到即已存盘」的语义，不引入定时器与退出补写的复杂度。
 
 ---
 
