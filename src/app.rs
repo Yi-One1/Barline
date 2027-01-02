@@ -3473,7 +3473,15 @@ impl App {
         (st.effective_state() as u8).hash(&mut h);
         (st.playing.can_prev as u8).hash(&mut h);
         (st.playing.can_next as u8).hash(&mut h);
-        (st.playing.cover.is_some() as u8).hash(&mut h);
+        // 封面按「有无 + 内容指纹」入指纹：同一首歌里播放器晚一步换封面
+        // （TrackId 没变）也必须重画，否则像素指纹去重会把新封面吞掉。
+        match &st.playing.cover {
+            Some(c) => {
+                1u8.hash(&mut h);
+                c.fingerprint.hash(&mut h);
+            }
+            None => 0u8.hash(&mut h),
+        }
         let duration = st.playing.track.as_ref().map(|t| t.duration_ms).unwrap_or(0);
         ((duration > 0) as u8).hash(&mut h);
         // 进度按 1 秒量化；拖动中按预览位置
@@ -5296,6 +5304,31 @@ mod tests {
         assert!(
             !body.contains("volume_hud.clamp"),
             "音量优先分支只许存在于 AppState::progress_fraction"
+        );
+    }
+
+    /// **接线锁**：同一首歌里封面被播放器晚一步换掉时（track_id 不变），
+    /// 帧指纹与渲染位图缓存都必须按封面内容指纹区分，否则新封面会被去重吞掉。
+    #[test]
+    fn cover_fingerprint_is_in_frame_hash_and_render_cache_key() {
+        let app_src = include_str!("app.rs");
+        let start = app_src
+            .find("fn frame_hash(&self)")
+            .expect("frame_hash 必须存在");
+        let rest = &app_src[start..];
+        let end = rest[1..]
+            .find("\n    fn ")
+            .map(|i| i + 1)
+            .unwrap_or(rest.len());
+        let body = &rest[..end];
+        assert!(
+            body.contains("c.fingerprint.hash(&mut h)"),
+            "frame_hash 必须把封面指纹算进去，不能只算 cover.is_some()"
+        );
+        let painter = include_str!("render/painter.rs");
+        assert!(
+            painter.contains("covers.get(&rt_clone, &wic, slot, cover.fingerprint, cover)"),
+            "封面位图缓存必须按 cover.fingerprint 取，不能按 track_id 取"
         );
     }
 

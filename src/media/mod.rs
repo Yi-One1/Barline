@@ -123,6 +123,9 @@ pub struct CoverImage {
     pub bgra: Vec<u8>,
     /// 从封面提取的主色（用于进度条与悬停背景）
     pub dominant: Rgb,
+    /// 原始缩略图字节的 FNV-1a 64 指纹：同一首歌里播放器晚一步换封面时，
+    /// 渲染位图缓存与帧指纹靠它区分新旧图（不能只看 track_id）。
+    pub fingerprint: u64,
 }
 
 /// 24 位颜色。

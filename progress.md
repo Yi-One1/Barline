@@ -77,6 +77,18 @@
 
 仍在生效的历史决策：不迁移 Tauri 2；不做「隐藏设置窗口 + `TrySuspend`」复用；设置页不恢复 D2D 原生窗；静默更新必须用 `nsExec::Exec`；设置页首帧用 `WM_ERASEBKGND` 涂底色而不是延迟显示。
 
+### 1.4 进行中改动（未发布，2027-01-02）
+
+> 本轮用户提出 2 项，拆成 2 组按顺序做；每组测试通过后本地 commit；等用户验收「没问题」并安排收尾后，才做版本号/文档收尾/发版。
+
+#### 第 1 组：网易云切歌「封面慢一拍」修复（已实现，待真机验收）
+
+- **现象**：网易云音乐用小组件切歌，歌名已经换成下一首，封面有时候还是上一首，一直错到下一首（2027-01-02 反馈；已获用户授权读日志：多次不同曲目解码出的封面主色与上一首相同）。
+- **根因**：网易云切歌分两步触发 `MediaPropertiesChanged`——先改歌名 / 歌手（此时 `Thumbnail` 仍是上一首），稍后才写新封面并再触发一次。旧 `CoverMemo` 按 `track_id` 记死「每首歌只解码一次」，第一次读到「新歌名 + 旧缩略图」就缓存整首；另外 `has_changed` 不看封面、`render/cover_cache` 按 `track_id` 做键、`frame_hash` 只记 `cover.is_some()`，三处都会把同曲换封面吞掉。同类参考：MIT 项目 DeskGlaze PR #74（同因同修，只借思路未拷代码）。
+- **改动**：`media/cover.rs` 拆出「读缩略图原始字节」与「按字节解码」；`smtc::CoverMemo` 改为**按缩略图字节 FNV-1a 64 指纹**决定是否重新解码（每次读属性都读字节核指纹，指纹不变不重复解码；换歌读不到缩略图清成占位；同曲某次读取失败保留现图）；`CoverImage` 新增 `fingerprint`；`has_changed` 按 Arc 身份感知同曲换封面；`render/cover_cache` 缓存键改 `(fingerprint, 槽位)`；`App::frame_hash` 计入封面指纹。
+- **验证**：`-Task test` 946 passed / 0 failed / 1 ignored（新增 10 条：CoverMemo 6 条、`has_changed` 封面 3 条、接线锁 1 条）；`-Task clippy` 0 警告。
+- **状态**：本地 commit；未推送、未升版本；待第 2 组完成后一起交用户验收。
+
 ## 2. 铁律与不变量
 
 ### 2.1 铁律

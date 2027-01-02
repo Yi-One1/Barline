@@ -773,6 +773,8 @@ pub struct CoverImage {
     pub bgra: Vec<u8>,
     /// 从封面提取的主色（用于进度条与悬停背景）
     pub dominant: Rgb,
+    /// 原始缩略图字节的 FNV-1a 64 指纹（渲染位图缓存与帧指纹的键，见 §9.7）
+    pub fingerprint: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -2094,6 +2096,12 @@ unsafe fn read_thumbnail_bytes(
 
 **注意**：`OpenReadAsync()` 返回 `IAsyncOperation`，必须在 **MTA 线程** `.join()`（T1），不能放 T0。
 
+**封面更新规则（2027-01-02，修复网易云切歌「封面慢一拍」）**：
+
+- 播放器换歌经常分两步：先改歌名 / 歌手（此时 `Thumbnail()` 仍是上一首的封面），稍后才写新封面并再次触发 `MediaPropertiesChanged`（网易云音乐实测；DeskGlaze #74 同因）。
+- `smtc::CoverMemo` 不再按 `track_id` 记死「每首歌只解码一次」，而是**每次读属性都读一次缩略图原始字节并算 FNV-1a 64 指纹**（只读字节不解码）：指纹变了才 WIC 解码并记日志「封面已解码」；指纹没变直接复用原封面（同一 `Arc`，零重复解码）；换歌后读不到缩略图清成占位，同一首歌里某次读取失败保留当前封面。
+- 封面身份（`CoverImage.fingerprint`）三处必须一致使用：`has_changed` 按 `Arc` 身份感知同曲换封面；`render/cover_cache` 的位图缓存键是 `(fingerprint, 槽位)`；`App::frame_hash` 把指纹算进像素指纹（否则去重会吞掉同曲换封面）。
+
 ---
 
 ## 10. 任务栏内嵌技术方案
@@ -2439,6 +2447,7 @@ AppState (只读)  →  │ 1. layout::compute(state, dpi)       │ → WidgetL
 
 **present 去重**：计算一个 `frame_hash`（`AppState` 的关键字段 + `position_now()/100`），
 与上次相同则跳过整个绘制。这是"空闲 CPU ≈ 0"的关键。
+封面按「有无 + `CoverImage.fingerprint`」入指纹（同一首歌里播放器晚一步换封面也要重画）。
 
 ### 11.2 亮度自适应（难点 H3 的解法）
 

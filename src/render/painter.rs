@@ -258,7 +258,7 @@ fn draw_cover(
     let bitmap = if let Some(cover) = state.playing.cover.as_ref() {
         let rt_clone = frame.rt.clone();
         let wic = frame.wic.clone();
-        covers.get(&rt_clone, &wic, slot, state.playing.track_id, cover)
+        covers.get(&rt_clone, &wic, slot, cover.fingerprint, cover)
     } else {
         None
     };

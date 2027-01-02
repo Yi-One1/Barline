@@ -48,9 +48,23 @@ use crate::render::theme::{normalize_accent, relative_luminance};
 /// 缩略图字节数上限。超过视为异常（正常封面 20–800 KB）。
 const MAX_THUMB_BYTES: u64 = 8 * 1024 * 1024;
 
-/// 从媒体属性里取封面。任何失败都返回 `None`（渲染层画渐变占位，不阻塞 UI）。
-pub fn load_cover(props: &Props) -> Option<Arc<CoverImage>> {
-    match decode(props) {
+/// 读取缩略图原始图片字节（不解码）。
+///
+/// 返回 `None` = 没有缩略图 / 读取失败 / 空数据。调用方（`smtc::CoverMemo`）
+/// 用原始字节的指纹判断封面有没有真的换过，**指纹没变就不重复解码**。
+pub fn read_thumbnail_bytes(props: &Props) -> Option<Vec<u8>> {
+    match read_thumbnail_bytes_inner(props) {
+        Ok(b) if !b.is_empty() => Some(b),
+        _ => None,
+    }
+}
+
+/// 把缩略图原始字节解码成 64×64 PBGRA 封面（含圆角遮罩与主色提取）。
+///
+/// `fingerprint` 来自原始字节的 FNV-1a 64 指纹，供渲染位图缓存与帧指纹区分
+/// 「同一首歌里封面被换掉了」。任何失败返回 `None`（渲染层画渐变占位）。
+pub fn decode_cover_bytes(bytes: &[u8], fingerprint: u64) -> Option<Arc<CoverImage>> {
+    match decode(bytes, fingerprint) {
         Ok(c) => Some(Arc::new(c)),
         Err(e) => {
             crate::log_debug!("封面解码失败：{e}");
@@ -59,8 +73,7 @@ pub fn load_cover(props: &Props) -> Option<Arc<CoverImage>> {
     }
 }
 
-fn decode(props: &Props) -> Result<CoverImage> {
-    let bytes = read_thumbnail_bytes(props)?;
+fn decode(bytes: &[u8], fingerprint: u64) -> Result<CoverImage> {
     if bytes.is_empty() {
         return Err(windows::core::Error::new(
             windows::Win32::Foundation::E_UNEXPECTED,
@@ -71,7 +84,7 @@ fn decode(props: &Props) -> Result<CoverImage> {
     // SAFETY: 所有 COM 对象都在本函数作用域内创建与释放；
     // 传入的字节切片生命周期覆盖调用（SHCreateMemStream 会拷贝）。
     unsafe {
-        let stream = SHCreateMemStream(Some(&bytes)).ok_or_else(|| {
+        let stream = SHCreateMemStream(Some(bytes)).ok_or_else(|| {
             windows::core::Error::new(
                 windows::Win32::Foundation::E_OUTOFMEMORY,
                 "SHCreateMemStream 失败",
@@ -113,12 +126,13 @@ fn decode(props: &Props) -> Result<CoverImage> {
             height: side,
             bgra,
             dominant,
+            fingerprint,
         })
     }
 }
 
 /// `Thumbnail().OpenReadAsync().join()` → `DataReader` → `Vec<u8>`。
-fn read_thumbnail_bytes(props: &Props) -> Result<Vec<u8>> {
+fn read_thumbnail_bytes_inner(props: &Props) -> Result<Vec<u8>> {
     let reference = props.Thumbnail()?;
     let with_type =
         timed_join("Thumbnail.OpenReadAsync", || reference.OpenReadAsync()?.join())?;

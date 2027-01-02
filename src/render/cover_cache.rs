@@ -6,7 +6,9 @@
 //! `CreateBitmapFromWicBitmap` 产出的 `ID2D1Bitmap` 归属于创建它的渲染目标，
 //! 跨目标使用行为未定义（实测会画出空白或颜色错乱）。
 //!
-//! 因此缓存 key 是 `(TrackId, 槽位)`：槽位 0 = A 帧，槽位 1 = B 帧。
+//! 因此缓存 key 是 `(封面指纹, 槽位)`：槽位 0 = A 帧，槽位 1 = B 帧。
+//! 用 `CoverImage.fingerprint`（缩略图原始字节的哈希）而不是 `TrackId`——同一首歌里
+//! 播放器晚一步把封面换掉时 `TrackId` 不变，但指纹会变，必须重建位图。
 //! 两个槽位各缓存一份，轮换绘制时永远命中。
 //!
 //! 容量写死 `limits::COVER_CACHE_CAP`（8），LRU 淘汰，绝不动态增长（风险 R11）。
@@ -27,7 +29,7 @@ use crate::media::CoverImage;
 
 /// 一条缓存记录。
 struct Entry {
-    track_id: u64,
+    fingerprint: u64,
     slot: u8,
     bitmap: ID2D1Bitmap,
     /// 最近一次命中的逻辑时钟（单调递增）
@@ -60,7 +62,7 @@ impl CoverCache {
         self.tick = 0;
     }
 
-    /// 取（或创建）`track_id` 在 `slot` 上的封面位图。
+    /// 取（或创建）封面指纹 `fingerprint` 在 `slot` 上的封面位图。
     ///
     /// 失败返回 `None`（渲染层退回渐变占位，不影响其它元素）。
     pub fn get(
@@ -68,7 +70,7 @@ impl CoverCache {
         rt: &ID2D1RenderTarget,
         wic: &IWICImagingFactory,
         slot: u8,
-        track_id: u64,
+        fingerprint: u64,
         cover: &Arc<CoverImage>,
     ) -> Option<ID2D1Bitmap> {
         self.tick += 1;
@@ -77,7 +79,7 @@ impl CoverCache {
         if let Some(e) = self
             .entries
             .iter_mut()
-            .find(|e| e.track_id == track_id && e.slot == slot)
+            .find(|e| e.fingerprint == fingerprint && e.slot == slot)
         {
             e.used = now;
             return Some(e.bitmap.clone());
@@ -97,7 +99,7 @@ impl CoverCache {
             }
         }
         self.entries.push(Entry {
-            track_id,
+            fingerprint,
             slot,
             bitmap: bitmap.clone(),
             used: now,

@@ -78,7 +78,7 @@ use windows::Media::Control::{
 use crate::config::defaults::limits;
 use crate::event::{AppEvent, MediaCommand, MediaCommandKind};
 use crate::media::blacklist::{self, MediaIndex};
-use crate::media::cover::load_cover;
+use crate::media::cover::{decode_cover_bytes, read_thumbnail_bytes};
 use crate::media::wasapi::{self, ActiveAudioApp};
 use crate::media::{
     CoverImage, IgnoredSessionInfo, MediaAppsSnapshot, MediaSessionInfo, MediaSource, Ms,
@@ -255,48 +255,73 @@ pub fn scan_decision(
     }
 }
 
-/// 封面解码记忆。
+/// 封面解码记忆：按**缩略图原始字节的 FNV-1a 64 指纹**判断要不要重新解码。
 ///
-/// **为什么必须有**：封面解码要 `OpenReadAsync().join()` + WIC 解码（约 3–10ms），
-/// 不缓存的话慢层每 2s 就会解一次同一张图，纯属浪费 CPU 与 GDI/COM 句柄。
-/// 只有 `track_id` 变化时才真正解码一次（G2 修复版起慢层 2s 才读一次属性，
-/// 天然把这条路径又拉慢了一倍，但记忆仍不可省——换歌瞬间会连读两次）。
+/// 为什么不能像旧版那样按 `track_id` 记死「每首歌只解一次」：播放器换歌经常分两步——
+/// 先改歌名 / 歌手，此时 `Thumbnail()` 仍是上一首的封面；稍后才把新封面写进来并再次
+/// 触发 `MediaPropertiesChanged`（网易云音乐实测如此；同类开源项目 DeskGlaze #74 的
+/// 根因与此相同）。旧版第一次读到「新歌名 + 旧缩略图」就记在新歌名下，之后不管
+/// 播放器怎么更新封面都不再读——整首歌慢一拍。
+///
+/// 现在**每次读媒体属性都核对一次缩略图原始字节指纹**（读字节但不解码）：
+/// - 指纹变了 → WIC 解码一次并换上新封面（同一首歌里晚一步更新也能追上）；
+/// - 指纹没变 → 直接复用原封面，不重复解码；
+/// - 换歌时读不到缩略图 → 清成占位（绝不把上一首的封面带过去）；
+/// - 同一首歌里某次读取失败 → 保留当前封面（不闪回占位）。
 #[derive(Default)]
 struct CoverMemo {
     track_id: TrackId,
+    hash: u64,
     cover: Option<Arc<CoverImage>>,
-    done: bool,
 }
 
 impl CoverMemo {
+    /// 纯逻辑入口（`read` / `decode` 可注入假数据，便于单测）。
+    fn get_with(
+        &mut self,
+        track_id: TrackId,
+        read: impl FnOnce() -> Option<Vec<u8>>,
+        decode: impl FnOnce(&[u8], u64) -> Option<Arc<CoverImage>>,
+    ) -> Option<Arc<CoverImage>> {
+        let fresh = self.track_id != track_id;
+        if fresh {
+            self.track_id = track_id;
+        }
+        let Some(bytes) = read() else {
+            if fresh {
+                self.hash = 0;
+                self.cover = None;
+            }
+            return self.cover.clone();
+        };
+        let hash = fnv1a64(&bytes);
+        if hash != self.hash {
+            self.hash = hash;
+            self.cover = {
+                let _sp = Span::new("cover.decode");
+                decode(&bytes, hash)
+            };
+            match self.cover.as_ref() {
+                Some(c) => crate::log_info!(
+                    "封面已解码：{}×{} 主色 #{:02X}{:02X}{:02X}",
+                    c.width,
+                    c.height,
+                    c.dominant.r,
+                    c.dominant.g,
+                    c.dominant.b
+                ),
+                None => crate::log_debug!("该曲目没有可用封面（渲染层用渐变占位）"),
+            }
+        }
+        self.cover.clone()
+    }
+
     fn get(
         &mut self,
         track_id: TrackId,
         props: &GlobalSystemMediaTransportControlsSessionMediaProperties,
     ) -> Option<Arc<CoverImage>> {
-        if self.done && self.track_id == track_id {
-            return self.cover.clone();
-        }
-        self.track_id = track_id;
-        // G2 诊断：封面解码 = 跨进程读缩略图流 + WIC 全解码，只在换歌时发生，
-        // 但很容易上百毫秒（媒体线程被它占住 → 进度/歌词/播控状态停更）。
-        self.cover = {
-            let _sp = Span::new("cover.decode");
-            load_cover(props)
-        };
-        self.done = true;
-        match self.cover.as_ref() {
-            Some(c) => crate::log_info!(
-                "封面已解码：{}×{} 主色 #{:02X}{:02X}{:02X}",
-                c.width,
-                c.height,
-                c.dominant.r,
-                c.dominant.g,
-                c.dominant.b
-            ),
-            None => crate::log_debug!("该曲目没有可用封面（渲染层用渐变占位）"),
-        }
-        self.cover.clone()
+        self.get_with(track_id, || read_thumbnail_bytes(props), decode_cover_bytes)
     }
 }
 
@@ -1505,7 +1530,6 @@ impl PollState {
         // G8-④：先记住歌词钟（被拉黑的应用解绑后，同一首歌不该从 0 重唱）
         self.remember_leaving(None, now);
         self.last = None;
-        self.cover.done = false;
         self.display_session = None;
         self.fallback_hold.clear();
         // ② 复用既有 SessionCleared（UI 侧已会把 playing/lyrics 复位并切成图标态）。
@@ -1932,7 +1956,7 @@ impl PollState {
         crate::log_info!("session cleared");
         self.remember_leaving(None, now);
         self.last = None;
-        self.cover.done = false;
+        self.cover = CoverMemo::default();
         self.parts = SessionParts::default();
         self.cadence = Cadence::default();
         self.session_events = None;
@@ -2440,7 +2464,7 @@ impl PollState {
                         // 时长不在这里填（唯一来源是时间线层，见 effective_track）
                         duration_ms: 0,
                     };
-                    // 封面按 track_id 记忆：换歌才解码一次（见 CoverMemo）
+                    // 封面按缩略图字节指纹更新：同一首歌里播放器晚一步换封面也能追上（见 CoverMemo）
                     self.parts.cover = self.cover.get(parts_track_id(&self.parts), &props);
                     self.parts.props_ok = true;
                     // 当前正常会话的应用同步进「有 SMTC 会话」排除集：全会话复核
@@ -2894,6 +2918,11 @@ fn has_changed(prev: &NowPlaying, cur: &NowPlaying) -> bool {
     {
         return true;
     }
+    // 同一首歌里封面被播放器晚一步更新（网易云音乐常见）也必须发布给 UI；
+    // CoverMemo 指纹没变时复用同一个 Arc，所以按 Arc 身份比较即可（零成本）。
+    if cover_changed(&prev.cover, &cur.cover) {
+        return true;
+    }
     if prev.can_prev != cur.can_prev
         || prev.can_next != cur.can_next
         || prev.can_seek != cur.can_seek
@@ -2903,6 +2932,19 @@ fn has_changed(prev: &NowPlaying, cur: &NowPlaying) -> bool {
     let delta = cur.position_ms - prev.position_ms;
     let elapsed = prev.position_at.elapsed().as_millis() as Ms;
     delta < -1_000 || delta > elapsed + 3_000
+}
+
+/// 封面是否换了一张：`None`↔`Some` 或两张不同的 `CoverImage`（新解码的 Arc）都算变化；
+/// 同一个 Arc（指纹没变时 CoverMemo 直接克隆旧 Arc）不算。
+fn cover_changed(
+    prev: &Option<Arc<CoverImage>>,
+    cur: &Option<Arc<CoverImage>>,
+) -> bool {
+    match (prev, cur) {
+        (None, None) => false,
+        (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+        _ => true,
+    }
 }
 
 /// 执行一条播控命令。全部 `.join()` 都在 MTA 上，安全。
@@ -3375,6 +3417,176 @@ mod tests {
         let a = snapshot("t", PlaybackState::Paused, 1000);
         let b = snapshot("t", PlaybackState::Paused, 30_000);
         assert!(has_changed(&a, &b));
+    }
+
+    // ------------------------------------------------ 封面指纹（网易云「封面慢一拍」回归）
+
+    fn fake_cover(fingerprint: u64) -> Arc<CoverImage> {
+        Arc::new(CoverImage {
+            width: 1,
+            height: 1,
+            bgra: vec![0, 0, 0, 255],
+            dominant: crate::media::Rgb::default(),
+            fingerprint,
+        })
+    }
+
+    /// 统计解码次数的假解码器：不碰 WIC，只按指纹造一张假封面。
+    fn counting_decode(
+        decodes: &std::cell::Cell<u32>,
+    ) -> impl Fn(&[u8], u64) -> Option<Arc<CoverImage>> + '_ {
+        move |_bytes, hash| {
+            decodes.set(decodes.get() + 1);
+            Some(fake_cover(hash))
+        }
+    }
+
+    /// 字节没变就不重复解码，返回的是同一个 Arc（其它地方靠 Arc 身份判「封面没换」）。
+    #[test]
+    fn cover_memo_same_bytes_decodes_only_once() {
+        let mut memo = CoverMemo::default();
+        let decodes = std::cell::Cell::new(0);
+        let a = memo.get_with(
+            10,
+            || Some(b"thumb-A".to_vec()),
+            counting_decode(&decodes),
+        );
+        let b = memo.get_with(
+            10,
+            || Some(b"thumb-A".to_vec()),
+            counting_decode(&decodes),
+        );
+        assert_eq!(decodes.get(), 1, "同一份字节只准解码一次");
+        assert_eq!(a.as_ref().unwrap().fingerprint, fnv1a64(b"thumb-A"));
+        assert!(Arc::ptr_eq(a.as_ref().unwrap(), b.as_ref().unwrap()));
+    }
+
+    /// 核心回归：网易云切歌时先给「新歌名 + 旧缩略图」，稍后同一首歌再给新缩略图。
+    /// 同一个 track_id 下第二次读到不同字节必须重新解码并换上新封面。
+    #[test]
+    fn cover_memo_follows_late_thumbnail_update_on_same_track() {
+        let mut memo = CoverMemo::default();
+        let decodes = std::cell::Cell::new(0);
+        let old = memo.get_with(
+            11,
+            || Some(b"thumb-old".to_vec()),
+            counting_decode(&decodes),
+        )
+        .expect("旧封面");
+        let new = memo.get_with(
+            11,
+            || Some(b"thumb-new".to_vec()),
+            counting_decode(&decodes),
+        )
+        .expect("新封面");
+        assert_eq!(decodes.get(), 2);
+        assert_eq!(old.fingerprint, fnv1a64(b"thumb-old"));
+        assert_eq!(new.fingerprint, fnv1a64(b"thumb-new"));
+        assert!(!Arc::ptr_eq(&old, &new));
+    }
+
+    /// 换歌但封面字节完全一样（同专辑 / 网易云第一次读到的就是上一首封面）：
+    /// 复用同一张封面、不重复解码；等真正的字节变化再换。
+    #[test]
+    fn cover_memo_new_track_same_bytes_reuses_then_replaces() {
+        let mut memo = CoverMemo::default();
+        let decodes = std::cell::Cell::new(0);
+        let first = memo.get_with(
+            20,
+            || Some(b"same-cover".to_vec()),
+            counting_decode(&decodes),
+        )
+        .expect("第一张");
+        let same = memo.get_with(
+            21,
+            || Some(b"same-cover".to_vec()),
+            counting_decode(&decodes),
+        )
+        .expect("第二张");
+        assert_eq!(decodes.get(), 1, "字节相同不该重复解码");
+        assert!(Arc::ptr_eq(&first, &same));
+
+        let replaced = memo.get_with(
+            21,
+            || Some(b"fresh-cover".to_vec()),
+            counting_decode(&decodes),
+        )
+        .expect("换上的新图");
+        assert_eq!(decodes.get(), 2);
+        assert_eq!(replaced.fingerprint, fnv1a64(b"fresh-cover"));
+    }
+
+    /// 换歌后读不到缩略图 → 清成占位，绝不把上一首的封面带过去。
+    #[test]
+    fn cover_memo_fresh_track_without_thumbnail_clears_cover() {
+        let mut memo = CoverMemo::default();
+        let decodes = std::cell::Cell::new(0);
+        let old = memo.get_with(30, || Some(b"old".to_vec()), counting_decode(&decodes));
+        assert!(old.is_some());
+        let cleared = memo.get_with(31, || None, counting_decode(&decodes));
+        assert!(cleared.is_none(), "新歌没有缩略图时必须回退占位，不能留旧封面");
+    }
+
+    /// 同一首歌里某次读取失败（瞬时错误）→ 保留当前封面，不闪回占位。
+    #[test]
+    fn cover_memo_same_track_read_failure_keeps_cover() {
+        let mut memo = CoverMemo::default();
+        let decodes = std::cell::Cell::new(0);
+        let a = memo.get_with(40, || Some(b"keep".to_vec()), counting_decode(&decodes))
+            .expect("首次封面");
+        let b = memo.get_with(40, || None, counting_decode(&decodes))
+            .expect("读失败必须保留当前封面");
+        assert!(Arc::ptr_eq(&a, &b));
+        assert_eq!(decodes.get(), 1);
+    }
+
+    /// 换歌第一拍没有缩略图（占位），同一首歌稍后出现缩略图 → 自动补上。
+    #[test]
+    fn cover_memo_thumbnail_appearing_after_empty_is_decoded() {
+        let mut memo = CoverMemo::default();
+        let decodes = std::cell::Cell::new(0);
+        assert!(memo
+            .get_with(50, || None, counting_decode(&decodes))
+            .is_none());
+        let got = memo.get_with(
+            50,
+            || Some(b"later".to_vec()),
+            counting_decode(&decodes),
+        );
+        assert_eq!(decodes.get(), 1);
+        assert_eq!(got.unwrap().fingerprint, fnv1a64(b"later"));
+    }
+
+    /// 同一 track_id 下封面换了（Arc 不同）必须触发事件，UI 才会重画。
+    #[test]
+    fn cover_change_on_same_track_triggers_event() {
+        let mut a = snapshot("t", PlaybackState::Playing, 0);
+        let mut b = snapshot("t", PlaybackState::Playing, 0);
+        a.cover = Some(fake_cover(fnv1a64(b"old")));
+        b.cover = Some(fake_cover(fnv1a64(b"new")));
+        assert_eq!(a.track_id, b.track_id);
+        assert!(has_changed(&a, &b));
+    }
+
+    /// 同一个 Cover Arc（指纹没变时 CoverMemo 原样克隆）不算变化，不白发事件。
+    #[test]
+    fn same_cover_arc_does_not_trigger_event() {
+        let cover = fake_cover(fnv1a64(b"same"));
+        let mut a = snapshot("t", PlaybackState::Paused, 0);
+        let mut b = snapshot("t", PlaybackState::Paused, 0);
+        a.cover = Some(cover.clone());
+        b.cover = Some(cover);
+        assert!(!has_changed(&a, &b));
+    }
+
+    /// 封面从无到有 / 从有到无都必须触发事件。
+    #[test]
+    fn cover_appear_or_clear_triggers_event() {
+        let a = snapshot("t", PlaybackState::Paused, 0);
+        let mut b = snapshot("t", PlaybackState::Paused, 0);
+        b.cover = Some(fake_cover(1));
+        assert!(has_changed(&a, &b));
+        assert!(has_changed(&b, &a));
     }
 
     // ------------------------------------------------ 分层节奏（G2 修复版）
