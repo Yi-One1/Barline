@@ -2,6 +2,34 @@
 
 本项目遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)。完整历史版本与发布资产见 [GitHub Releases](https://github.com/Yi-One1/Barline/releases)。
 
+## [v2.8.0] - 2027-01-02
+
+### 新增
+
+- 多播放器显示改为**正在播放优先**：所有播放器（完整 SMTC 快照与 WASAPI 兜底条仍然完全对称、无 SMTC 优先）按同一套规则显示——正在播放 > 暂停；多个都在播放时最近开始播放 / 出声的优先（当前正在播放的只被新开始播放的抢走，早就在播的不抢）；没人在播时保持最后显示的那个（暂停粘性）；当前显示的退出 / 会话消失才回退。同一秒扫描内或启动时早已同时在播、分不出先后的，按 Windows 会话列表顺序取第一个在播的。
+
+### 变更
+
+- 暂停不再压过后台正在播放的播放器：当前显示的播放器暂停时，任何正在播放 / 出声的会话立即接管——包括暂停前就已经在播的。删除 v2.7.1 的「暂停抑制集合（`fallback_hold` / `begin_pause_hold`）」与「暂停前已在播的不抢焦点」旧规则。
+- SMTC 与兜底条双向对称：暂停的 SMTC 让位给任何在出声的兜底条；暂停的兜底条让位给任何在播放的 SMTC 会话；一方正在播放时只被另一方的「新开始播放 / 新开始出声」抢走。
+
+### 修复
+
+- 修复网易云音乐用小组件切歌时，歌名已换新但封面仍停留在上一首、一直错到下一首的问题：网易云切歌分两步更新（先改歌名、稍后再换缩略图），旧版按 `track_id` 把「每首歌第一次读到的封面」记死。现在每次读媒体属性都核对缩略图原始字节的 FNV-1a 64 指纹，变了才重新解码；`has_changed`、渲染位图缓存与像素指纹都改用封面内容指纹，同一首歌里晚一步换封面也能更新并重画。
+
+### 内部
+
+- `CoverMemo` 改为字节指纹缓存（同曲换封面重新解码；换歌读不到缩略图清占位；同曲读取瞬断保留现图）；`CoverImage` 新增 `fingerprint`；`media/cover.rs` 拆分读字节与解码。
+- `scan_decision` / `decide_scan` / `poll_fallback` 按新优先级重写；`fallback_hold` / `begin_pause_hold` 删除；`known_playing` / `known_audible` 保留为「新开始」基线。
+- 文档修正：`ARCHITECTURE.md` §13.4 按代码实际更正设置写盘说明（设置页每次操作只发一次 `set`，滑条松手才发；维持同步写盘、不做去抖）；`UI-ACCEPTANCE.md` 测试基线同步。
+
+### 验证
+
+- `-Task test`：947 passed / 0 failed / 1 ignored（1 个 lrclib 联网用例跳过）。
+- `-Task clippy`：0 警告。
+- `-Task package`：NSIS 编译通过；`barline.exe` 与安装包 FileVersion / ProductVersion 为 `2.8.0`；便携 zip 根目录三文件 `barline.exe` / `LICENSE.txt` / `README.txt`。
+- 真人验收：2027-01-02 用户确认「没问题」（网易云切歌封面跟随、正在播放优先 / 暂停让位 / 暂停粘性 / 兜底与完整会话双向切换）。
+
 ## [v2.7.1] - 2026-12-28
 
 ### 新增

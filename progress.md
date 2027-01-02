@@ -1,6 +1,6 @@
 # 曲栏 Barline — 交接文档（progress.md）
 
-> 最后更新：2027-01-02 ｜ 当前分支：`main` ｜ 当前版本：**v2.7.1**
+> 最后更新：2027-01-02 ｜ 当前分支：`main` ｜ 当前版本：**v2.8.0**
 > 新对话先读本文件，再执行 `git status` / `git log --oneline -10` / `git tag --sort=-v:refname | Select-Object -First 5` 核对现场；文档与源码冲突时，以源码、测试和 `git` 记录为准。
 
 ## 0. 项目速览
@@ -17,57 +17,42 @@
 
 ## 1. 当前状态
 
-### 1.1 v2.7.1 本轮（已验收；收尾完成）
+### 1.1 v2.8.0 本轮（已验收；收尾完成）
 
-> 2026-12-28 完成，PATCH 升级 `2.7.0 → 2.7.1`（多播放器切换逻辑统一与缺陷修复；无配置 / 存储布局变化）。
+> 2027-01-02 完成，MINOR 升级 `2.7.1 → 2.8.0`（网易云切歌封面滞后修复 + 多播放器显示优先级改为「正在播放优先」；无配置 / 存储布局变化）。
 
 **已完成事项（按组）**
 
 | 组 | 提交 | 核心改动 |
 | --- | --- | --- |
-| 第 1 组：暂停不换台 | `fc9a484` | 显示锁定 `display_session`；暂停不因系统当前会话漂移换台；只有其他普通会话新开始播放才切换；暂停前已在播的普通会话继续响不抢焦点 |
-| 第 2 组：正在播放优先 | `f67fdea` | 暂停 SMTC 时也探测 WASAPI 兜底，在出声的兜底条压过暂停的 SMTC 快照 |
-| 第 3 组：验收修复 | `d324c09` | 有正常 SMTC 会话的应用不进兜底（防汽水变极简条）；暂停抑制记录全部在出声应用；所有状态每 1 秒全会话复核；`known_playing` 基线 |
-| 第 4 组：一致性修复 | `6c24c2c` | 兜底不再要求唯一在出声，支持多兜底同时响；`fallback_candidates` 统一去重 / 筛选 / 排除；`known_audible` 基线；暂停抑制跨接管保持 |
-| 第 5 组：1 秒探测与暂停粘性 | `9d62e45` | `MEDIA_FALLBACK_POLL_MS=1_000`；`wasapi::audio_probe()` 返回 `AudioProbe { audible, present }`；新增 `PlaybackState::FallbackPaused`；兜底暂停态 / 恢复 / 会话消失清除 |
-| 第 6 组：删除 SMTC 优先 | `c450653` | 删除「同时出声时完整 SMTC 优先」；`ScanDecision::KeepFallback` + `refresh_underlying_smtc`；所有状态每 1s 跑 `poll_fallback`；SMTC ↔ 兜底完全对称切换；`fallback_exclusions()` 统一排除集合 |
-| 收尾：v2.7.1 | 见 §1.2 / 本次收尾提交 | SemVer PATCH 升到 `2.7.1`（`Cargo.toml` / `Cargo.lock` / `assets/barline.rc` / `installer/barline.nsi`）；更新 README / CHANGELOG / PRD / ARCHITECTURE / DATA-STORAGE / UI-ACCEPTANCE / progress；全量测试、clippy、打包与 GitHub Release |
+| 第 1 组：网易云切歌封面滞后 | `51708c5` | `CoverMemo` 改为按缩略图原始字节 FNV-1a 64 指纹更新（同曲晚到的新封面也能追上）；`CoverImage` 新增 `fingerprint`；`has_changed` / `render/cover_cache` / `App::frame_hash` 三处改用封面内容指纹；`media/cover.rs` 拆分读字节与解码 |
+| 第 2 组：显示优先级方案 2 | `76e536b` | 所有播放器（SMTC ↔ 兜底仍然完全对称、无 SMTC 优先）：正在播放 > 暂停；多个都在播放时最近开始播放 / 出声的优先；没人在播时暂停粘性；删除旧 B 方案 `fallback_hold` / `begin_pause_hold` 与「暂停前已在播的不抢焦点」 |
+| 收尾：v2.8.0 | 见 §1.2 / 收尾提交 | SemVer MINOR 升到 `2.8.0`（`Cargo.toml` / `Cargo.lock` / `assets/barline.rc` / `installer/barline.nsi` 四处同步）；更新 README / CHANGELOG / PRD / ARCHITECTURE / DATA-STORAGE / UI-ACCEPTANCE / progress；全量测试、clippy、打包与 GitHub Release |
 
 **关键决策及理由**
 
-- **所有播放器逻辑完全一致，不存在「SMTC 优先」**：用户明确要求腾讯视频 / Steam 与网易云 / 汽水等一视同仁；第 5 点验收失败（腾讯视频暂停态 → 播网易云 → 再播腾讯视频切不回）正是旧的 SMTC 优先与兜底强清导致，第 6 组已删除该差异。
-- **显示锁定 + 只在新开始事件切换**：锁定当前显示的播放器，暂停不换台；另一播放器已经在播 / 已经在出声不抢焦点，停过再播 / 再出声才算新事件（`known_playing` / `known_audible` 基线）。这样暂停后可按播放直接恢复，不会被后台已在响的应用抢走。
-- **暂停抑制集合（B 方案）**：暂停那一刻**所有**已经在出声的兜底应用记入 `fallback_hold`，暂停期间持续有效（中间显示别的兜底也不解除），停止出声后再出声才算新事件；避免暂停瞬间尾音 + 另一应用同时出声导致抑制失效。
-- **1 秒统一节奏**：SMTC 每 1s 全会话复核（所有状态，含正在播放），WASAPI 兜底每 1s 探测（所有状态）。Windows 的 `GetCurrentSession()` 不会因为别的播放器开始播放而可靠切换，必须主动枚举才能发现「正在播放时新开始播放」。
-- **有正常 SMTC 会话的应用绝不走兜底**：`smtc_images` + 当前 SMTC 显示应用（`fallback_exclusions()`）排除，避免汽水 / 网易云等被显示成没有歌名 / 封面 / 进度 / 播控的极简条；同一应用有 SMTC 会话时走完整快照。
-- **兜底条暂停粘性**：腾讯视频 / Steam 停止出声但音频会话仍在时广播 `FallbackPaused`（「已暂停 + 应用名」），重新出声恢复 `Fallback`，进程退出 / 音频会话消失才清除。界面仍保持极简条、无元数据与播控（系统接口限制；用户确认不做 UI 自动化 / 模拟媒体键）。
+- **封面更新按「缩略图字节指纹」而不是 `track_id`**：网易云切歌分两步（先改歌名、缩略图仍是上一首；稍后再换封面并再次触发 `MediaPropertiesChanged`）。旧版按 `track_id` 记死「每首歌只解一次封面」+ `has_changed` 不看封面 + 位图缓存按 `track_id` 做键 + `frame_hash` 只记 `cover.is_some()`，四处叠加导致旧封面留到下一首。现在每次读属性都读缩略图原始字节核指纹（指纹没变不重复解码）；换歌读不到清成占位，同曲读取瞬断保留现图。同类参考：MIT 项目 DeskGlaze PR #74（只借思路未拷代码）。
+- **显示优先级方案 2（2027-01-02 用户裁决，推翻 v2.7.1 的 B 方案）**：正在播放 > 暂停；多个都在播放时最近开始播放 / 出声的优先（当前在播的只被「新开始播放 / 新开始出声」的抢走；1 秒扫描粒度，分不出先后时按 Windows `GetSessions()` 顺序取第一个 Playing）；没人在播时保持最后显示的那个（暂停粘性）；当前显示的退出 / 会话消失才回退。SMTC 与 WASAPI 兜底仍完全对称、**无 SMTC 优先**。参考主流开源实现：MIT 项目 Salyts/Taskbar-Fluent-Media-Player（只借思路未拷代码）。
+- **旧 B 方案整体删除**：`fallback_hold` / `begin_pause_hold` 与「暂停前已在播的不抢焦点」不再存在；`known_playing` / `known_audible` 保留为「新开始」基线。暂停不再压过后台正在播放的播放器。
+- **设置写盘维持同步、不做去抖（2027-01-02 裁决）**：设置页每次操作只发一次 `set`（滑条松手才发），每次同步写盘（tmp + 原子 rename）；`ARCHITECTURE.md` §13.4 已按代码实际更正。
 - **应用识别无静态对照表（v2.7.0 延续）**：应用名取 Windows 开始菜单应用目录本地化名 → exe 版本信息 → 宿主 → 映像名；SMTC 身份经已学映射 / 系统应用目录 / AUMID 反查 / 同名或唯一在出声应用解析到真实进程。
 
 **验证与验收**
 
-- `-Task test`：936 passed / 0 failed / 1 ignored（1 个 lrclib 联网用例跳过；937 个）。
+- `-Task test`：947 passed / 0 failed / 1 ignored（1 个 lrclib 联网用例跳过）。
 - `-Task clippy`：0 警告。
-- `-Task package`：NSIS 编译通过；`barline.exe` 与安装包 FileVersion / ProductVersion 为 `2.7.1`；便携 zip 根目录三文件 `barline.exe` / `LICENSE.txt` / `README.txt`。
-- 真机验收（2026-12-28）：暂停不换台、网易云与汽水互切、腾讯视频 / Steam 与网易云双向切换、兜底暂停粘性 / 多兜底同时响 / 新开始播放切换均验证；用户回复「没问题」。
+- `-Task package`：NSIS 编译通过；`barline.exe` 与安装包 FileVersion / ProductVersion 为 `2.8.0`；便携 zip 根目录三文件 `barline.exe` / `LICENSE.txt` / `README.txt`。
+- 真机验收（2027-01-02）：网易云切歌封面跟随（歌名换新后封面自动追上新歌、不再停留上一首）；显示优先级方案 2（正在播放优先、暂停让位给正在播放、多路在播最近开始优先、暂停粘性、兜底与完整会话双向切换）均验证；用户回复「没问题」。
 
-### 1.2 发布资产（v2.7.1）
+### 1.2 发布资产（v2.8.0）
 
-- 本地发布包（`dist\`，文件名带中文前缀；上传 GitHub 后中文前缀会被过滤，属正常）：
-  - `曲栏Barline-v2.7.1-x64-setup.exe`：659,062 字节；SHA-256 `BC7265A48FD5EF070B90B7E4777D0C8CE8590351CD7CC2A7C9240A3B338226BC` → GitHub 资产名 `Barline-v2.7.1-x64-setup.exe`
-  - `曲栏Barline-v2.7.1-x64-portable.zip`：621,531 字节；SHA-256 `B1AAEB0B2FDBDF8ACBA597D98886C29BFE6EFBEA63F95919F78FC7393DE2B60D` → GitHub 资产名 `Barline-v2.7.1-x64-portable.zip`（zip 根目录三文件：`barline.exe` 1,487,360 字节、`LICENSE.txt`、`README.txt`）
-- `target\release\barline.exe`：1,487,360 字节；SHA-256 `08634EC98F6BEBA45E3A1D2C88250C4FF42BB9B6E8B9EFC32E1BDE45B17941A4`；FileVersion / ProductVersion `2.7.1`。
-- v2.7.0 两个包已移入 `dist\历史版本\`，历史包全部保留；`dist\` 根目录只留 v2.7.1 两个包；未生成 `.sha256` 文件，发布校验用 GitHub Release 资产 digest。
-- GitHub Release：2026-12-28 发布 `https://github.com/Yi-One1/Barline/releases/tag/v2.7.1`（Latest；title「曲栏 Barline v2.7.1」；annotated tag `v2.7.1` 指向 `81133dc`，已 push）。
-- GitHub 最终资产名（中文前缀被 GitHub 过滤，属正常；size 与 digest 已用 `gh release view` 核对，与本地 SHA-256 一致）：
-  - `Barline-v2.7.1-x64-setup.exe`：659,062 字节；digest `sha256:bc7265a48fd5ef070b90b7e4777d0c8ce8590351cd7cc2a7c9240a3b338226bc`
-  - `Barline-v2.7.1-x64-portable.zip`：621,531 字节；digest `sha256:b1aaeb0b2fdbdf8acba597d98886c29bfe6efbea63f95919f78fc7393de2b60d`
-- Release notes 直接写在 Release 页面（未生成文件）。
-- 清理：2026-12-28 用户确认后已删除 `%TEMP%\barline_service_*` 共 31 个测试临时目录（合计 3,986 字节 ≈ 0.0038 MB），复核剩余 0 个；`target\` 构建缓存（约 5.73 GB）、`dist\` 当前版与 `dist\历史版本\` 全部保留。
+- 发布后回填（本地 `dist\` 两个包、`target\release\barline.exe` 大小与 SHA-256、GitHub Release 资产 digest、清理记录）。
 
 ### 1.3 历史版本（详见 CHANGELOG.md 与 GitHub Releases）
 
 | 版本 | 日期 | 要点 |
 | --- | --- | --- |
+| v2.7.1 | 2026-12-28 | WASAPI 兜底暂停粘性 / 1 秒探测；删除「SMTC 优先」，SMTC 与兜底完全对称；`c450653` / tag `v2.7.1`。 |
 | v2.7.0 | 2026-12-28 | WASAPI 兜底（腾讯视频 / Steam）、运行时应用识别、检测列表双源合并去重；`4fe51be` / tag `v2.7.0`。 |
 | v2.6.1 | 2026-12-16 | 无 AUMID 会话灰态行；设置页滑块统一标准。 |
 | v2.6.0 | 2026-12-15 | 托盘单击 / 双击与双击小组件三档设置；作者统一「毅One」；设置页回退 WebView2 并消除白闪；精简启动参数。 |
@@ -77,26 +62,11 @@
 
 仍在生效的历史决策：不迁移 Tauri 2；不做「隐藏设置窗口 + `TrySuspend`」复用；设置页不恢复 D2D 原生窗；静默更新必须用 `nsExec::Exec`；设置页首帧用 `WM_ERASEBKGND` 涂底色而不是延迟显示。
 
-### 1.4 进行中改动（未发布，2027-01-02）
+### 1.4 下一步与阻塞项
 
-> 本轮用户提出 2 项，拆成 2 组按顺序做；每组测试通过后本地 commit；等用户验收「没问题」并安排收尾后，才做版本号/文档收尾/发版。
-
-#### 第 1 组：网易云切歌「封面慢一拍」修复（已实现，待真机验收）
-
-- **现象**：网易云音乐用小组件切歌，歌名已经换成下一首，封面有时候还是上一首，一直错到下一首（2027-01-02 反馈；已获用户授权读日志：多次不同曲目解码出的封面主色与上一首相同）。
-- **根因**：网易云切歌分两步触发 `MediaPropertiesChanged`——先改歌名 / 歌手（此时 `Thumbnail` 仍是上一首），稍后才写新封面并再触发一次。旧 `CoverMemo` 按 `track_id` 记死「每首歌只解码一次」，第一次读到「新歌名 + 旧缩略图」就缓存整首；另外 `has_changed` 不看封面、`render/cover_cache` 按 `track_id` 做键、`frame_hash` 只记 `cover.is_some()`，三处都会把同曲换封面吞掉。同类参考：MIT 项目 DeskGlaze PR #74（同因同修，只借思路未拷代码）。
-- **改动**：`media/cover.rs` 拆出「读缩略图原始字节」与「按字节解码」；`smtc::CoverMemo` 改为**按缩略图字节 FNV-1a 64 指纹**决定是否重新解码（每次读属性都读字节核指纹，指纹不变不重复解码；换歌读不到缩略图清成占位；同曲某次读取失败保留现图）；`CoverImage` 新增 `fingerprint`；`has_changed` 按 Arc 身份感知同曲换封面；`render/cover_cache` 缓存键改 `(fingerprint, 槽位)`；`App::frame_hash` 计入封面指纹。
-- **验证**：`-Task test` 946 passed / 0 failed / 1 ignored（新增 10 条：CoverMemo 6 条、`has_changed` 封面 3 条、接线锁 1 条）；`-Task clippy` 0 警告。
-- **状态**：本地 commit `51708c5`；未推送、未升版本；待第 2 组完成后一起交用户验收。
-
-#### 第 2 组：显示优先级改为方案 2（正在播放优先；已实现，待真机验收）
-
-- **用户裁决（2027-01-02）**：按方案 2 修改显示优先级；**推翻** 2026-12-28 v2.7.1 的「已在播不抢暂停焦点 / 暂停抑制集合（B 方案）」，用户已确认。参考主流开源实现：MIT 项目 `Salyts/Taskbar-Fluent-Media-Player`（当前会话暂停 / 停止时切到正在播放的会话，没有就留在当前；只借思路未拷代码）。
-- **新规则**：所有播放器（SMTC 与 WASAPI 兜底完全对称、仍**无 SMTC 优先**）按 ① **正在播放 > 暂停**；② **多个都在播放时最近开始播放 / 出声的优先**——当前正在播放的显示会话只被「新开始播放 / 新开始出声」（不在旧 `known_playing` / `known_audible` 基线里）的另一个播放器抢走，已在播的其它会话不抢；分不出先后（同一秒扫描内 / 启动时早已同时在播）时按 Windows `GetSessions()` 顺序取第一个 Playing（1 秒粒度限制，不引入额外时间戳状态）；③ **暂停粘性**——没有任何播放器在播放时保持最后显示的那个（SMTC 暂停态或兜底 `FallbackPaused`）；④ 当前显示的播放器退出 / 会话消失才回退。
-- **改动**：`scan_decision` 增加「当前显示暂停 → 任一 Playing 接管」；`decide_scan` 对「兜底停在暂停态」同样让任一 Playing 的 SMTC 接管；`poll_fallback` 重写（兜底暂停 → 任一在出声的其他兜底接管、新出声优先；兜底在播只被新出声抢走；SMTC 暂停 → 任一在出声兜底接管；SMTC 在播只被新出声抢走；首次探测 SMTC 在播仍只建基线）；删除 `fallback_hold` / `begin_pause_hold` 与 `tick` 里的暂停捕捉；`known_playing` / `known_audible` 保留为「新开始」基线。
-- **验证**：`-Task test` 947 passed / 0 failed / 1 ignored；`-Task clippy` 0 警告。改写 6 条 B 方案旧用例为新规则用例，替换 / 新增用例覆盖：暂停被已在播会话接管、暂停显示会话被系统顺序第一个在播接管、兜底暂停被已在出声兜底接管、兜底暂停被已在播 SMTC 接管、接线锁断言旧 B 方案字段不得复活。
-- **文档**：`README.md` / `docs/PRD.md` / `docs/ARCHITECTURE.md` / 本文件同步 2027-01-02 方案 2 描述；历史记录（CHANGELOG v2.7.1 条目、§1.1 历史）不改写。
-- **状态**：本地 commit；未推送、未升版本；两组已全部完成，待用户真机验收。
+- **下一步（按需立项，均不阻塞，详见 §3.2）**：① 签名更新清单（`latest.json` + Ed25519/minisign 签名，客户端内置公钥验签）；② 卡顿续查（`tick.probe` 每秒 `SHAppBarMessage` 偶发 24ms，缺真机证据不盲改）；③ 持续「报时长不报位置」播放器守卫（当前日志 0 命中）；④ 配置导出 / 导入（`config.json` 是唯一需备份的文件，可做 MINOR 新功能）。
+- **阻塞项**：无。v2.8.0 已验收并收尾；等用户安排下一项任务。
+- **接续方式**：新对话先读本文件 §0–§3 → `git status` / `git log --oneline -10` / `git tag --sort=-v:refname | Select-Object -First 5` 核对现场 → 按 §7 接手顺序执行。
 
 ## 2. 铁律与不变量
 
@@ -173,17 +143,15 @@
 
 ## 3. 未完成待办
 
-### 3.1 本版收尾（v2.7.1，已完成）
+### 3.1 本版收尾（v2.8.0）
 
-- [x] 用户验收：2026-12-28 回复「没问题」（多播放器切换一致性）。
-- [x] 升 PATCH `2.7.1`：`Cargo.toml` / `Cargo.lock` / `assets/barline.rc`（FILEVERSION / PRODUCTVERSION 与字符串）/ `installer/barline.nsi` 四处同步，版本一致性测试通过。
-- [x] 全量 `-Task test` + `-Task clippy`：**936 passed / 0 failed / 1 ignored**，clippy 0 警告。
-- [x] 文档同步：`progress.md` / `README.md` / `CHANGELOG.md` / `docs/PRD.md` / `docs/ARCHITECTURE.md` / `docs/DATA-STORAGE.md` / `docs/UI-ACCEPTANCE.md`；历史归档文档不改写。
-- [x] 仓库体检：敏感扫描无本机绝对路径 / 个人账号 / Token（仅 `src/storage.rs` 单测中的通用示例路径 `C:\Users\me\AppData\Local\Barline`，非真实用户；`assets/screenshots/` 沿用 2026-12-15 检查结论，仅程序界面与示例歌曲信息）；全部 Markdown 本地相对链接 0 失效；`.workbuddy/` / `AGENTS.md` / `dist/` / `target/` 均未入库。
-- [x] 推送 `main` 与 annotated tag `v2.7.1` → 发布 GitHub Release「曲栏 Barline v2.7.1」并上传两个资产（digest / size 已核对，与本地一致）。
-- [x] `-Task package` 出包、校验 `barline.exe` / 安装包 `2.7.1`、便携 zip 根目录三文件；v2.7.0 两个包移入 `dist\历史版本\`，v2.7.1 两个包留在 `dist\`。
-- [x] 清理文件：用户 2026-12-28 回复「确认删除」后，删除 `%TEMP%\barline_service_*` 共 31 个本项目测试临时目录（合计 3,986 字节 ≈ 0.0038 MB），复核剩余 0 个；`target\` 构建缓存、`dist\` 当前版与 `dist\历史版本\` 全部保留。
-- [x] 清理确认完成后回填本清单并本地 commit / push（提交 `docs: 记录 v2.7.1 清理确认与收尾完成`）。
+- [x] 用户验收：2027-01-02 回复「没问题」（网易云切歌封面跟随、显示优先级方案 2）。
+- [x] 升 MINOR `2.8.0`：`Cargo.toml` / `Cargo.lock` / `assets/barline.rc`（FILEVERSION / PRODUCTVERSION 与字符串）/ `installer/barline.nsi` 四处同步。
+- [x] 全量 `-Task test` + `-Task clippy`：**947 passed / 0 failed / 1 ignored**，clippy 0 警告。
+- [x] 文档同步：`progress.md` / `README.md` / `CHANGELOG.md` / `docs/PRD.md` / `docs/ARCHITECTURE.md` / `docs/DATA-STORAGE.md` / `docs/UI-ACCEPTANCE.md`；`docs/DESIGN-SYSTEMS.md` / `PROJECT-DESIGN.md` 已检查、无需修改；历史归档文档不改写。
+- [ ] 仓库体检、推送 `main`、打 annotated tag `v2.8.0` → 发布 GitHub Release「曲栏 Barline v2.8.0」并上传两个资产（digest / size 核对一致）。
+- [ ] `-Task package` 出包、校验 `barline.exe` / 安装包 `2.8.0`、便携 zip 根目录三文件；v2.7.1 两个包移入 `dist\历史版本\`，v2.8.0 两个包留在 `dist\`。
+- [ ] 清理清单交给用户确认，确认后删除并回填 §1.2 与 §6，本地 commit。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
