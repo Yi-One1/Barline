@@ -13,7 +13,7 @@ pwsh -NoProfile -File scripts\build.ps1 -Task test
 pwsh -NoProfile -File scripts\build.ps1 -Task clippy
 ```
 
-预期：测试全部通过（当前 `882 passed / 1 ignored`），clippy 0 警告。
+预期：测试全部通过（当前基线 `936 passed / 0 failed / 1 ignored`，最新数字以 `progress.md` 为准），clippy 0 警告。
 
 如果只想看界面，可跳过这一节，直接按下面的步骤操作。
 
