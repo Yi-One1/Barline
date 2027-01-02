@@ -56,7 +56,7 @@
   - `Barline-v2.8.0-x64-setup.exe`：658,049 字节；digest `sha256:9069f9c071488a6df1699203a12e38d78a8f35c58c2165d95a6880e109b4118c`
   - `Barline-v2.8.0-x64-portable.zip`：620,456 字节；digest `sha256:32eea7c199be8d7fc781b4413f6b3e52226384c6def3a975a65efe584f2189c6`
 - Release notes 直接写在 Release 页面（未生成文件）。
-- 清理：待用户确认后执行并回填。
+- 清理：2027-01-02 用户确认后已删除 `%TEMP%\barline_service_*` 测试临时目录 31 个（3.89 KB）、`target\portable` 打包临时目录（1.42 MB）、`target\nsis` 旧版本包 8 个（4.76 MB，v2.6.0 / v2.6.1 / v2.7.0 / v2.7.1，均已在 `dist\历史版本\` 留存），合计约 6.18 MB。复核：`%TEMP%` 剩余 0 个；`target\nsis` 仅剩 v2.8.0 两个包；`dist\`（v2.8.0 两包）与 `dist\历史版本\`（106 个文件 95.92 MB）未动；`target\` 构建缓存（5.84 GB）与安装版运行数据保留。
 
 ### 1.3 历史版本（详见 CHANGELOG.md 与 GitHub Releases）
 
@@ -161,7 +161,7 @@
 - [x] 文档同步：`progress.md` / `README.md` / `CHANGELOG.md` / `docs/PRD.md` / `docs/ARCHITECTURE.md` / `docs/DATA-STORAGE.md` / `docs/UI-ACCEPTANCE.md`；`docs/DESIGN-SYSTEMS.md` / `PROJECT-DESIGN.md` 已检查、无需修改；历史归档文档不改写。
 - [x] 仓库体检（`git status` 干净；敏感扫描仅 `src/storage.rs` 单测通用示例路径 `C:\Users\me\AppData\Local\Barline`，无本机绝对路径 / 个人账号 / Token；25 个 Markdown 本地相对链接全部有效；`assets/screenshots/` 两张 README 截图未变，沿用 2026-12-15 检查结论）；推送 `main`（`d9952f9..559ad3e`）、打 annotated tag `v2.8.0`（指向 `559ad3e`）、发布 GitHub Release「曲栏 Barline v2.8.0」，两个资产 digest / size 与本地 SHA-256 核对一致。
 - [x] `-Task package` 出包、校验 `barline.exe` / 安装包 `2.8.0`、便携 zip 根目录三文件；v2.7.1 两个包移入 `dist\历史版本\`，v2.8.0 两个包留在 `dist\`。
-- [ ] 清理清单交给用户确认，确认后删除并回填 §1.2 与 §6，本地 commit。
+- [x] 清理清单已交用户确认（2027-01-02 回复「按照建议删除」）；已删除上述 3 项（合计约 6.18 MB）并复核，回填 §1.2 与 §6，本地 commit / push 收尾。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
 
@@ -226,7 +226,7 @@
 - **现行文档（与当前实现同步）**：`README.md`、`CHANGELOG.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DATA-STORAGE.md`、`docs/UI-ACCEPTANCE.md`、本文件、`PROJECT-DESIGN.md`。
 - **设计选型**：`docs/DESIGN-SYSTEMS.md` 只回答“该用哪套设计系统”，具体值以对应官方文档为准；本项目已登记的选型与例外见 `PROJECT-DESIGN.md`。
 - **2026-12-28 文档检查（v2.7.1）**：`README.md` 已按 GitHub 主流结构（徽章 / 截图 / 下载 / 功能 / 系统要求 / 安装升级 / 使用 / 构建 / 目录 / FAQ / 贡献 / 文档 / 致谢 / 许可）核对并更新版本号与资产名；`CHANGELOG.md` 新增 v2.7.1 条目（v2.7.0 历史记录保留）；`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DATA-STORAGE.md`、`docs/UI-ACCEPTANCE.md` 已同步版本与多播放器统一规则；`docs/DESIGN-SYSTEMS.md`、`PROJECT-DESIGN.md` 未受本版影响，已检查、无需修改；`assets/screenshots/` 两张 README 截图未变，沿用 2026-12-15 检查结论（只含程序界面与示例歌曲信息）；`docs/ARCH-G7-*`、`docs/PRD-G7-*`、`docs/ARCH-v1.8.0-*`、`docs/PRD-v1.8.0-*`、`docs/M1–M4-REPORT.md`、`docs/QA-M*-REPORT.md`、`docs/TASKS.md`、`docs/spike-taskbar-child-2026-11-22.md`、`docs/class-diagram.mermaid`、`docs/sequence-diagram.mermaid` 按历史归档保留、不改写。现行文档已扫描本地绝对路径 / 用户名 / Token，无命中（`src/storage.rs` 单测的 `C:\Users\me\AppData\Local\Barline` 为通用示例路径）。
-- **2027-01-02 文档检查（v2.8.0）**：`README.md` 按 GitHub 主流结构核对并更新版本号、资产名与 2027-01-02 显示优先级 / 封面指纹行为；`CHANGELOG.md` 新增 `[v2.8.0] - 2027-01-02` 条目（v2.7.x 历史保留）；`docs/PRD.md`、`docs/ARCHITECTURE.md`（§9.7 封面指纹、§11.1 `frame_hash`、多播放器方案 2、§13.4 设置写盘修正）、`docs/DATA-STORAGE.md`、`docs/UI-ACCEPTANCE.md`（基线 947）已同步；`docs/DESIGN-SYSTEMS.md`、`PROJECT-DESIGN.md` 未受本版影响，已检查、无需修改；`assets/screenshots/` 未变，沿用 2026-12-15 检查结论；历史归档文档不改写。现行文档与 `progress.md` 已扫描本地绝对路径 / 用户名 / Token，无命中（仅 `src/storage.rs` 单测通用示例路径 `C:\Users\me\AppData\Local\Barline`）；全部 Markdown 本地相对链接有效；`git status` 干净，`.workbuddy/` / `AGENTS.md` / `dist/` / `target/` 未入库。
+- **2027-01-02 文档检查（v2.8.0）**：`README.md` 按 GitHub 主流结构核对并更新版本号、资产名与 2027-01-02 显示优先级 / 封面指纹行为；`CHANGELOG.md` 新增 `[v2.8.0] - 2027-01-02` 条目（v2.7.x 历史保留）；`docs/PRD.md`、`docs/ARCHITECTURE.md`（§9.7 封面指纹、§11.1 `frame_hash`、多播放器方案 2、§13.4 设置写盘修正）、`docs/DATA-STORAGE.md`、`docs/UI-ACCEPTANCE.md`（基线 947）已同步；`docs/DESIGN-SYSTEMS.md`、`PROJECT-DESIGN.md` 未受本版影响，已检查、无需修改；`assets/screenshots/` 未变，沿用 2026-12-15 检查结论；历史归档文档不改写。现行文档与 `progress.md` 已扫描本地绝对路径 / 用户名 / Token，无命中（仅 `src/storage.rs` 单测通用示例路径 `C:\Users\me\AppData\Local\Barline`）；全部 Markdown 本地相对链接有效；`git status` 干净，`.workbuddy/` / `AGENTS.md` / `dist/` / `target/` 未入库。清理：2027-01-02 用户确认后已删除 `%TEMP%\barline_service_*` 31 个测试目录（3.89 KB）、`target\portable`（1.42 MB）、`target\nsis` 旧版本包 8 个（4.76 MB），合计约 6.18 MB；`dist\` 与 `dist\历史版本\`（106 个文件 95.92 MB）原样保留，`target\` 构建缓存（5.84 GB）保留。
 - **验收记录**：`docs/UI-ACCEPTANCE.md`，v2.6.0 / v2.6.1 由用户口头确认；v2.7.0 与 v2.7.1 于 2026-12-28 多轮真机验收后由用户确认「没问题」；v2.8.0 于 2027-01-02 真机验收后由用户确认「没问题」。
 - 历史文档若与现行实现冲突，以现行文档和源码为准；不要按旧报告回滚。
 
