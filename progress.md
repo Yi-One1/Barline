@@ -46,7 +46,17 @@
 
 ### 1.2 发布资产（v2.8.0）
 
-- 发布后回填（本地 `dist\` 两个包、`target\release\barline.exe` 大小与 SHA-256、GitHub Release 资产 digest、清理记录）。
+- 本地发布包（`dist\`，文件名带中文前缀；上传 GitHub 后中文前缀会被过滤，属正常）：
+  - `曲栏Barline-v2.8.0-x64-setup.exe`：658,049 字节；SHA-256 `9069F9C071488A6DF1699203A12E38D78A8F35C58C2165D95A6880E109B4118C` → GitHub 资产名 `Barline-v2.8.0-x64-setup.exe`
+  - `曲栏Barline-v2.8.0-x64-portable.zip`：620,456 字节；SHA-256 `32EEA7C199BE8D7FC781B4413F6B3E52226384C6DEF3A975A65EFE584F2189C6` → GitHub 资产名 `Barline-v2.8.0-x64-portable.zip`（zip 根目录三文件：`barline.exe` 1,484,800 字节、`LICENSE.txt` 1,063 字节、`README.txt` 1,286 字节，`README.txt` 含版本 `2.8.0`）
+- `target\release\barline.exe`：1,484,800 字节；SHA-256 `86F7A0418C673D67308393B689754E55307B346A114D2B21930F16F9CF3FDF3B`；FileVersion / ProductVersion `2.8.0`；安装包 FileVersion / ProductVersion 同为 `2.8.0`。
+- v2.7.1 两个包已移入 `dist\历史版本\`，历史包全部保留；`dist\` 根目录只留 v2.8.0 两个包；未生成 `.sha256` 文件，发布校验用 GitHub Release 资产 digest。
+- GitHub Release：2027-01-02 发布 `https://github.com/Yi-One1/Barline/releases/tag/v2.8.0`（Latest；title「曲栏 Barline v2.8.0」；annotated tag `v2.8.0` 指向 `559ad3e`，已 push）。
+- GitHub 最终资产名（中文前缀被 GitHub 过滤，属正常；size 与 digest 已用 `gh release view` 核对，与本地 SHA-256 一致）：
+  - `Barline-v2.8.0-x64-setup.exe`：658,049 字节；digest `sha256:9069f9c071488a6df1699203a12e38d78a8f35c58c2165d95a6880e109b4118c`
+  - `Barline-v2.8.0-x64-portable.zip`：620,456 字节；digest `sha256:32eea7c199be8d7fc781b4413f6b3e52226384c6def3a975a65efe584f2189c6`
+- Release notes 直接写在 Release 页面（未生成文件）。
+- 清理：待用户确认后执行并回填。
 
 ### 1.3 历史版本（详见 CHANGELOG.md 与 GitHub Releases）
 
@@ -149,8 +159,8 @@
 - [x] 升 MINOR `2.8.0`：`Cargo.toml` / `Cargo.lock` / `assets/barline.rc`（FILEVERSION / PRODUCTVERSION 与字符串）/ `installer/barline.nsi` 四处同步。
 - [x] 全量 `-Task test` + `-Task clippy`：**947 passed / 0 failed / 1 ignored**，clippy 0 警告。
 - [x] 文档同步：`progress.md` / `README.md` / `CHANGELOG.md` / `docs/PRD.md` / `docs/ARCHITECTURE.md` / `docs/DATA-STORAGE.md` / `docs/UI-ACCEPTANCE.md`；`docs/DESIGN-SYSTEMS.md` / `PROJECT-DESIGN.md` 已检查、无需修改；历史归档文档不改写。
-- [ ] 仓库体检、推送 `main`、打 annotated tag `v2.8.0` → 发布 GitHub Release「曲栏 Barline v2.8.0」并上传两个资产（digest / size 核对一致）。
-- [ ] `-Task package` 出包、校验 `barline.exe` / 安装包 `2.8.0`、便携 zip 根目录三文件；v2.7.1 两个包移入 `dist\历史版本\`，v2.8.0 两个包留在 `dist\`。
+- [x] 仓库体检（`git status` 干净；敏感扫描仅 `src/storage.rs` 单测通用示例路径 `C:\Users\me\AppData\Local\Barline`，无本机绝对路径 / 个人账号 / Token；25 个 Markdown 本地相对链接全部有效；`assets/screenshots/` 两张 README 截图未变，沿用 2026-12-15 检查结论）；推送 `main`（`d9952f9..559ad3e`）、打 annotated tag `v2.8.0`（指向 `559ad3e`）、发布 GitHub Release「曲栏 Barline v2.8.0」，两个资产 digest / size 与本地 SHA-256 核对一致。
+- [x] `-Task package` 出包、校验 `barline.exe` / 安装包 `2.8.0`、便携 zip 根目录三文件；v2.7.1 两个包移入 `dist\历史版本\`，v2.8.0 两个包留在 `dist\`。
 - [ ] 清理清单交给用户确认，确认后删除并回填 §1.2 与 §6，本地 commit。
 
 ### 3.2 后续候选（按需立项，均不阻塞）
@@ -184,14 +194,14 @@
 - v2.6.1 追加：空 AUMID 会话合并一行、`playable=false`；滑块统一 Win11 标准。
 - v2.7.0 追加：`shellapps` 系统应用目录纯逻辑；`appname` 显示名优先级；`detected_apps_tests` 双源合并 / 空闲非播放器过滤；`smtc_identity_tests` 无表解析与忽略态兜底接线锁。
 - v2.7.1 追加：显示锁定 / 暂停不换台、`known_playing` 基线新播放切换、`scan_decision` 真值表；暂停 SMTC 探测兜底与返回；1 秒兜底探测 / `audio_probe` / `FallbackPaused` 暂停粘性；多兜底锁定与暂停抑制跨接管保持；`smtc_playing_accepts_only_newly_audible_fallback`、`paused_fallback_yields_to_new_smtc_playback_and_resumes_when_it_plays_again`、`fallback_displayed_ignores_already_playing_smtc_and_switches_on_new_playback`（跨类型对称切换）；`KeepFallback` / `refresh_underlying_smtc` / `fallback_exclusions` 接线锁。
-- 2027-01-02 追加（未发布）：封面按缩略图字节指纹更新（`cover_memo_*` 6 条、`has_changed` 封面 3 条、接线锁 1 条）；显示优先级方案 2（暂停被已在播会话接管、系统顺序第一个 Playing 接管、兜底暂停被已在出声兜底 / 已在播 SMTC 接管、`fallback_hold` 不得复活接线锁）。
-- 当前基线 **947 passed / 0 failed / 1 ignored**，clippy 0 警告（2026-12-28 v2.7.1 收尾时为 936）。
+- 2027-01-02 追加（v2.8.0）：封面按缩略图字节指纹更新（`cover_memo_*` 6 条、`has_changed` 封面 3 条、接线锁 1 条）；显示优先级方案 2（暂停被已在播会话接管、系统顺序第一个 Playing 接管、兜底暂停被已在出声兜底 / 已在播 SMTC 接管、`fallback_hold` 不得复活接线锁）。
+- 当前基线 **947 passed / 0 failed / 1 ignored**，clippy 0 警告（v2.8.0 收尾；2026-12-28 v2.7.1 收尾时为 936）。
 - 渲染像素、真实热键、卡顿体感必须用户真机看；截图需先征得同意。
 - 每组交付前自己跑 `-Task test` / `-Task clippy` 并读汇总，不信自述。
 - 1 个 `#[ignore]` 联网用例（lrclib），不联网时正常跳过。
 - 测试二进制是 bin 包，无 lib target；用 `-Task test`，不要 `cargo test --lib`。
 - `cargo fmt --check` 在仓库基线上有大量既存格式差异，不能直接全局 `cargo fmt`；当前质量门禁是 test + clippy。
-- 验收记录见 `docs/UI-ACCEPTANCE.md` 第九节（v2.7.1 于 2026-12-28 多轮验收后由用户确认「没问题」）。
+- 验收记录见 `docs/UI-ACCEPTANCE.md` 第九节（v2.7.1 于 2026-12-28 多轮验收后由用户确认「没问题」；v2.8.0 于 2027-01-02 验收后由用户确认「没问题」）。
 
 ## 5. 诊断与踩坑
 
@@ -216,7 +226,8 @@
 - **现行文档（与当前实现同步）**：`README.md`、`CHANGELOG.md`、`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DATA-STORAGE.md`、`docs/UI-ACCEPTANCE.md`、本文件、`PROJECT-DESIGN.md`。
 - **设计选型**：`docs/DESIGN-SYSTEMS.md` 只回答“该用哪套设计系统”，具体值以对应官方文档为准；本项目已登记的选型与例外见 `PROJECT-DESIGN.md`。
 - **2026-12-28 文档检查（v2.7.1）**：`README.md` 已按 GitHub 主流结构（徽章 / 截图 / 下载 / 功能 / 系统要求 / 安装升级 / 使用 / 构建 / 目录 / FAQ / 贡献 / 文档 / 致谢 / 许可）核对并更新版本号与资产名；`CHANGELOG.md` 新增 v2.7.1 条目（v2.7.0 历史记录保留）；`docs/PRD.md`、`docs/ARCHITECTURE.md`、`docs/DATA-STORAGE.md`、`docs/UI-ACCEPTANCE.md` 已同步版本与多播放器统一规则；`docs/DESIGN-SYSTEMS.md`、`PROJECT-DESIGN.md` 未受本版影响，已检查、无需修改；`assets/screenshots/` 两张 README 截图未变，沿用 2026-12-15 检查结论（只含程序界面与示例歌曲信息）；`docs/ARCH-G7-*`、`docs/PRD-G7-*`、`docs/ARCH-v1.8.0-*`、`docs/PRD-v1.8.0-*`、`docs/M1–M4-REPORT.md`、`docs/QA-M*-REPORT.md`、`docs/TASKS.md`、`docs/spike-taskbar-child-2026-11-22.md`、`docs/class-diagram.mermaid`、`docs/sequence-diagram.mermaid` 按历史归档保留、不改写。现行文档已扫描本地绝对路径 / 用户名 / Token，无命中（`src/storage.rs` 单测的 `C:\Users\me\AppData\Local\Barline` 为通用示例路径）。
-- **验收记录**：`docs/UI-ACCEPTANCE.md`，v2.6.0 / v2.6.1 由用户口头确认；v2.7.0 与 v2.7.1 于 2026-12-28 多轮真机验收后由用户确认「没问题」。
+- **2027-01-02 文档检查（v2.8.0）**：`README.md` 按 GitHub 主流结构核对并更新版本号、资产名与 2027-01-02 显示优先级 / 封面指纹行为；`CHANGELOG.md` 新增 `[v2.8.0] - 2027-01-02` 条目（v2.7.x 历史保留）；`docs/PRD.md`、`docs/ARCHITECTURE.md`（§9.7 封面指纹、§11.1 `frame_hash`、多播放器方案 2、§13.4 设置写盘修正）、`docs/DATA-STORAGE.md`、`docs/UI-ACCEPTANCE.md`（基线 947）已同步；`docs/DESIGN-SYSTEMS.md`、`PROJECT-DESIGN.md` 未受本版影响，已检查、无需修改；`assets/screenshots/` 未变，沿用 2026-12-15 检查结论；历史归档文档不改写。现行文档与 `progress.md` 已扫描本地绝对路径 / 用户名 / Token，无命中（仅 `src/storage.rs` 单测通用示例路径 `C:\Users\me\AppData\Local\Barline`）；全部 Markdown 本地相对链接有效；`git status` 干净，`.workbuddy/` / `AGENTS.md` / `dist/` / `target/` 未入库。
+- **验收记录**：`docs/UI-ACCEPTANCE.md`，v2.6.0 / v2.6.1 由用户口头确认；v2.7.0 与 v2.7.1 于 2026-12-28 多轮真机验收后由用户确认「没问题」；v2.8.0 于 2027-01-02 真机验收后由用户确认「没问题」。
 - 历史文档若与现行实现冲突，以现行文档和源码为准；不要按旧报告回滚。
 
 ## 7. 接手顺序
